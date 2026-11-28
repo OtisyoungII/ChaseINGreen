@@ -1743,7 +1743,7 @@ struct TradingWorkspaceView: View {
         _ account: BrokerAccountResponse
     ) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(account.accountName ?? account.accountId)
+            Text(account.preferredDisplayName)
                 .font(.caption.bold())
                 .foregroundStyle(AppTheme.primaryText)
                 .lineLimit(1)
@@ -1867,7 +1867,7 @@ struct TradingWorkspaceView: View {
         brokerInstrumentContext = nil
         selectedAccountProvider = account.broker
         selectedAccountContextID = account.broker.lowercased() == "ibkr" ? account.id.uuidString : account.accountId
-        selectedAccountDisplayName = account.accountName ?? account.accountId
+        selectedAccountDisplayName = account.preferredDisplayName
         if isAquaProvider("\(account.broker) \(account.platform ?? "")") {
             aquaContextActive = true
             selectedAquaAccountID = account.accountId
@@ -2478,7 +2478,7 @@ struct TradingWorkspaceView: View {
     private func accountRow(_ account: BrokerAccountResponse) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text(account.accountName ?? account.accountId)
+                Text(account.preferredDisplayName)
                     .font(.subheadline.bold())
                     .foregroundStyle(AppTheme.primaryText)
 

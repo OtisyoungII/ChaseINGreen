@@ -39,6 +39,7 @@ struct BrokerCurrentState: Codable, Hashable {
 }
 
 struct BrokerAccountResponse: Codable, Identifiable, Hashable {
+    var preferredDisplayName: String { AccountAliasPresentation.title(alias: displayName, providerName: accountName) }
     var displayName: String? = nil
     var providerAccountName: String? = nil
     var canRemoveManualAccount: Bool {

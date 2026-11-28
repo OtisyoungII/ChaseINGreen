@@ -10,6 +10,7 @@ struct AquaAPIIntakeView: View {
     @State private var rows: [AquaAPIIntake] = []
     @State private var busy = false
     @State private var accountNames: [UUID: String] = [:]
+    @State private var savedNames: [UUID: String] = [:]
     @State private var allowed = false
     @State private var message: String?
     @State private var disconnectTarget: UUID?
@@ -38,7 +39,7 @@ struct AquaAPIIntakeView: View {
             }
             ForEach(rows.filter { $0.state != "DISCONNECTED" }) { row in
                 Section("Aqua Funding") {
-                    if let id = row.canonical_account_id, let name = accountNames[id], !name.isEmpty { Text(name).font(.headline) }
+                    if let id = row.canonical_account_id, let name = savedNames[id], !name.isEmpty { Text(name).font(.headline) }
                     Text(row.native_account_id.map { "Account …\($0.suffix(4))" } ?? "Awaiting account verification")
                         .font(.headline)
                     Text(row.state == "BOUND" ? "Account bound · required reads verified" : row.state.replacingOccurrences(of: "_", with: " "))
@@ -52,9 +53,20 @@ struct AquaAPIIntakeView: View {
                         Button("Validate saved key — read-only") { enteringKey = false; action(row.id, disconnect: false) }.disabled(busy)
                     }
                     if row.canNameAccount, let accountID = row.canonical_account_id {
-                        TextField("Account display name", text: Binding(get: { accountNames[accountID] ?? "" }, set: { accountNames[accountID] = $0 }))
+                        Text("Account display name").font(.subheadline.bold())
+                        TextField("Example: Aqua Evaluation", text: Binding(get: { accountNames[accountID] ?? "" }, set: { accountNames[accountID] = $0 }))
+                            .textInputAutocapitalization(.words)
+                            .autocorrectionDisabled()
+                            .accessibilityLabel("Account display name")
+                        Text("Match-Trader’s Token Name is set on its website when you create the API token. This nickname names your account in ChaseInGreen only; it does not rename that token.")
+                            .font(.caption).foregroundStyle(.secondary)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Account preview · not saved yet").font(.caption).foregroundStyle(.secondary)
+                            Text(AccountAliasPresentation.preview(accountNames[accountID] ?? "", nativeID: row.native_account_id)).font(.subheadline.bold())
+                        }
+                        Text("You can edit this name later here or in Accounts, without reconnecting.").font(.caption).foregroundStyle(.secondary)
                         Button("Save name and finish") { saveName(accountID) }
-                            .disabled(busy || (accountNames[accountID] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                            .disabled(busy || !AccountAliasPresentation.valid(accountNames[accountID] ?? ""))
                     }
                     DisclosureGroup("Admin / Secret · connection diagnostics") {
                     Text(row.explanation)
@@ -110,17 +122,24 @@ struct AquaAPIIntakeView: View {
     private func saveName(_ accountID: UUID) {
         guard allowed, !busy else { return }
         let name = (accountNames[accountID] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !name.isEmpty, name.count <= 80, rows.contains(where: { $0.canonical_account_id == accountID && $0.canNameAccount }) else { return }
+        guard AccountAliasPresentation.valid(name), rows.contains(where: { $0.canonical_account_id == accountID && $0.canNameAccount }) else { return }
         busy = true
         Task {
             defer { busy = false }
             do {
                 let token = try await AuthSessionCoordinator.shared.validAccessToken()
-                _ = try await APIService.shared.renameBrokerAccount(accountId: accountID, displayName: name, accessToken: token)
+                let saved = try await APIService.shared.renameBrokerAccount(accountId: accountID, displayName: name, accessToken: token)
+                guard saved.id == accountID, saved.displayName == name else { throw URLError(.cannotParseResponse) }
+                savedNames[accountID] = name
                 _ = try? await AppRefreshCoordinator.shared.brokerAccounts(accessToken: token, force: true)
                 message = "Account name saved. Permissions unchanged."
                 dismiss()
-            } catch { message = "Account name could not be saved. Your connection is unchanged." }
+            } catch {
+                let code = (error as NSError).code
+                message = [404, 405, 501].contains(code)
+                    ? "Account naming is not available on this server yet, or this account is unavailable. Keep your nickname here and retry after the account-naming release. Do not reconnect or generate another token."
+                    : "Account name was not confirmed saved. Your typed nickname is retained; retry when the server is available. Your connection and API key are unchanged."
+            }
         }
     }
     private func refresh() async {
@@ -129,7 +148,8 @@ struct AquaAPIIntakeView: View {
             let token = try await AuthSessionCoordinator.shared.validAccessToken()
             let accounts = try await AppRefreshCoordinator.shared.brokerAccounts(accessToken: token)
             for account in accounts where accountNames[account.id] == nil {
-                accountNames[account.id] = account.displayName ?? account.accountName ?? ""
+                accountNames[account.id] = AccountAliasPresentation.draft(account.displayName)
+                savedNames[account.id] = AccountAliasPresentation.draft(account.displayName)
             }
         }
         catch { allowed = false; message = "Secure intake is unavailable or access was denied. No key was submitted." }

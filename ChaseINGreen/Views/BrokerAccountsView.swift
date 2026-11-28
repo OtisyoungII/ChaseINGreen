@@ -110,7 +110,7 @@ struct BrokerAccountsView: View {
                     accountToInspect = nil
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
                         if !account.canRemoveManualAccount {
-                            renameText = account.accountName ?? "Account"
+                            renameText = AccountAliasPresentation.draft(account.displayName)
                             accountPendingRename = account
                         } else {
                             accountToEdit = account
@@ -330,7 +330,7 @@ struct BrokerAccountsView: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(account.broker.lowercased() == "ibkr" ? AccountEquityPresentation.accountLabel(name: account.accountName, number: account.accountNumber, classification: account.accountType) : (account.accountName ?? "Account"))
+                    Text(account.broker.lowercased() == "ibkr" ? AccountEquityPresentation.accountLabel(name: account.displayName ?? account.accountName, number: account.accountNumber, classification: account.accountType) : (account.preferredDisplayName))
                         .font(.subheadline.bold())
                         .foregroundStyle(AppTheme.primaryText)
 
@@ -394,7 +394,7 @@ struct BrokerAccountsView: View {
                 }
                 Spacer()
                 Button("Name") {
-                    renameText = account.displayName ?? account.accountName ?? ""
+                    renameText = AccountAliasPresentation.draft(account.displayName)
                     accountPendingRename = account
                 }
                 Button("Details") { accountToInspect = account }
@@ -629,7 +629,7 @@ struct BrokerAccountsView: View {
     private func deleteConfirmationTitle(_ account: BrokerAccountResponse) -> String {
         isConnectedKrakenAccount(account)
             ? "Delete Kraken Connection?"
-            : "Remove manual account \(account.accountName ?? "Account")?"
+            : "Remove manual account \(account.preferredDisplayName)?"
     }
 
     private func deleteConfirmationAction(_ account: BrokerAccountResponse) -> String {
@@ -637,7 +637,7 @@ struct BrokerAccountsView: View {
     }
 
     private func deleteConfirmationMessage(_ account: BrokerAccountResponse) -> String {
-        let name = account.accountName ?? "Account"
+        let name = account.preferredDisplayName
         let suffix = (account.brokerConnectionId ?? account.accountId).suffix(8)
         if isConnectedKrakenAccount(account) {
             return "This removes the saved Kraken API credentials for \(name) (ID …\(suffix)) and stops future synchronization. Historical trading records remain. Reconnecting requires entering credentials again."
@@ -769,7 +769,7 @@ private struct BrokerAccountDetailSheet: View {
     }
     
     private var title: String {
-        account.accountName ?? "Account"
+        account.preferredDisplayName
     }
     
     var body: some View {

@@ -40,3 +40,23 @@ struct AquaAPIIntake: Decodable, Identifiable {
         }
     }
 }
+
+/// A nickname is presentation only; canonical UUID/native identity remain separate.
+enum AccountAliasPresentation {
+    static func saved(_ alias: String?) -> String? {
+        guard let value = alias?.trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty else { return nil }
+        return value
+    }
+    static func draft(_ alias: String?) -> String { saved(alias) ?? "" }
+    static func title(alias: String?, providerName: String?) -> String {
+        saved(alias) ?? saved(providerName) ?? "Account"
+    }
+    static func valid(_ draft: String) -> Bool {
+        guard let value = saved(draft), value.count <= 80 else { return false }
+        return !value.unicodeScalars.contains { CharacterSet.controlCharacters.contains($0) }
+    }
+    static func preview(_ draft: String, nativeID: String?) -> String {
+        let name = saved(draft) ?? "Your account name"
+        return "\(name) · Aqua Funding · …\((nativeID ?? "").suffix(4))"
+    }
+}
