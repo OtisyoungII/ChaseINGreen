@@ -24,4 +24,20 @@ final class AquaAPIIntakeTests: XCTestCase {
         XCTAssertFalse(value.trade_authorized)
         XCTAssertTrue(value.explanation.contains("separate step"))
     }
+
+    func testNamingRequiresBoundCanonicalAndNativeIdentity() throws {
+        for state in ["RECEIVED", "BOUND", "DISCONNECTED", "PERMISSION_FAILED"] {
+            for canonical in ["null", "\"00000000-0000-0000-0000-000000000002\""] {
+                for native in ["", "fixture-account"] {
+                    let data = Data("""
+                    {"intake_id":"00000000-0000-0000-0000-000000000001","state":"\(state)","canonical_account_id":\(canonical),"native_account_id":"\(native)","updated_at":"2026-11-28T00:00:00Z","credential_retained":false,"observation_active":false,"trade_authorized":false,"capabilities":{}}
+                    """.utf8)
+                    let row = try JSONDecoder().decode(AquaAPIIntake.self, from: data)
+                    XCTAssertEqual(row.canNameAccount, state == "BOUND" && canonical != "null" && !native.isEmpty)
+                    XCTAssertNil(row.capabilities.last_provider_validation)
+                    XCTAssertFalse(row.trade_authorized)
+                }
+            }
+        }
+    }
 }

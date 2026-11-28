@@ -8,7 +8,7 @@
 // --------------------------------------------------------------
 // ✅ Bat Cave broker management panel
 // ✅ Each broker/company keeps its own connection architecture
-// ✅ Aqua Funding uses username/password through its backend adapter
+// ✅ Aqua official API key is primary; legacy access remains Admin-only
 // ✅ Match-Trader remains Aqua Funding's platform provider
 // ✅ Trade The Pool remains isolated from Aqua Funding
 // ✅ IBKR keeps its official session/gateway architecture
@@ -45,6 +45,7 @@ struct BrokerManagementPanel: View {
     let onSyncComplete: () async -> Void
 
     @State private var canUseOfficialAqua = false
+    @State private var canUseLegacyAqua = false
     @State private var chosenLane: BrokerLane?
     private var selectedLane: BrokerLane { chosenLane ?? BrokerLane.allCases.first { $0.providerIdentity.caseInsensitiveCompare(focusedProvider ?? "") == .orderedSame || $0.rawValue.caseInsensitiveCompare(focusedProvider ?? "") == .orderedSame } ?? .aqua }
     @Environment(\.scenePhase) private var scenePhase
@@ -132,6 +133,7 @@ struct BrokerManagementPanel: View {
         .task {
             if let user = try? await APIService.shared.fetchCurrentUser(accessToken: accessToken, forceRefresh: false) {
                 canUseOfficialAqua = !user.isBanned && (user.isAdmin || user.isSecret)
+                canUseLegacyAqua = !user.isBanned && user.isAdmin
             }
         }
         .task(id: selectedLane) {
@@ -310,6 +312,24 @@ struct BrokerManagementPanel: View {
     // MARK: - Aqua Funding
 
     private var aquaLane: some View {
+        brokerCard(title: "Aqua Funding", subtitle: "Official Trader API · Read-only connection", systemImage: "waveform.path.ecg") {
+            Text("Use an official Trader API key. Validation verifies the account and supported reads; it does not authorize execution.")
+                .font(.caption).foregroundStyle(AppTheme.secondaryText)
+            if canUseOfficialAqua {
+                NavigationLink("Connect / manage API key") { AquaAPIIntakeView() }
+                    .buttonStyle(.borderedProminent)
+            } else {
+                Text("API-key onboarding requires existing Secret/Admin access. Existing account history remains available.")
+                    .font(.caption)
+            }
+            if canUseLegacyAqua {
+                DisclosureGroup("Admin · existing legacy connection") { legacyAquaLane }
+            }
+            Text("Execution through Chase: Disabled").font(.caption.bold())
+        }
+    }
+
+    private var legacyAquaLane: some View {
         brokerCard(
             title: "Aqua Funding",
             subtitle: "Aqua Funding is the broker/company. Match-Trader is the platform provider used by this connection.",

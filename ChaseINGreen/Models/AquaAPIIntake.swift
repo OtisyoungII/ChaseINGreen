@@ -5,6 +5,7 @@ struct AquaAPIIntake: Decodable, Identifiable {
     var id: UUID { intake_id }
     struct Capabilities: Decodable {
         let read_resources: [String]?
+        let last_provider_validation: String?
         let account_access_right: String?
         let last_completed_stage: String?
     }
@@ -19,6 +20,10 @@ struct AquaAPIIntake: Decodable, Identifiable {
     let credential_retained: Bool
     let observation_active: Bool
     let trade_authorized: Bool
+
+    var canNameAccount: Bool {
+        state == "BOUND" && canonical_account_id != nil && !(native_account_id ?? "").isEmpty
+    }
 
     var canValidate: Bool {
         state == "BOUND" || credential_retained && ["RECEIVED", "PROVIDER_UNAVAILABLE", "UNKNOWN_FAILURE", "PERSISTENCE_FAILED", "RECOVERY_REQUIRED"].contains(state)
