@@ -12,6 +12,7 @@ struct AquaAPIIntakeView: View {
     @State private var accountNames: [UUID: String] = [:]
     @State private var savedNames: [UUID: String] = [:]
     @State private var allowed = false
+    @State private var namingAvailable = false
     @State private var message: String?
     @State private var disconnectTarget: UUID?
 
@@ -52,7 +53,13 @@ struct AquaAPIIntakeView: View {
                     if row.canValidate && row.state != "BOUND" {
                         Button("Validate saved key — read-only") { enteringKey = false; action(row.id, disconnect: false) }.disabled(busy)
                     }
-                    if row.canNameAccount, let accountID = row.canonical_account_id {
+                    if row.canNameAccount, !namingAvailable {
+                        Text("Account display name · unavailable on this server")
+                            .font(.subheadline.bold())
+                        Text("Your verified account can be used without a nickname. Naming will become available after a compatible backend release; no new token is needed.").font(.caption)
+                        Button("Finish setup") { dismiss() }
+                    }
+                    if namingAvailable, row.canNameAccount, let accountID = row.canonical_account_id {
                         Text("Account display name").font(.subheadline.bold())
                         TextField("Example: Aqua Evaluation", text: Binding(get: { accountNames[accountID] ?? "" }, set: { accountNames[accountID] = $0 }))
                             .textInputAutocapitalization(.words)
@@ -120,7 +127,7 @@ struct AquaAPIIntakeView: View {
         return (parser.date(from: value) ?? ISO8601DateFormatter().date(from: value))?.formatted(date: .abbreviated, time: .standard) ?? "Time unavailable"
     }
     private func saveName(_ accountID: UUID) {
-        guard allowed, !busy else { return }
+        guard allowed, namingAvailable, !busy else { return }
         let name = (accountNames[accountID] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         guard AccountAliasPresentation.valid(name), rows.contains(where: { $0.canonical_account_id == accountID && $0.canNameAccount }) else { return }
         busy = true
@@ -146,6 +153,7 @@ struct AquaAPIIntakeView: View {
         guard !busy else { return }; busy = true; defer { busy = false }
         do { rows = try await APIService.shared.aquaIntakes(); if rows.contains(where: { $0.id == intakeID }) { intakeID = UUID() }; allowed = true; showKeyEntry = !rows.contains(where: { $0.state == "BOUND" }); message = nil
             let token = try await AuthSessionCoordinator.shared.validAccessToken()
+            namingAvailable = await APIService.shared.accountNamingAvailable(accessToken: token)
             let accounts = try await AppRefreshCoordinator.shared.brokerAccounts(accessToken: token)
             for account in accounts where accountNames[account.id] == nil {
                 accountNames[account.id] = AccountAliasPresentation.draft(account.displayName)

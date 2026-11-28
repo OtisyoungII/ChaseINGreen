@@ -60,3 +60,14 @@ enum AccountAliasPresentation {
         return "\(name) · Aqua Funding · …\((nativeID ?? "").suffix(4))"
     }
 }
+
+/// Presentation capability only; authorization remains server-enforced.
+enum AccountNamingCapability {
+    static func supports(_ data: Data) -> Bool {
+        guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let paths = root["paths"] as? [String: Any],
+              let endpoint = paths["/broker-accounts/{account_id}/display-name"] as? [String: Any],
+              endpoint["patch"] is [String: Any] else { return false }
+        return true
+    }
+}
