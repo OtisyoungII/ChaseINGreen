@@ -13,8 +13,8 @@ struct BrokerTradingSurface: View {
     @State private var instruments: [Instrument] = []
     @State private var status = "Scroll here to prepare this account’s instrument context."
     @State private var orders: [RHOrder]?
-    @State private var selected: String?
-    @State private var timeframe: String?
+    @Binding var selected: String?
+    @Binding var timeframe: String?
     @State private var candles: [MarketCandle] = []
     @State private var chartStatus = "Choose an instrument, then a timeframe."
     @State private var cache: [String: [MarketCandle]] = [:]
@@ -26,7 +26,7 @@ struct BrokerTradingSurface: View {
         if b.contains("aqua") || b.contains("match") { return "matchtrader" }
         return b
     }
-    private var manual: Bool { BrokerRoomEvidencePolicy.isManual(sourceMode: account.sourceMode, connectionMode: account.connectionMode) }
+    private var manual: Bool { account.sourceMode == "manual" || (account.sourceMode == nil && account.lastManualUpdateAt != nil) }
     private var chosen: Instrument? { instruments.first { $0.id == selected } }
     private var chartKey: String? {
         guard let selected, let timeframe else { return nil }
@@ -57,10 +57,12 @@ struct BrokerTradingSurface: View {
                     MarketDetailView(requestSymbol: chosen.symbol, displayName: chosen.label,
                         tradeSymbol: chosen.symbol, accessToken: accessToken, broker: provider,
                         accountKey: account.id.uuidString, connectionID: account.brokerConnectionId,
-                        instrumentID: chosen.id)
+                        instrumentID: chosen.id, initialTimeframe: timeframe)
                 } label: { Label("Analyze instrument & plan", systemImage: "chart.xyaxis.line") }
-                Text(chosen.mechanics).font(.caption)
-                Text("Provider/API capability: \(chosen.capability)").font(.caption)
+                if session.capabilityProfile?.canAccessBatCave == true {
+                    Text(chosen.mechanics).font(.caption)
+                    Text("Provider/API capability: \(chosen.capability)").font(.caption)
+                }
                 Text("Chase execution authority: not established by market-data availability.").font(.caption)
                 Picker("Timeframe", selection: $timeframe) {
                     Text("Choose timeframe").tag(String?.none)
@@ -82,7 +84,7 @@ struct BrokerTradingSurface: View {
                 }
                 if orders.count > 20 { Text("Showing 20 of \(orders.count) retained records.").font(.caption) }
             } else { Text("Account-specific order/fill collections unavailable in this read contract.").font(.caption) }
-            Text("Fill verification, protection and Replay eligibility remain separate. No customer-authorized account-scoped Replay contract is established here.").font(.caption).foregroundStyle(.secondary)
+            Text("Trade playback is unavailable for this account here. Recorded history remains in the account journal/calendar.").font(.caption).foregroundStyle(.secondary)
             if provider == "robinhood" && !manual {
                 NavigationLink { RobinhoodConnectionView(accessToken: accessToken, initialConnectionID: account.brokerConnectionId) } label: {
                     Label("Robinhood Crypto connection / trade review", systemImage: "gearshape")
@@ -161,6 +163,10 @@ struct BrokerTradingSurface: View {
             var ids = Set<String>()
             instruments = result.filter { ids.insert($0.id).inserted }.sorted { $0.label < $1.label }
             orders = retainedOrders; status = message; prepared = true
+            if let selected, !instruments.contains(where: { $0.id == selected }) { self.selected = nil; timeframe = nil }
+            if let selected { _ = intent.selectInstrument(selected) }
+            if let timeframe { _ = intent.selectTimeframe(timeframe) }
+            await loadChart()
         } catch {
             guard !Task.isCancelled, session.isCurrentSession(generation) else { return }
             status = "Instrument preparation unavailable for this exact account. No login/reconnect or fallback account was attempted."

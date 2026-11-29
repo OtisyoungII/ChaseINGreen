@@ -34,8 +34,10 @@ struct MarketDetailView: View {
         instrumentID: String? = nil,
         matchTraderConnectionID: String? = nil,
         matchTraderAccountID: String? = nil,
-        discoverSnapshot: DiscoverSnapshot? = nil
+        discoverSnapshot: DiscoverSnapshot? = nil,
+        initialTimeframe: String? = nil
     ) {
+        _selectedTimeframe = State(initialValue: ["1m", "5m", "15m", "30m", "1h", "4h", "1d"].contains(initialTimeframe ?? "") ? initialTimeframe! : "15m")
         self.discoverSnapshot = discoverSnapshot
         self.requestSymbol = requestSymbol
         self.displayName = displayName

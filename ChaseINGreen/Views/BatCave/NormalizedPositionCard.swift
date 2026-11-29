@@ -4,6 +4,7 @@ import SwiftUI
 struct NormalizedPositionCard: View {
     let position: LoggedTradeResponse
     var accountLabel: String? = nil
+    var showDiagnostics = false
     private var spot: Bool { position.activitySubtype == "spotHolding" }
     private var equity: Bool { BrokerPositionPresentation.isEquityHolding(provider: position.providerKey, assetClass: position.assetClass) }
     private var holding: Bool { spot || equity }
@@ -59,12 +60,14 @@ struct NormalizedPositionCard: View {
                     Text("Last known · \(observedTime) · current price freshness unverified").foregroundStyle(.secondary)
                 }
             }
+            if showDiagnostics {
             DisclosureGroup("Evidence & reconciliation") {
                 Text(basisExplanation).font(.caption)
                 Text("Reconciliation: \(position.basisStatus ?? "No acquisition reconciliation supplied")")
                 Text("Snapshot: \(position.brokerSnapshotAt ?? position.lastBrokerConfirmationAt ?? "Unavailable")").textSelection(.enabled)
                 Text("Snapshot time records observation, not purchase time. Market value does not establish acquisition cost. — means missing, never zero.")
             }
+        }
         }
         .font(.caption)
         .padding(12)
@@ -92,13 +95,16 @@ struct NormalizedPositionDetails: View {
     let position: LoggedTradeResponse
     let accessToken: String
     var accountLabel: String? = nil
+    @ObservedObject private var session = AuthSessionCoordinator.shared
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                NormalizedPositionCard(position: position, accountLabel: accountLabel)
+                NormalizedPositionCard(position: position, accountLabel: accountLabel, showDiagnostics: session.capabilityProfile?.canAccessBatCave == true)
+                if session.capabilityProfile?.canAccessBatCave == true {
                 Text("Account identity").font(.headline)
                 Text(position.canonicalAccountId ?? position.brokerAccountId ?? "Unavailable").font(.caption).textSelection(.enabled)
+                }
                 NavigationLink("Analyze instrument") {
                     MarketDetailView(
                         requestSymbol: position.brokerInstrumentContext?.canonicalSymbol ?? position.symbol,
@@ -111,8 +117,13 @@ struct NormalizedPositionDetails: View {
                         instrumentID: position.providerPair ?? position.providerSymbol
                     )
                 }.buttonStyle(.borderedProminent)
-                NavigationLink("Journal / Calendar — all authorized accounts") {
-                    TradingCalendarView(accessToken: accessToken)
+                if let accountID = position.canonicalAccountId, !accountID.isEmpty {
+                    NavigationLink("Account journal / calendar") {
+                        TradingCalendarView(accessToken: accessToken, accountKey: accountID)
+                    }
+                } else {
+                    Text("Account-scoped history unavailable: account identity has not been verified.")
+                        .font(.caption).foregroundStyle(.secondary)
                 }
                 Text("Calendar opens the existing account-aware history. This link does not imply every holding has reconciled transaction history.").font(.caption).foregroundStyle(.secondary)
                 Text("Management").font(.headline)

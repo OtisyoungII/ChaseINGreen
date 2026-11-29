@@ -23,6 +23,15 @@ struct BrokerRoomView: View {
     @State private var showingWatchlist = false
     @State private var watchSymbol: String?
     @State private var showingMarket = false
+    @State private var selectedInstruments: [UUID: String] = [:]
+    @State private var selectedTimeframes: [UUID: String] = [:]
+    @State private var accountFilter: WorkspaceAccountPolicy.Filter = .active
+    @State private var groups: [String: String] = [:]
+    @State private var selectedGroup = "All groups"
+    @State private var organizingAccount: BrokerAccountResponse?
+    @State private var archiveAccount: BrokerAccountResponse?
+    private var internalAccess: Bool { session.capabilityProfile?.canAccessBatCave == true }
+    private var ownerScope: String { APIRefreshKey.ownerScope(accessToken: accessToken) }
     private let brokers = RoomBroker.allCases
     private var broker: RoomBroker { brokers[selected] }
     private var permitted: Bool { BrokerRoomAccessPolicy.permits(session.capabilityProfile) }
@@ -65,6 +74,22 @@ struct BrokerRoomView: View {
                 }
             }
         }
+        .sheet(item: $organizingAccount) { account in
+            AccountOrganizationSheet(account: account, accessToken: accessToken,
+                group: groups[account.id.uuidString] ?? "") { group in
+                guard accounts.contains(where: { $0.id == account.id && $0.userId == account.userId }) else { return }
+                groups[account.id.uuidString] = group.isEmpty ? nil : group
+                WorkspaceAccountGroups.save(groups, owner: ownerScope)
+                await load(force: true)
+            }
+        }
+        .confirmationDialog("Change workspace visibility?", isPresented: Binding(get: { archiveAccount != nil }, set: { if !$0 { archiveAccount = nil } })) {
+            if let account = archiveAccount {
+                Button(account.participationState == "ignored" ? "Restore to workspace" : "Archive from workspace") {
+                    Task { await setArchived(account) }
+                }
+            }
+        } message: { Text("This changes Chase account visibility only. It does not disconnect the broker, close positions or delete history. Restore does not authorize execution.") }
         .sheet(isPresented: $showingUniversal) {
             NavigationStack {
                 if permitted { universal }
@@ -89,6 +114,9 @@ struct BrokerRoomView: View {
         .task(id: "\(session.sessionGeneration):\(scenePhase)") {
             if loadedSessionGeneration != session.sessionGeneration {
                 accounts = []; positions = []; selectedAccounts = [:]
+                groups = WorkspaceAccountGroups.read(owner: ownerScope); selectedGroup = "All groups"; accountFilter = .active
+                selectedInstruments = [:]; selectedTimeframes = [:]
+                organizingAccount = nil; archiveAccount = nil
                 lastRead = nil; loaded = false; positionsLoaded = false; error = nil
                 loadedSessionGeneration = session.sessionGeneration
             }
@@ -228,9 +256,10 @@ struct BrokerRoomView: View {
             Text("Crypto connection only. Equities, options and the total Robinhood portfolio are not covered. Empty crypto holdings do not mean your investment portfolio is empty.")
                 .font(.callout).foregroundStyle(.white.opacity(0.75))
         }
+        accountFilters
         let list = brokerAccounts(item)
         if list.isEmpty && loaded {
-            Text("No active normalized accounts returned. This does not establish an empty provider portfolio.").font(.callout)
+            Text("No accounts in this view. Use All to review saved records or connect an account below.").font(.callout)
         }
         if !list.isEmpty {
             Picker("Account", selection: Binding<UUID?>(get: { selectedAccounts[item.rawValue] }, set: { selectedAccounts[item.rawValue] = $0 })) {
@@ -240,7 +269,9 @@ struct BrokerRoomView: View {
         }
         if let account = list.first(where: { $0.id == selectedAccounts[item.rawValue] }) {
             accountDetails(account)
-            BrokerTradingSurface(accessToken: accessToken, account: account, positions: accountPositions(account))
+            BrokerTradingSurface(accessToken: accessToken, account: account, positions: accountPositions(account),
+                selected: Binding(get: { selectedInstruments[account.id] }, set: { selectedInstruments[account.id] = $0 }),
+                timeframe: Binding(get: { selectedTimeframes[account.id] }, set: { selectedTimeframes[account.id] = $0 }))
                 .id("\(session.sessionGeneration)|\(account.id)")
         } else if list.count > 1 {
             Text("Select the account to view its own positions and balances.").font(.caption)
@@ -256,7 +287,7 @@ struct BrokerRoomView: View {
                 ).padding()
             }.navigationTitle("Broker Management").navigationBarTitleDisplayMode(.inline)
         } label: { Label("Connect / manage broker", systemImage: "link") }
-        NavigationLink { BrokerAccountsView(accessToken: accessToken, initialBroker: BrokerPreset.from(item.rawValue)) } label: { Label("Account Command Center", systemImage: "building.columns") }
+        NavigationLink { BrokerAccountsView(accessToken: accessToken, initialBroker: BrokerPreset.from(item.rawValue)) } label: { Label("Account records & settings", systemImage: "building.columns") }
         if session.capabilityProfile?.canAccessBatCave == true {
             NavigationLink("Internal workspace") {
                 TradingWorkspaceView(accessToken: accessToken, symbol: "BTCUSD", direction: nil, broker: item.rawValue, accountKey: nil)
@@ -266,48 +297,77 @@ struct BrokerRoomView: View {
             .font(.caption).foregroundStyle(.white.opacity(0.55))
     }
 
-    private func accountDetails(_ account: BrokerAccountResponse) -> some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text(accountName(account)).font(.title3.bold())
-            NavigationLink {
-                TradingCalendarView(accessToken: accessToken, accountKey: account.id.uuidString)
-            } label: { Label("Account journal & performance", systemImage: "calendar") }
-            Label(manual(account) ? "Manually maintained · no live synchronization" : (account.connectionStatus ?? "Connection state unavailable"), systemImage: manual(account) ? "pencil.line" : "link").font(.caption)
-            Text("Account status: \(account.accountStatus ?? "Unavailable")").font(.caption)
-            Text("Last known account evidence: \(readable(observationTime(account)))")
-                .font(.caption).foregroundStyle(.white.opacity(0.65))
-            TimelineView(.periodic(from: .now, by: 15)) { _ in
-                Text(manual(account) ? "Manual evidence — not broker verified" : (fresh(account) ? "Recent retained snapshot within provider window" : "Freshness unverified or stale — retained evidence"))
-                    .font(.caption).foregroundStyle(broker.accent)
+    private var accountFilters: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Picker("Accounts", selection: $accountFilter) {
+                ForEach(WorkspaceAccountPolicy.Filter.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            }.pickerStyle(.segmented)
+            if !groups.values.filter({ !$0.isEmpty }).isEmpty {
+                Picker("Group", selection: $selectedGroup) {
+                    Text("All groups").tag("All groups")
+                    ForEach(Array(Set(groups.values.filter { !$0.isEmpty })).sorted(), id: \.self) { Text($0).tag($0) }
+                }
             }
-            DisclosureGroup("Positions / holdings") {
-            let matching = accountPositions(account)
-            if positionReadFailed { Text("Latest position read failed; retained rows may be stale.").font(.caption).foregroundStyle(.orange) }
-            if matching.isEmpty {
-                Text(!positionReadFailed && fresh(account) && account.brokerCurrentState?.currentHoldingCount == 0 ? "No holdings in this fresh account snapshot" : "No active position rows returned; completeness unverified")
-                    .font(.callout)
-            }
-            ForEach(matching) { position in
-                positionRow(position)
-                Divider().overlay(.white.opacity(0.15))
-            }
-            }
-            if loading { Text("Refreshing retained truth… Previous values remain last known.").font(.caption).foregroundStyle(.secondary) }
-            Text("ACCOUNT EVIDENCE").font(.caption.bold()).tracking(1.5)
-            valueRow("Currency", account.currency ?? "Unavailable")
-            valueRow("Balance", MarketNumberFormat.currency(account.balance, code: account.currency))
-            valueRow("Equity", MarketNumberFormat.currency(account.equity, code: account.currency))
-            valueRow("Cash", MarketNumberFormat.currency(account.cashBalance, code: account.currency))
-            valueRow("Buying power", MarketNumberFormat.currency(account.buyingPower, code: account.currency))
-            valueRow("Open P/L", MarketNumberFormat.currency(account.unrealizedPnl, code: account.currency))
-            Label("Orders & fills", systemImage: "list.bullet.rectangle").font(.caption.bold())
-            Text(manual(account) ? "No automated fills or API execution. Review manually maintained history in Account records / Journal." : "Open-order and fill collections are not supplied by this account endpoint. Unavailable here; not confirmed empty.")
-                .font(.caption).foregroundStyle(.white.opacity(0.65))
-            Label("Access & capability", systemImage: "lock.shield").font(.caption.bold())
-            Text(manual(account) ? "Manual records only · no API execution" : "Retained account/position reads. Execution and protection authority are not established by this snapshot.")
-                .font(.caption).foregroundStyle(.white.opacity(0.65))
-            Text("Values are retained account evidence, not live quotes. Missing values remain unavailable.").font(.caption).foregroundStyle(.white.opacity(0.55))
+            Text("Active shows connected or manually maintained accounts. Other saved records remain in All.").font(.caption).foregroundStyle(.secondary)
         }
+    }
+
+    private func accountDetails(_ account: BrokerAccountResponse) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(accountName(account)).font(.title3.bold())
+            if let group = groups[account.id.uuidString], !group.isEmpty { Text(group).font(.caption) }
+            Text(manual(account) ? "Manual account · user-maintained values" : account.workspaceReason ?? (account.brokerConnectionId == nil ? "Account connection needs verification. Open connection settings below." : "Connected account · retained broker evidence"))
+                .font(.callout).foregroundStyle(.secondary)
+            TimelineView(.periodic(from: .now, by: 15)) { _ in
+                Text("\(manual(account) ? "Manually updated" : fresh(account) ? "Account observed" : "Last known / freshness unverified") · \(readable(observationTime(account)))")
+                    .font(.caption).foregroundStyle(fresh(account) ? broker.accent : .orange)
+            }
+            let metrics: [(String, Double?)] = [("Balance", account.balance), ("Equity", account.equity),
+                ("Available funds", account.availableFunds), ("Cash", account.cashBalance),
+                ("Buying power", account.buyingPower), ("Reported unrealized P/L", account.unrealizedPnl),
+                ("Reported daily drawdown remaining", account.dailyDrawdownRemaining),
+                ("Reported total drawdown remaining", account.maxDrawdownRemaining)]
+            ForEach(metrics.indices, id: \.self) { index in
+                if let value = metrics[index].1 { valueRow(metrics[index].0, MarketNumberFormat.currency(value, code: account.currency)) }
+            }
+            if metrics.allSatisfy({ $0.1 == nil }) {
+                Text("Account values have not been supplied. A verified API key alone does not establish account observation.").font(.caption)
+            }
+            Text("Currency: \(account.currency ?? "Unavailable") · \(manual(account) ? "manual values" : "reported values, not live quotes")").font(.caption).foregroundStyle(.secondary)
+            let matching = accountPositions(account)
+            Text("Holdings & open positions").font(.headline)
+            if positionReadFailed { Text("Refresh failed; retained positions may be stale.").foregroundStyle(.orange) }
+            if matching.isEmpty {
+                Text(!positionReadFailed && fresh(account) && account.brokerCurrentState?.currentHoldingCount == 0 ? "No holdings in the fresh account snapshot" : "Position evidence unavailable; not confirmed empty").font(.caption)
+            }
+            ForEach(matching) { position in positionRow(position) }
+            NavigationLink { TradingCalendarView(accessToken: accessToken, accountKey: account.id.uuidString) }
+                label: { Label("Account journal & calendar", systemImage: "calendar") }
+            Text("Recorded history, manual entries and simulated episodes retain their own provenance. Broker performance is unavailable without matching execution and cash-flow evidence.").font(.caption).foregroundStyle(.secondary)
+            Button("Name & group", systemImage: "folder") { organizingAccount = account }
+            if account.isActive && !["deleted", "revoked", "closed"].contains(account.accountStatus ?? "") {
+                Button(account.participationState == "ignored" ? "Restore to workspace" : "Archive from workspace", systemImage: "archivebox") { archiveAccount = account }
+            }
+            if internalAccess {
+                DisclosureGroup("Account diagnostics") {
+                    Text("Canonical account: \(account.id)")
+                    Text("Provider account: \(account.accountId)")
+                    Text("Connection: \(account.brokerConnectionId ?? "Unverified")")
+                    Text("Source: \(account.sourceMode ?? "Unresolved") · \(account.connectionStatus ?? "Unknown")")
+                    Text("Observation: \(observationTime(account) ?? "Unavailable")")
+                    Text("State: \(account.workspaceState ?? "Not supplied")")
+                }.font(.caption)
+            }
+        }
+    }
+
+    @MainActor private func setArchived(_ account: BrokerAccountResponse) async {
+        archiveAccount = nil
+        do {
+            _ = try await APIService.shared.updateBrokerAccountParticipation(accountId: account.id,
+                state: account.participationState == "ignored" ? "available" : "ignored", accessToken: accessToken)
+            await load(force: true)
+        } catch { self.error = "Workspace visibility could not be saved. Existing records are unchanged." }
     }
 
     private func valueRow(_ title: String, _ value: String) -> some View {
@@ -326,10 +386,23 @@ struct BrokerRoomView: View {
             return BrokerPositionPresentation.ibkrAccountLabel(alias: account.displayName,
                 nativeID: account.accountNumber ?? account.accountId, classification: account.accountType)
         }
+        if account.displayName == nil && [account.accountId, account.accountNumber].compactMap({ $0 }).contains(name) {
+            let provider = brokers.first { $0.matches(account.broker) }?.title ?? account.broker
+            return "\(provider) · …\(name.suffix(6))"
+        }
         return name
     }
     private func brokerAccounts(_ item: RoomBroker) -> [BrokerAccountResponse] {
-        accounts.filter { WorkstationAccountPresentation.isPrimary(active: $0.isActive, status: $0.accountStatus) && item.matches($0.broker) }
+        visibleAccounts.filter { item.matches($0.broker) }
+    }
+    private var visibleAccounts: [BrokerAccountResponse] {
+        let unique = WorkspaceAccountPolicy.uniqueIndices(ids: accounts.map { $0.id.uuidString }, verifiedKeys: accounts.map(\.verifiedIdentityKey)).map { accounts[$0] }
+        return unique.filter { account in
+            WorkspaceAccountPolicy.visible(filter: accountFilter, active: account.isActive,
+                status: account.accountStatus, participation: account.participationState,
+                manual: manual(account), connected: !["UNRESOLVED", "UNAVAILABLE"].contains(account.workspaceState ?? "") && (account.brokerConnectionId != nil || account.workspaceState == "BOUND"))
+                && (selectedGroup == "All groups" || groups[account.id.uuidString] == selectedGroup)
+        }
     }
     private func summary(_ item: RoomBroker) -> String {
         guard loaded else { return "Loading account evidence" }
@@ -357,7 +430,7 @@ struct BrokerRoomView: View {
         withAnimation(reduceMotion ? nil : .timingCurve(0.18, 0.8, 0.16, 1, duration: 0.85), change)
     }
     private func manual(_ account: BrokerAccountResponse) -> Bool {
-        BrokerRoomEvidencePolicy.isManual(sourceMode: account.sourceMode, connectionMode: account.connectionMode)
+        account.sourceMode == "manual" || (account.sourceMode == nil && account.lastManualUpdateAt != nil)
     }
     private func observationTime(_ account: BrokerAccountResponse) -> String? {
         manual(account) ? account.lastManualUpdateAt : (account.lastSuccessfulSync ?? account.brokerCurrentState?.snapshotReceivedAt)
@@ -383,7 +456,7 @@ struct BrokerRoomView: View {
     private func positionRow(_ position: LoggedTradeResponse) -> some View {
         let label = accounts.first { belongs(position, to: $0) }.map(accountName)
         return VStack(alignment: .leading, spacing: 10) {
-            NormalizedPositionCard(position: position, accountLabel: label)
+            NormalizedPositionCard(position: position, accountLabel: label, showDiagnostics: internalAccess)
             NavigationLink("Inspect / Analyze") {
                 NormalizedPositionDetails(position: position, accessToken: accessToken, accountLabel: label)
             }
@@ -401,8 +474,9 @@ struct BrokerRoomView: View {
                 if positionReadFailed { Text("Latest position read failed. Retained rows are not current confirmation.").foregroundStyle(.orange) }
                 Button("Refresh retained truth", systemImage: "arrow.clockwise") { Task { await load(force: true) } }.disabled(loading)
             }
-            Section("Accounts — including manual records") {
-                ForEach(accounts) { account in
+            Section { accountFilters }
+            Section("Accounts") {
+                ForEach(visibleAccounts) { account in
                     NavigationLink {
                         ScrollView { accountDetails(account).padding() }
                             .background(Color(red: 0.035, green: 0.045, blue: 0.075)).foregroundStyle(.white)
@@ -432,7 +506,7 @@ struct BrokerRoomView: View {
     @MainActor private func load(force: Bool = false) async {
         guard permitted, !loading else { return }
         if !force, let lastRead, Date().timeIntervalSince(lastRead) < 30 { return }
-        if accounts.isEmpty, let cached = AppRefreshCoordinator.shared.cachedBrokerAccounts(accessToken: accessToken) {
+        if accounts.isEmpty, let cached = AppRefreshCoordinator.shared.cachedBrokerAccounts(accessToken: accessToken, includeInactive: true) {
             accounts = cached; loaded = true
         }
         loading = true
@@ -440,7 +514,7 @@ struct BrokerRoomView: View {
         let generation = session.sessionGeneration
         // Existing customer GET paths only. No provider synchronization or polling loop.
         do {
-            let result = try await AppRefreshCoordinator.shared.brokerAccounts(accessToken: accessToken, force: force)
+            let result = try await AppRefreshCoordinator.shared.brokerAccounts(accessToken: accessToken, force: force, includeInactive: true)
             guard session.isCurrentSession(generation), permitted else { return }
             accounts = result; loaded = true; error = nil; lastRead = Date()
             for item in brokers {

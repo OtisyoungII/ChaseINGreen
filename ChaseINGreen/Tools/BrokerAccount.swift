@@ -39,6 +39,9 @@ struct BrokerCurrentState: Codable, Hashable {
 }
 
 struct BrokerAccountResponse: Codable, Identifiable, Hashable {
+    var workspaceState: String? = nil
+    var workspaceReason: String? = nil
+    var verifiedIdentityKey: String? = nil
     var preferredDisplayName: String { AccountAliasPresentation.title(alias: displayName, providerName: accountName) }
     var displayName: String? = nil
     var providerAccountName: String? = nil
@@ -122,6 +125,8 @@ struct BrokerAccountResponse: Codable, Identifiable, Hashable {
     let updatedAt: String?
 
     enum CodingKeys: String, CodingKey {
+        case workspaceState = "workspace_state", workspaceReason = "workspace_reason"
+        case verifiedIdentityKey = "verified_identity_key"
         case displayName = "display_name"
         case providerAccountName = "provider_account_name"
         case brokerCurrentState = "broker_current_state"

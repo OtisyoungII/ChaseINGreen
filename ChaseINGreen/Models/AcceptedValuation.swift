@@ -144,7 +144,7 @@ enum AccountEquityPresentation {
 enum AccountWorkspaceClassification {
     static let categories = ["All", "Active", "Funded", "Challenge", "Competition", "Personal", "Business", "Retirement", "Disconnected", "Historical"]
     static func historical(status: String?, active: Bool, participation: String?) -> Bool {
-        !active || participation == "ignored" || ["archived", "blocked", "breached", "closed", "disabled", "failed", "inactive", "passed", "expired", "deleted", "revoked", "terminated", "violated"].contains(status?.lowercased() ?? "")
+        !active || participation == "ignored" || ["archived", "blocked", "breached", "closed", "disabled", "failed", "inactive", "expired", "deleted", "revoked", "terminated", "violated"].contains(status?.lowercased() ?? "")
     }
     static func matches(_ category: String, status: String?, active: Bool, participation: String?, type: String?, ownership: String?, funding: String?, connection: String?) -> Bool {
         let history = historical(status: status, active: active, participation: participation)

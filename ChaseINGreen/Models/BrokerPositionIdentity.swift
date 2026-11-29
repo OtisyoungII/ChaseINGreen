@@ -1,5 +1,38 @@
 import Foundation
 
+enum WorkspaceAccountPolicy {
+    enum Filter: String, CaseIterable { case active = "Active", archived = "Archived", all = "All" }
+    static func archived(active: Bool, status: String?, participation: String?) -> Bool {
+        !active || participation == "ignored" || ["archived", "closed", "expired", "deleted", "revoked", "disabled", "failed", "terminated"].contains(status?.lowercased() ?? "")
+    }
+    static func visible(filter: Filter, active: Bool, status: String?, participation: String?, manual: Bool, connected: Bool) -> Bool {
+        let archived = archived(active: active, status: status, participation: participation)
+        switch filter {
+        case .all: return true
+        case .archived: return archived
+        case .active: return !archived && (manual || connected)
+        }
+    }
+    static func uniqueIndices(ids: [String], verifiedKeys: [String?]) -> [Int] {
+        var seen = Set<String>()
+        return ids.indices.filter { index in
+            let key = verifiedKeys[index].flatMap { $0.isEmpty ? nil : "verified:\($0)" } ?? "canonical:\(ids[index])"
+            return seen.insert(key).inserted
+        }
+    }
+    static func group(_ value: String) -> String { String(value.trimmingCharacters(in: .whitespacesAndNewlines).prefix(80)) }
+}
+
+/// Device workspace organization only. No credentials, broker authority or alias fallback.
+enum WorkspaceAccountGroups {
+    static func read(owner: String, defaults: UserDefaults = .standard) -> [String: String] {
+        defaults.dictionary(forKey: "workspace.account-groups.\(owner)") as? [String: String] ?? [:]
+    }
+    static func save(_ groups: [String: String], owner: String, defaults: UserDefaults = .standard) {
+        defaults.set(groups, forKey: "workspace.account-groups.\(owner)")
+    }
+}
+
 /// Presentation only: classification and account matching never grant authority.
 enum BrokerPositionPresentation {
     static func isEquityHolding(provider: String, assetClass: String?) -> Bool {
