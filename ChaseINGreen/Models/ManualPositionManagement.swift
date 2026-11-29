@@ -72,6 +72,7 @@ struct ManualManagementContext: Decodable {
     let connection: String
     let observed_at: String
     let currency: String?
+    let summary: ManualAccountSummary?
     let positions: [ManualBrokerTarget]
     let pending: [ManualBrokerTarget]
     let actions: [String: Bool]
@@ -147,5 +148,24 @@ enum AquaProtectionDraftPolicy {
     static func observationDate(_ text: String) -> Date? {
         let f = ISO8601DateFormatter(); f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         return f.date(from: text) ?? ISO8601DateFormatter().date(from: text)
+    }
+}
+
+struct ManualAccountSummary: Decodable {
+    let balance: ManagementNumber?
+    let equity: ManagementNumber?
+}
+extension AquaProtectionDraftPolicy {
+    static func percent(current: Double?, proposed: Double?, side: String?, stop: Bool, fresh: Bool) -> Double? {
+        guard fresh, let current, let proposed, current.isFinite, proposed.isFinite, current > 0, proposed > 0,
+              let side, ["BUY", "SELL", "LONG", "SHORT"].contains(side.uppercased()) else { return nil }
+        let buy = ["BUY", "LONG"].contains(side.uppercased())
+        let direction = stop ? (buy ? -1.0 : 1.0) : (buy ? 1.0 : -1.0)
+        return (proposed / current - 1) * 100 / direction
+    }
+    static func accountImpact(equity: Double?, currentPL: Double?, proposedPL: Double?) -> Double? {
+        guard let equity, let currentPL, let proposedPL,
+            [equity, currentPL, proposedPL].allSatisfy({ $0.isFinite }) else { return nil }
+        return equity - currentPL + proposedPL
     }
 }

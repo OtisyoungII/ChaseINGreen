@@ -24,4 +24,20 @@ final class AquaProtectionDraftTests: XCTestCase {
         XCTAssertNotNil(AquaProtectionDraftPolicy.observationDate("2026-11-29T18:30:00.123456+00:00"))
         XCTAssertNil(AquaProtectionDraftPolicy.observationDate("unavailable"))
     }
+    func testBidirectionalFineAdjustmentAndAccountImpact() {
+        for side in ["BUY", "SELL"] {
+            for stop in [true, false] {
+                let price = AquaProtectionDraftPolicy.price(current: 60000, side: side, percent: 0.1, stop: stop, fresh: true)!
+                XCTAssertEqual(AquaProtectionDraftPolicy.percent(current: 60000, proposed: price, side: side, stop: stop, fresh: true)!, 0.1, accuracy: 0.000001)
+            }
+        }
+        XCTAssertEqual(AquaProtectionDraftPolicy.accountImpact(equity: 10058.6, currentPL: 58.6, proposedPL: 20), 10020)
+        XCTAssertNil(AquaProtectionDraftPolicy.accountImpact(equity: nil, currentPL: 58.6, proposedPL: 20))
+        XCTAssertNil(AquaProtectionDraftPolicy.percent(current: 60000, proposed: 59000, side: "BUY", stop: true, fresh: false))
+    }
+    func testTwoPositionsHaveIndependentFinancialEstimates() {
+        let first = AquaProtectionDraftPolicy.estimatedPL(current: 110, entry: 100, profit: 5, proposed: 105, fresh: true)!
+        let second = AquaProtectionDraftPolicy.estimatedPL(current: 110, entry: 102, profit: 4, proposed: 105, fresh: true)!
+        XCTAssertEqual(first, 2.5); XCTAssertEqual(second, 1.5); XCTAssertEqual(first + second, 4)
+    }
 }

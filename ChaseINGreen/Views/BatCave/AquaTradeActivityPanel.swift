@@ -2336,6 +2336,7 @@ private struct AquaPositionManagementSheet: View {
     var officialStatus: String? = nil
     var officialFresh = false
     var officialCurrency: String? = nil
+    var officialEquity: Double? = nil
     var officialRelatedReview: (([String], ManualManagementAction, String?) async throws -> String)? = nil
     @State private var initialized = false
     @State private var exactCloseQuantity = ""
@@ -2458,6 +2459,10 @@ private struct AquaPositionManagementSheet: View {
                     }
                 }
 
+                Section("Unrealized result") {
+                    LabeledContent("Broker unrealized P/L", value: position.profit.map(money) ?? "Unavailable")
+                    LabeledContent("Broker net P/L", value: position.netProfit.map(money) ?? "Unavailable")
+                }
                 if let officialStatus {
                     Section("Broker evidence") { Text(officialStatus); Text("Inputs are drafts. Protection exists only after broker confirmation.").font(.caption) }
                 }
@@ -2470,8 +2475,9 @@ private struct AquaPositionManagementSheet: View {
                     if applyStopLoss {
                         TextField(
                             "Stop Loss",
-                            text: $stopLossText
+                            text: protectionPriceBinding(stop: true)
                         )
+                        .keyboardType(.decimalPad)
                         .appTextField()
                         .focused($protectionFieldFocused)
                         .submitLabel(.done)
@@ -2486,8 +2492,9 @@ private struct AquaPositionManagementSheet: View {
                     if applyTakeProfit {
                         TextField(
                             "Take Profit",
-                            text: $takeProfitText
+                            text: protectionPriceBinding(stop: false)
                         )
+                        .keyboardType(.decimalPad)
                         .appTextField()
                         .focused($protectionFieldFocused)
                         .submitLabel(.done)
@@ -2511,9 +2518,9 @@ private struct AquaPositionManagementSheet: View {
 
                     Stepper(
                         "Stop distance: \(stopPercent.formatted(.number.precision(.fractionLength(1))))%",
-                        value: $stopPercent,
+                        value: protectionPercentBinding(stop: true),
                         in: 0.1...25,
-                        step: 0.5
+                        step: 0.1
                     )
 
                     Button("Set Stop \(stopPercent.formatted(.number.precision(.fractionLength(1))))% Away") {
@@ -2525,9 +2532,9 @@ private struct AquaPositionManagementSheet: View {
 
                     Stepper(
                         "Target distance: \(targetPercent.formatted(.number.precision(.fractionLength(1))))%",
-                        value: $targetPercent,
+                        value: protectionPercentBinding(stop: false),
                         in: 0.1...50,
-                        step: 0.5
+                        step: 0.1
                     )
 
                     Button("Set Target \(targetPercent.formatted(.number.precision(.fractionLength(1))))% Away") {
@@ -2557,6 +2564,14 @@ private struct AquaPositionManagementSheet: View {
                     if officialReview != nil && estimatedPnL(at: Double(stopLossText) ?? .nan) == nil {
                         Text("Estimated stop result unavailable until a fresh price, entry and broker gross P/L support the calculation.").font(.caption)
                     }
+                    Button("Use entry price for break-even draft") {
+                        if let entry = position.openPrice {
+                            protectionPriceBinding(stop: true).wrappedValue = input(entry)
+                            applyStopLoss = true
+                        }
+                    }.buttonStyle(.bordered)
+                    Text("Break-even is the entry price, before commissions, swap, gaps and slippage.").font(.caption)
+                    protectionImpact
                     Picker("Protection Scope", selection: $protectionScope) {
                         Text("This Position")
                             .tag(AquaProtectionScope.position)
@@ -3132,6 +3147,46 @@ private struct AquaPositionManagementSheet: View {
         input(value).isEmpty ? "—" : input(value)
     }
 
+    private func protectionPercentBinding(stop: Bool) -> Binding<Double> {
+        Binding(get: { stop ? stopPercent : targetPercent }, set: { value in
+            if stop { stopPercent = value } else { targetPercent = value }
+            setProtectionPrice(percent: value, isStop: stop)
+        })
+    }
+    private func protectionPriceBinding(stop: Bool) -> Binding<String> {
+        Binding(get: { stop ? stopLossText : takeProfitText }, set: { value in
+            if stop { stopLossText = value } else { takeProfitText = value }
+            if let percent = AquaProtectionDraftPolicy.percent(current: position.currentPrice, proposed: Double(value),
+                side: position.officialSide ?? position.side, stop: stop, fresh: officialReview == nil || officialFresh) {
+                if stop { stopPercent = percent } else { targetPercent = percent }
+            }
+        })
+    }
+    @ViewBuilder private var protectionImpact: some View {
+        let scoped = protectionScope == .symbol ? matchingTargets.filter { $0.accountId == accountId && $0.position.symbol == position.symbol }.map(\.position) : [position]
+        ForEach([true, false], id: \.self) { stop in
+            let price = Double(stop ? stopLossText : takeProfitText)
+            let estimates = scoped.map { value -> Double? in
+                guard let price else { return nil }
+                return AquaProtectionDraftPolicy.estimatedPL(current: value.currentPrice, entry: value.openPrice,
+                    profit: value.profit, proposed: price, fresh: officialReview == nil || (officialFresh && officialCurrency != nil))
+            }
+            let total = !estimates.isEmpty && estimates.allSatisfy { $0 != nil } ? estimates.compactMap { $0 }.reduce(0,+) : nil
+            let current = scoped.allSatisfy { $0.profit != nil } ? scoped.compactMap(\.profit).reduce(0,+) : nil
+            VStack(alignment: .leading, spacing: 6) {
+                Text(stop ? "Stop impact · selected scope" : "Target impact · selected scope").font(.headline)
+                ForEach(Array(scoped.enumerated()), id: \.offset) { index, value in
+                    LabeledContent(value.positionId ?? "Unknown position", value: estimates[index].map(money) ?? "Unavailable")
+                }
+                LabeledContent("Combined estimated P/L", value: total.map(money) ?? "Unavailable")
+                LabeledContent("Estimated profit protected", value: total.map { money(max(0,$0)) } ?? "Unavailable")
+                LabeledContent("Estimated giveback from current P/L", value: total.flatMap { proposed in current.map { money(max(0,$0-proposed)) } } ?? "Unavailable")
+                LabeledContent("Projected account equity (others unchanged)", value: AquaProtectionDraftPolicy.accountImpact(
+                    equity: officialEquity, currentPL: current, proposedPL: total).map(money) ?? "Unavailable")
+            }
+        }
+    }
+
     private func setProtectionPrice(
         percent: Double,
         isStop: Bool
@@ -3318,6 +3373,7 @@ struct AquaOfficialPositionEditor: View {
                         return try await review(current, action, value, true)
                     }, officialStatus: error ?? "\(fresh ? "Current broker read" : "Unavailable or stale") · \(context?.observed_at ?? "not observed")",
                     officialFresh: fresh, officialCurrency: context?.currency,
+                    officialEquity: context?.summary?.equity.flatMap { Double($0.text) },
                     officialRelatedReview: { ids, action, value in
                         guard fresh else { throw AquaActivityError.operationFailed("Fresh exact account required") }
                         let rows = (context?.positions ?? []).filter { ids.contains($0.id) && $0.symbol == target.symbol }
@@ -3342,10 +3398,14 @@ struct AquaOfficialPositionEditor: View {
                             result.native_account == account.accountId else { return }
                         context = result; received = AquaProtectionDraftPolicy.observationDate(result.observed_at); error = nil
                         if instrument == nil {
+                            do {
                             let catalog = try await APIService.shared.fetchMatchTraderInstruments(accountId: account.accountId, accessToken: accessToken,
                                 canonicalAccountID: account.id, connectionID: connection.uuidString)
                             guard !Task.isCancelled, session.isCurrentSession(generation) else { return }
                             instrument = catalog.instruments?.first { $0.symbol == target.symbol }
+                            } catch {
+                                self.error = "Position read available; instrument constraints unavailable. Price calculations do not establish execution eligibility."
+                            }
                         }
                     } catch { received = nil; self.error = "Broker read unavailable; retained values are stale." }
                     do { try await Task.sleep(for: .seconds(10)) } catch { return }
