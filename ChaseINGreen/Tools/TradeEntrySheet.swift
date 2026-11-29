@@ -50,6 +50,8 @@ struct TradeEntrySheet: View {
     @State private var pressedSize: Double?
     @State private var selectedBrokerAccountId: UUID?
     @State private var isSecretOrAdmin = false
+    @State private var showingOfficialTicket = false
+    @State private var officialInstrument: MatchTraderInstrument?
     @State private var aquaAccount: MatchTraderPositionAccount?
     @State private var aquaInstrument: MatchTraderInstrument?
     @State private var aquaQuote: MatchTraderLiveQuoteResponse?
@@ -80,7 +82,7 @@ struct TradeEntrySheet: View {
             let preset = BrokerPreset.from(account.broker)
                 ?? BrokerPreset.from(account.platform)
             return isCryptoInstrument
-                ? preset?.isCryptoExchange == true
+                ? (preset?.isCryptoExchange == true || preset == .aquaFunding)
                 : preset?.isCryptoExchange != true
         }
     }
@@ -122,8 +124,12 @@ struct TradeEntrySheet: View {
             || context.contains("match-trader")
     }
 
+    private var officialAquaSelection: Bool {
+        isSelectedAquaAccount && selectedBrokerAccount?.connectionMode == "official_trader_api"
+    }
     private var canPlaceAquaOrder: Bool {
         isSecretOrAdmin
+            && !officialAquaSelection
             && isSelectedAquaAccount
             && aquaAccount?.available != false
             && aquaAccount?.systemActive != false
@@ -233,6 +239,17 @@ struct TradeEntrySheet: View {
             }
             .task {
                 await prepareAquaQuickTrade()
+            }
+            .sheet(isPresented: $showingOfficialTicket) {
+                if let account = selectedBrokerAccount, officialAquaSelection, let instrument = officialInstrument,
+                   let raw = account.brokerConnectionId, let connection = UUID(uuidString: raw), let accessToken {
+                    AquaMarketEntrySheet(accountId: account.accountId, accountTitle: account.displayName ?? account.accountId,
+                        instrument: instrument, balanceHealth: nil, analysisPositionSize: nil, accessToken: accessToken,
+                        onComplete: {}, officialScope: OfficialManualTicketScope(accountID: account.id, connectionID: connection),
+                        initialManualValues: ["side": draft.direction == .long ? "BUY" : "SELL", "quantity": draft.quantityText,
+                            "stop": draft.stopLossText, "target": draft.takeProfitText])
+                        .id("\(account.id)|\(connection)")
+                }
             }
             .confirmationDialog(
                 "Submit immediate Aqua market order?",
@@ -549,7 +566,9 @@ struct TradeEntrySheet: View {
 
     private var saveButton: some View {
         Button {
-            if canPlaceAquaOrder {
+            if officialAquaSelection {
+                showingOfficialTicket = true
+            } else if canPlaceAquaOrder {
                 reviewAquaOrder()
             } else {
                 Task { await saveTrade() }
@@ -567,7 +586,7 @@ struct TradeEntrySheet: View {
                     )
                 }
                 Text(
-                    canPlaceAquaOrder
+                    (officialAquaSelection || canPlaceAquaOrder)
                         ? "Review Aqua Order"
                         : "Save Trade"
                 )
@@ -581,7 +600,7 @@ struct TradeEntrySheet: View {
         }
         .buttonStyle(.plain)
         .disabled(
-            !canSave
+            (officialAquaSelection ? (officialInstrument == nil || !ManualPositionManagementPolicy.permits(AuthSessionCoordinator.shared.capabilityProfile)) : !canSave)
                 || isSubmittingAqua
                 || isSavingManual
                 || aquaEntryCompleted
@@ -751,6 +770,20 @@ struct TradeEntrySheet: View {
 
         isPreparingAqua = true
         defer { isPreparingAqua = false }
+
+        officialInstrument = nil
+        if officialAquaSelection {
+            do {
+                let result = try await APIService.shared.fetchMatchTraderInstruments(accountId: account.accountId,
+                    accessToken: accessToken, canonicalAccountID: account.id, connectionID: account.brokerConnectionId)
+                guard aquaPreparationID == preparationID, selectedBrokerAccount?.id == account.id else { return }
+                let requested = draft.symbol.uppercased().replacingOccurrences(of: "/", with: "")
+                let matches = (result.instruments ?? []).filter { $0.symbol.uppercased().replacingOccurrences(of: "/", with: "") == requested }
+                if matches.count == 1 { officialInstrument = matches[0] }
+                else { aquaErrorMessage = "This exact instrument is unavailable in the selected account catalog." }
+            } catch { if aquaPreparationID == preparationID { aquaErrorMessage = "Official account catalog unavailable. No legacy session or order was attempted." } }
+            return
+        }
 
         do {
             let user = try await AppRefreshCoordinator.shared

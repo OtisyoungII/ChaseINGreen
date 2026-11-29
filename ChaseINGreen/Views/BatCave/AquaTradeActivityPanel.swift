@@ -1651,12 +1651,22 @@ struct AquaMarketEntrySheet: View {
     let onComplete: () async -> Void
 
     var officialScope: OfficialManualTicketScope? = nil
+    var initialManualValues: [String: String] = [:]
+    @State private var initializedManualTicket = false
+    @State private var sizingMode = "FIXED"
+    @State private var sizingAmount = ""
+    @State private var sizingMessage: String?
     @ObservedObject private var manualSession = AuthSessionCoordinator.shared
     @Environment(\.scenePhase) private var manualScenePhase
     @State private var officialOrderType = "MARKET"
     @State private var activationText = ""
     @State private var pendingID = ""
     @State private var officialPreview: OfficialManualTicketPreview?
+    @State private var frozenOrder: OfficialManualOrderIntent?
+    @State private var unresolvedOrders: [OfficialManualOrderIntent] = []
+    @State private var attemptedOrderIDs = Set<String>()
+    @State private var confirmOfficial = false
+    @State private var recoveryChecked = false
     @State private var ticketTask: Task<Void, Never>?
     @State private var ticketGeneration = UUID()
     @State private var side = "BUY"
@@ -1712,7 +1722,7 @@ struct AquaMarketEntrySheet: View {
     private func officialTicket(_ scope: OfficialManualTicketScope) -> some View {
         NavigationStack {
             Form {
-                Section("Aqua manual order ticket · preview only") {
+                Section("Aqua manual order ticket") {
                     LabeledContent("Account", value: accountTitle)
                     LabeledContent("Native account", value: accountId)
                     LabeledContent("Instrument", value: symbol)
@@ -1730,6 +1740,28 @@ struct AquaMarketEntrySheet: View {
                     TextField("Stop loss price (required)", text: $stopLossText).keyboardType(.decimalPad)
                     TextField("Take profit price (optional)", text: $takeProfitText).keyboardType(.decimalPad)
                     Text("Volume must meet this account’s provider minimum and step. Dollar risk, costs and margin remain unavailable until qualified. Native trailing-stop execution is unavailable.").font(.caption)
+                }
+                Section("Position size") {
+                    Picker("Sizing method", selection: $sizingMode) {
+                        Text("Fixed quantity").tag("FIXED")
+                        Text("Equity risk %").tag("EQUITY_RISK")
+                        Text("Account-currency risk").tag("DOLLAR_RISK")
+                    }
+                    TextField(sizingMode == "FIXED" ? "Requested quantity" : sizingMode == "EQUITY_RISK" ? "Risk percentage" : "Risk amount in account currency", text: $sizingAmount)
+                        .keyboardType(.decimalPad)
+                    Button("Calculate Size") { calculateOfficialSize(scope) }
+                        .buttonStyle(.bordered).disabled(isWorking || stopLossText.isEmpty || sizingAmount.isEmpty || !ManualPositionManagementPolicy.permits(manualSession.capabilityProfile))
+                    if let sizingMessage { Text(sizingMessage).font(.caption) }
+                    Text("Uses verified account equity, protection, contract rules and remaining capacity. Calculation does not authorize execution.").font(.caption)
+                }
+                Section("Order recovery") {
+                    ForEach(unresolvedOrders) { intent in
+                        Text("\(intent.ticket.symbol) · \(intent.state) · \(intent.intent_id)")
+                        Button("Check broker result — never resubmit") {
+                            Task { await processOfficialOrder(intent, scope: scope, reconcileOnly: true) }
+                        }.buttonStyle(.bordered).disabled(isWorking)
+                    }
+                    if !recoveryChecked { Text("Checking unresolved orders before any new submission.") }
                 }
                 Section("Review without submitting") {
                     Text("This existing order ticket is in official-API qualification mode. No order is submitted. Manual trading does not require ML, Observer or Auto Trader.")
@@ -1773,19 +1805,125 @@ struct AquaMarketEntrySheet: View {
                             LabeledContent("Daily loss capacity", value: risk.daily_remaining_capacity ?? (risk.daily_rule == "NOT_APPLICABLE" ? "Not applicable" : "Unavailable"))
                             Text("Modeled stop loss includes qualified cost reserves; gaps and slippage can exceed the model. The server checks account-specific restrictions.").font(.caption)
                         }
-                        Text("PREVIEW ONLY — not executable").foregroundStyle(.orange)
+                        Text("Analysis preview — not an order confirmation").foregroundStyle(.orange)
+                        Button("Review exact live order") {
+                            ticketTask?.cancel()
+                            let g = ticketGeneration, sessionID = manualSession.sessionGeneration
+                            isWorking = true
+                            ticketTask = Task {
+                                defer { if g == ticketGeneration { isWorking = false } }
+                                do {
+                                    let intent = try await APIService.shared.prepareOfficialManualTicket(scope: scope,
+                                        symbol: symbol, side: side, quantity: volumeText, orderType: officialOrderType,
+                                        stop: stopLossText, target: takeProfitText.isEmpty ? nil : takeProfitText,
+                                        activation: officialOrderType == "MARKET" ? nil : activationText,
+                                        pendingID: pendingID.isEmpty ? nil : pendingID, accessToken: accessToken)
+                                    guard !Task.isCancelled, g == ticketGeneration, manualSession.isCurrentSession(sessionID),
+                                          UUID(uuidString: intent.account_id) == scope.accountID,
+                                          UUID(uuidString: intent.connection_id) == scope.connectionID else { return }
+                                    frozenOrder = intent
+                                } catch { if g == ticketGeneration { errorMessage = "Exact order review unavailable. No order submitted." } }
+                            }
+                        }.buttonStyle(.bordered)
+                            .disabled(isWorking || !recoveryChecked || !unresolvedOrders.isEmpty || p.account_protection?.result != "RISK_CHECK_PASSED")
+                        if let intent = frozenOrder {
+                            Text("Frozen \(intent.ticket.side) \(intent.ticket.quantity) \(intent.ticket.symbol) · account \(intent.native_account_id)")
+                            Text("SL \(stopLossText) · TP \(takeProfitText.isEmpty ? "none" : takeProfitText) · expires \(intent.expires_at)")
+                            Button("Confirm exact live \(intent.ticket.side) order") { confirmOfficial = true }
+                                .buttonStyle(.borderedProminent)
+                                .disabled(!intent.can_confirm || isWorking || attemptedOrderIDs.contains(intent.id) || !unresolvedOrders.isEmpty)
+                            if !intent.can_confirm { Text("Live entry/action authorization is not active for this exact account.").font(.caption) }
+                        }
                         ForEach(p.blockers, id: \.self) { Text($0).font(.caption) }
                         Text("Evidence hash \(p.evidence_hash)").font(.caption2).textSelection(.enabled)
                     }
                 }
             }.navigationTitle("Manual order ticket").navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } } }
-                .onChange(of: [side,volumeText,stopLossText,takeProfitText,officialOrderType,activationText,pendingID]) { _, _ in
-                    ticketGeneration = UUID(); ticketTask?.cancel(); isWorking = false; officialPreview = nil
+                .task(id: manualSession.sessionGeneration) {
+                    if !initializedManualTicket {
+                        initializedManualTicket = true
+                        side = initialManualValues["side"] ?? "BUY"; volumeText = initialManualValues["quantity"] ?? ""
+                        stopLossText = initialManualValues["stop"] ?? ""; takeProfitText = initialManualValues["target"] ?? ""
+                    }
+                    await recoverOfficialOrders(scope)
                 }
-                .onChange(of: manualSession.sessionGeneration) { _, _ in ticketGeneration = UUID(); ticketTask?.cancel(); officialPreview = nil; isWorking = false }
-                .onChange(of: manualScenePhase) { _, phase in if phase != .active { ticketGeneration = UUID(); ticketTask?.cancel(); officialPreview = nil; isWorking = false } }
+                .confirmationDialog("Submit this exact LIVE order?", isPresented: $confirmOfficial, titleVisibility: .visible) {
+                    if let intent = frozenOrder {
+                        Button("Submit once to Aqua account \(intent.native_account_id)", role: .destructive) {
+                            Task { await processOfficialOrder(intent, scope: scope, reconcileOnly: false) }
+                        }
+                    }
+                    Button("Cancel", role: .cancel) {}
+                } message: {
+                    Text("\(side) \(volumeText) \(symbol) · account \(accountId) · SL \(stopLossText) · TP \(takeProfitText.isEmpty ? "none" : takeProfitText). See the frozen risk and margin above. Submission may create live exposure; ambiguous responses are never retried.")
+                }
+                .onChange(of: [side,volumeText,stopLossText,takeProfitText,officialOrderType,activationText,pendingID,sizingMode,sizingAmount]) { _, _ in
+                    ticketGeneration = UUID(); ticketTask?.cancel(); isWorking = false; officialPreview = nil; frozenOrder = nil; confirmOfficial = false
+                }
+                .onChange(of: manualSession.sessionGeneration) { _, _ in ticketGeneration = UUID(); ticketTask?.cancel(); officialPreview = nil; frozenOrder = nil; confirmOfficial = false; recoveryChecked = false; unresolvedOrders = []; isWorking = false }
+                .onChange(of: manualScenePhase) { _, phase in if phase != .active { ticketGeneration = UUID(); ticketTask?.cancel(); officialPreview = nil; frozenOrder = nil; confirmOfficial = false; isWorking = false } }
                 .onDisappear { ticketGeneration = UUID(); ticketTask?.cancel() }
+        }
+    }
+
+    private func calculateOfficialSize(_ scope: OfficialManualTicketScope) {
+        ticketTask?.cancel(); officialPreview = nil; frozenOrder = nil; sizingMessage = nil
+        isWorking = true; errorMessage = nil
+        let generation = ticketGeneration, session = manualSession.sessionGeneration
+        ticketTask = Task { @MainActor in
+            defer { if generation == ticketGeneration { isWorking = false } }
+            do {
+                let result = try await APIService.shared.calculateOfficialManualSize(scope: scope, symbol: symbol,
+                    side: side, mode: sizingMode, amount: sizingAmount, orderType: officialOrderType,
+                    stop: stopLossText, target: takeProfitText.isEmpty ? nil : takeProfitText,
+                    activation: officialOrderType == "MARKET" ? nil : activationText,
+                    pendingID: officialOrderType == "MARKET" || pendingID.isEmpty ? nil : pendingID, accessToken: accessToken)
+                guard !Task.isCancelled, generation == ticketGeneration, manualSession.isCurrentSession(session),
+                      result.account_id == scope.accountID, result.connection_id == scope.connectionID,
+                      result.ticket.native_account_id == accountId, !result.execution_authorized else { return }
+                volumeText = result.quantity
+                sizingMessage = "Calculated quantity \(result.quantity) · modeled loss \(result.modeled_loss) · margin \(result.required_margin). Validate the current ticket before review."
+            } catch {
+                if !Task.isCancelled, generation == ticketGeneration {
+                    errorMessage = "Size unavailable: current account risk, contract, currency and margin evidence must qualify. Nothing submitted."
+                }
+            }
+        }
+    }
+
+    @MainActor private func recoverOfficialOrders(_ scope: OfficialManualTicketScope) async {
+        let sessionID = manualSession.sessionGeneration
+        guard ManualPositionManagementPolicy.permits(manualSession.capabilityProfile) else { return }
+        do {
+            let rows = try await APIService.shared.unresolvedOfficialOrders(scope: scope, accessToken: accessToken)
+            guard manualSession.isCurrentSession(sessionID), rows.allSatisfy({ UUID(uuidString: $0.account_id) == scope.accountID && UUID(uuidString: $0.connection_id) == scope.connectionID }) else { return }
+            unresolvedOrders = rows; recoveryChecked = true
+        } catch { recoveryChecked = false; errorMessage = "Order recovery unavailable; new submission remains blocked." }
+    }
+    @MainActor private func processOfficialOrder(_ intent: OfficialManualOrderIntent, scope: OfficialManualTicketScope, reconcileOnly: Bool) async {
+        guard ManualPositionManagementPolicy.permits(manualSession.capabilityProfile),
+            UUID(uuidString: intent.account_id) == scope.accountID, UUID(uuidString: intent.connection_id) == scope.connectionID,
+            !isWorking else { return }
+        if !reconcileOnly {
+            guard intent.can_confirm, recoveryChecked, unresolvedOrders.isEmpty, !attemptedOrderIDs.contains(intent.id),
+                manualScenePhase == .active, AquaProtectionDraftPolicy.observationDate(intent.expires_at).map({ $0 > Date() }) == true else { return }
+            attemptedOrderIDs.insert(intent.id)
+            unresolvedOrders = [intent] // Retain exact identity before network; never retry.
+        }
+        let sessionID = manualSession.sessionGeneration
+        isWorking = true
+        defer { isWorking = false }
+        do {
+            let result = try await APIService.shared.confirmOfficialOrder(intent, scope: scope, accessToken: accessToken, reconcileOnly: reconcileOnly)
+            guard manualSession.isCurrentSession(sessionID), result.intent_id == intent.id,
+                UUID(uuidString: result.account_id) == scope.accountID, UUID(uuidString: result.connection_id) == scope.connectionID else { return }
+            frozenOrder = nil; officialPreview = nil
+            errorMessage = result.verified ? "Broker readback verified: \(result.state)." : "Submission/readback unresolved. Check broker result; do not resubmit."
+            await recoverOfficialOrders(scope)
+        } catch {
+            guard manualSession.isCurrentSession(sessionID) else { return }
+            frozenOrder = nil; errorMessage = "Outcome unknown. Use broker readback; do not submit again."
         }
     }
 

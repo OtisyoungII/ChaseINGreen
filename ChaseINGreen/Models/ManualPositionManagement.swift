@@ -170,3 +170,17 @@ extension AquaProtectionDraftPolicy {
         return equity - currentPL + proposedPL
     }
 }
+
+struct OfficialManualOrderIntent: Decodable, Identifiable {
+    var id: String { intent_id }
+    let intent_id, evidence_hash, account_id, connection_id, native_account_id, expires_at, state: String
+    let verified, automatic_retry, can_confirm: Bool
+    let ticket: OfficialManualTicketPreview
+}
+
+struct OfficialManualSizeCalculation: Decodable {
+    let quantity, mode, modeled_loss, required_margin: String
+    let account_id, connection_id: UUID
+    let execution_authorized: Bool
+    let ticket: OfficialManualTicketPreview
+}
