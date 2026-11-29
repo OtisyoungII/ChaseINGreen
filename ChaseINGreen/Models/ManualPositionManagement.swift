@@ -62,12 +62,16 @@ struct ManualBrokerTarget: Decodable, Identifiable {
     let openPrice: ManagementNumber?
     let slPrice: ManagementNumber?
     let tpPrice: ManagementNumber?
+    let currentPrice: ManagementNumber?
+    let profit: ManagementNumber?
+    let netProfit: ManagementNumber?
 }
 struct ManualManagementContext: Decodable {
     let native_account: String
     let canonical_account: String
     let connection: String
     let observed_at: String
+    let currency: String?
     let positions: [ManualBrokerTarget]
     let pending: [ManualBrokerTarget]
     let actions: [String: Bool]
@@ -122,4 +126,26 @@ struct ManualManagementQualification: Decodable {
     let target_id: String
     let action: String
     let blockers: [String]
+}
+
+/// Historical percentage/P&L arithmetic with explicit evidence prerequisites.
+enum AquaProtectionDraftPolicy {
+    static func price(current: Double?, side: String?, percent: Double, stop: Bool, fresh: Bool) -> Double? {
+        guard fresh, let current, current.isFinite, current > 0, percent.isFinite, percent > 0,
+              let side, ["BUY", "SELL", "LONG", "SHORT"].contains(side.uppercased()) else { return nil }
+        let buy = ["BUY", "LONG"].contains(side.uppercased())
+        let direction = stop ? (buy ? -1.0 : 1.0) : (buy ? 1.0 : -1.0)
+        let result = current * (1 + direction * percent / 100)
+        return result.isFinite && result > 0 ? result : nil
+    }
+    static func estimatedPL(current: Double?, entry: Double?, profit: Double?, proposed: Double, fresh: Bool) -> Double? {
+        guard fresh, let current, let entry, let profit,
+              [current, entry, profit, proposed].allSatisfy({ $0.isFinite }), abs(current-entry) > 0.000001 else { return nil }
+        let value = profit / (current-entry) * (proposed-entry)
+        return value.isFinite ? value : nil
+    }
+    static func observationDate(_ text: String) -> Date? {
+        let f = ISO8601DateFormatter(); f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return f.date(from: text) ?? ISO8601DateFormatter().date(from: text)
+    }
 }

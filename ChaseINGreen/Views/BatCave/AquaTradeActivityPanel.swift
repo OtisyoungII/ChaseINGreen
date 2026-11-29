@@ -390,12 +390,12 @@ struct AquaTradeActivityPanel: View {
             AquaPositionManagementSheet(
                 position: position,
                 matchingTargets: allTradableTargets.filter {
-                    AquaProtectionBatchPolicy.isSameBrokerSymbol(
+                    $0.accountId == (position.accountId ?? effectiveSelectedAccountId) && AquaProtectionBatchPolicy.isSameBrokerSymbol(
                         $0.position.symbol,
                         as: position.symbol
                     )
                 },
-                portfolioTargets: allTradableTargets,
+                portfolioTargets: allTradableTargets.filter { $0.accountId == (position.accountId ?? effectiveSelectedAccountId) },
                 accountId: position.accountId
                     ?? effectiveSelectedAccountId
                     ?? "",
@@ -2333,6 +2333,10 @@ private struct AquaPositionManagementSheet: View {
     let onComplete: () async -> Void
 
     var officialReview: ((ManualManagementAction, String?) async throws -> String)? = nil
+    var officialStatus: String? = nil
+    var officialFresh = false
+    var officialCurrency: String? = nil
+    var officialRelatedReview: (([String], ManualManagementAction, String?) async throws -> String)? = nil
     @State private var initialized = false
     @State private var exactCloseQuantity = ""
     @State private var stopLossText = ""
@@ -2454,6 +2458,9 @@ private struct AquaPositionManagementSheet: View {
                     }
                 }
 
+                if let officialStatus {
+                    Section("Broker evidence") { Text(officialStatus); Text("Inputs are drafts. Protection exists only after broker confirmation.").font(.caption) }
+                }
                 Section("Protection") {
                     Toggle(
                         "Apply stop loss",
@@ -2530,10 +2537,11 @@ private struct AquaPositionManagementSheet: View {
                         )
                     }
 
+                    if officialReview != nil { Text("Estimates use the historical broker P/L-to-price relationship; fees, gaps and slippage are not guaranteed. Missing evidence remains unavailable.").font(.caption) }
                     if let stopLoss = Double(stopLossText),
                        let estimate = estimatedPnL(at: stopLoss) {
                         LabeledContent(
-                            "Estimated result at stop",
+                            "Estimated result at stop (approx.)",
                             value: money(estimate)
                         )
                     }
@@ -2541,11 +2549,14 @@ private struct AquaPositionManagementSheet: View {
                     if let takeProfit = Double(takeProfitText),
                        let estimate = estimatedPnL(at: takeProfit) {
                         LabeledContent(
-                            "Estimated result at target",
+                            "Estimated result at target (approx.)",
                             value: money(estimate)
                         )
                     }
 
+                    if officialReview != nil && estimatedPnL(at: Double(stopLossText) ?? .nan) == nil {
+                        Text("Estimated stop result unavailable until a fresh price, entry and broker gross P/L support the calculation.").font(.caption)
+                    }
                     Picker("Protection Scope", selection: $protectionScope) {
                         Text("This Position")
                             .tag(AquaProtectionScope.position)
@@ -2554,7 +2565,7 @@ private struct AquaPositionManagementSheet: View {
                                 .tag(AquaProtectionScope.symbol)
                         }
                         if portfolioTargets.count > 1 {
-                            Text("Protect All Eligible Aqua Positions")
+                            Text("Protect All Eligible Positions in This Account")
                                 .tag(AquaProtectionScope.portfolio)
                         }
                     }
@@ -2567,12 +2578,19 @@ private struct AquaPositionManagementSheet: View {
                         .foregroundStyle(.orange)
                     } else if protectionScope == .symbol {
                         Text(
-                            "The entered protection values apply only to open \(position.symbol) positions. Every account is updated and verified separately."
+                            "The entered protection values apply to the listed \(position.symbol) positions. Official mode is restricted to this selected account; every position requires separate confirmation and readback."
                         )
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     }
 
+                    if officialReview != nil && protectionScope == .symbol {
+                        ForEach(matchingTargets) { target in
+                            Text("Account \(target.accountId) · Position \(target.position.positionId ?? "unavailable")")
+                                .font(.caption.monospaced())
+                        }
+                        Text("Review all listed positions only. No bulk submission; confirm each position separately after qualification.").font(.caption)
+                    }
                     Button(officialReview == nil ? "Apply Selected Protection" : "Review selected protection") {
                         dismissKeyboard()
                         Task {
@@ -2651,7 +2669,7 @@ private struct AquaPositionManagementSheet: View {
                         .disabled(sessionOpen == false)
 
                         Text(
-                            "This closes every broker-confirmed \(position.symbol) position shown across your Active Aqua accounts. Each account is submitted and verified separately."
+                            "This closes every broker-confirmed \(position.symbol) position shown in this selected Aqua account. Each account is submitted and verified separately."
                         )
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -2780,6 +2798,17 @@ private struct AquaPositionManagementSheet: View {
             defer { isWorking = false }
             do {
                 var outcomes: [String] = []
+                if protectionScope == .symbol && action == .modifyProtection {
+                    guard applyStopLoss != applyTakeProfit, let officialRelatedReview else {
+                        throw AquaActivityError.operationFailed("Choose exactly one protection field for this review.")
+                    }
+                    let ids = matchingTargets.filter { $0.accountId == accountId && $0.position.symbol == position.symbol }.compactMap { $0.position.positionId }
+                    guard !ids.isEmpty, Set(ids).count == ids.count else { throw AquaActivityError.operationFailed("Exact related positions unavailable") }
+                    let result = try await officialRelatedReview(ids, applyStopLoss ? .stop : .target, applyStopLoss ? stopLossText : takeProfitText)
+                    guard requestGeneration == reviewGeneration, editorScenePhase == .active else { return }
+                    confirmationMessage = result
+                    return
+                }
                 switch action {
                 case .modifyProtection:
                     guard applyStopLoss != applyTakeProfit else {
@@ -2898,6 +2927,10 @@ private struct AquaPositionManagementSheet: View {
                 scopedTargets = [selectedTarget]
             }
 
+            guard scopedTargets.allSatisfy({ $0.accountId == accountId && $0.connectionId == selectedTarget.connectionId }) else {
+                errorMessage = "Protection scope contains another account or connection. Nothing submitted."
+                return
+            }
             // Capture and deduplicate the immutable batch before the first
             // broker request. Subsequent UI/account changes cannot alter it.
             let uniqueIndices = AquaProtectionBatchPolicy.uniqueIndices(
@@ -3103,62 +3136,28 @@ private struct AquaPositionManagementSheet: View {
         percent: Double,
         isStop: Bool
     ) {
-        guard let currentPrice = position.currentPrice
-                ?? position.openPrice else {
+        guard let price = AquaProtectionDraftPolicy.price(current: position.currentPrice,
+            side: position.officialSide ?? position.side, percent: percent, stop: isStop,
+            fresh: officialReview == nil || officialFresh) else {
+            errorMessage = "A fresh broker price and direction are required for percentage calculations."
             return
         }
-
-        let normalizedSide = (
-            position.officialSide
-                ?? position.side
-                ?? ""
-        ).lowercased()
-        let isLong = normalizedSide.contains("buy")
-            || normalizedSide.contains("long")
-
-        let direction: Double
-        if isStop {
-            applyStopLoss = true
-            direction = isLong ? -1 : 1
-        } else {
-            applyTakeProfit = true
-            direction = isLong ? 1 : -1
-        }
-
-        let price = currentPrice * (
-            1 + direction * percent / 100
-        )
-
-        if isStop {
-            stopLossText = input(price)
-        } else {
-            takeProfitText = input(price)
-        }
+        if isStop { applyStopLoss = true; stopLossText = input(price) }
+        else { applyTakeProfit = true; takeProfitText = input(price) }
         dismissKeyboard()
     }
 
     private func estimatedPnL(
         at targetPrice: Double
     ) -> Double? {
-        guard let currentPrice = position.currentPrice,
-              let openPrice = position.openPrice,
-              let currentProfit = position.profit
-                ?? position.netProfit,
-              abs(currentPrice - openPrice) > 0.000001 else {
-            return nil
-        }
-
-        let moneyPerPoint = currentProfit
-            / (currentPrice - openPrice)
-
-        return moneyPerPoint * (
-            targetPrice - openPrice
-        )
+        AquaProtectionDraftPolicy.estimatedPL(current: position.currentPrice, entry: position.openPrice,
+            profit: position.profit ?? (officialReview == nil ? position.netProfit : nil), proposed: targetPrice,
+            fresh: officialReview == nil || (officialFresh && officialCurrency != nil))
     }
 
     private func money(_ value: Double) -> String {
         value.formatted(
-            .currency(code: "USD")
+            .currency(code: officialCurrency ?? "USD")
         )
     }
 
@@ -3258,7 +3257,7 @@ private enum AquaPositionAction: Equatable {
     ) -> String {
         switch self {
         case .fullCloseAll:
-            return "This sends a live full-close request for every visible \(symbol) position across your Active Aqua accounts. Each close is verified separately."
+            return "This sends a live full-close request for every visible \(symbol) position in this selected Aqua account. Each close is verified separately."
         default:
             return "This will send a live \(symbol) position change to \(account) through Aqua Funding."
         }
@@ -3283,21 +3282,76 @@ private enum AquaActivityError: LocalizedError {
 struct AquaOfficialPositionEditor: View {
     let target: ManualBrokerTarget
     let account: BrokerAccountResponse
-    let review: (ManualManagementAction, String?) async throws -> String
-    private var position: MatchTraderLivePosition? {
+    let connection: UUID
+    let accessToken: String
+    let review: (ManualBrokerTarget, ManualManagementAction, String?, Bool) async throws -> String
+    @ObservedObject private var session = AuthSessionCoordinator.shared
+    @Environment(\.scenePhase) private var phase
+    @State private var context: ManualManagementContext?
+    @State private var instrument: MatchTraderInstrument?
+    @State private var error: String?
+    @State private var received: Date?
+
+    private var current: ManualBrokerTarget? { context?.positions.first { $0.id == target.id && $0.symbol == target.symbol } }
+    private var fresh: Bool { phase == .active && received.map { (0..<20).contains(Date().timeIntervalSince($0)) } == true && current != nil }
+    private func position(_ target: ManualBrokerTarget) -> MatchTraderLivePosition? {
         var fields: [String: Any] = ["position_id": target.id, "symbol": target.symbol,
             "account_id": account.accountId, "side": target.side, "volume": NSDecimalNumber(string: target.volume.text)]
-        for (key, number) in [("open_price", target.openPrice), ("stop_loss", target.slPrice), ("take_profit", target.tpPrice)] {
+        for (key, number) in [("open_price", target.openPrice), ("stop_loss", target.slPrice), ("take_profit", target.tpPrice),
+                              ("current_price", target.currentPrice), ("profit", target.profit), ("net_profit", target.netProfit)] {
             if let number { fields[key] = NSDecimalNumber(string: number.text) }
         }
         guard let data = try? JSONSerialization.data(withJSONObject: fields) else { return nil }
         return try? JSONDecoder().decode(MatchTraderLivePosition.self, from: data)
     }
     var body: some View {
-        if let position {
-            AquaPositionManagementSheet(position: position, matchingTargets: [], portfolioTargets: [],
-                accountId: account.accountId, accountTitle: account.displayName ?? account.accountId,
-                instrument: nil, sessionOpen: nil, accessToken: "", onComplete: {}, officialReview: review)
+        if let position = position(current ?? target) {
+            TimelineView(.periodic(from: .now, by: 1)) { _ in
+                AquaPositionManagementSheet(position: position,
+                    matchingTargets: (context?.positions ?? []).filter { $0.symbol == target.symbol }.compactMap { value in
+                        self.position(value).map { AquaPositionTarget(position: $0, accountId: account.accountId, connectionId: connection.uuidString) }
+                    }, portfolioTargets: [], accountId: account.accountId,
+                    accountTitle: account.displayName ?? account.accountId, instrument: instrument,
+                    sessionOpen: instrument?.sessionOpen, accessToken: "", onComplete: {},
+                    officialReview: { action, value in
+                        guard fresh, let current else { throw AquaActivityError.operationFailed("Fresh exact position required") }
+                        return try await review(current, action, value, true)
+                    }, officialStatus: error ?? "\(fresh ? "Current broker read" : "Unavailable or stale") · \(context?.observed_at ?? "not observed")",
+                    officialFresh: fresh, officialCurrency: context?.currency,
+                    officialRelatedReview: { ids, action, value in
+                        guard fresh else { throw AquaActivityError.operationFailed("Fresh exact account required") }
+                        let rows = (context?.positions ?? []).filter { ids.contains($0.id) && $0.symbol == target.symbol }
+                        guard rows.count == ids.count else { throw AquaActivityError.operationFailed("Position selection changed") }
+                        var results: [String] = []
+                        for row in rows {
+                            do { results.append("\(row.id): " + (try await review(row, action, value, false))) }
+                            catch { results.append("\(row.id): review unavailable; no mutation submitted") }
+                        }
+                        return results.joined(separator: "\n")
+                    })
+            }
+            .task(id: "\(phase)|\(session.sessionGeneration)|\(account.id)|\(connection)") {
+                guard phase == .active else { return }
+                let generation = session.sessionGeneration
+                while !Task.isCancelled {
+                    do {
+                        let result = try await APIService.shared.manualManagementContext(account: account.id, connection: connection, accessToken: accessToken)
+                        guard !Task.isCancelled, session.isCurrentSession(generation),
+                            ManualPositionManagementPolicy.accepts(account: account.id, connection: connection, responseAccount: result.canonical_account,
+                                responseConnection: result.connection, generation: generation, currentGeneration: session.sessionGeneration),
+                            result.native_account == account.accountId else { return }
+                        context = result; received = AquaProtectionDraftPolicy.observationDate(result.observed_at); error = nil
+                        if instrument == nil {
+                            let catalog = try await APIService.shared.fetchMatchTraderInstruments(accountId: account.accountId, accessToken: accessToken,
+                                canonicalAccountID: account.id, connectionID: connection.uuidString)
+                            guard !Task.isCancelled, session.isCurrentSession(generation) else { return }
+                            instrument = catalog.instruments?.first { $0.symbol == target.symbol }
+                        }
+                    } catch { received = nil; self.error = "Broker read unavailable; retained values are stale." }
+                    do { try await Task.sleep(for: .seconds(10)) } catch { return }
+                }
+            }
+            .onChange(of: phase) { _, value in if value != .active { received = nil } }
         } else { ContentUnavailableView("Position evidence unavailable", systemImage: "exclamationmark.triangle") }
     }
 }

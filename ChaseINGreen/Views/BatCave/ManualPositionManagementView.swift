@@ -83,7 +83,7 @@ struct ManualPositionManagementView: View {
         .sheet(item: $editorTarget, onDismiss: {
             if let reviewed = reviewedEditorAction { reviewedEditorAction = nil; preview = reviewed }
         }) { target in
-            AquaOfficialPositionEditor(target: target, account: account) { action, value in
+            AquaOfficialPositionEditor(target: target, account: account, connection: connection, accessToken: accessToken) { target, action, value, individual in
                 let sessionID = session.sessionGeneration
                 guard permitted else { throw CancellationError() }
                 let result = try await APIService.shared.qualifyManualManagement(account: account.id, connection: connection,
@@ -93,7 +93,7 @@ struct ManualPositionManagementView: View {
                         responseAccount: result.account_id, responseConnection: result.connection_id,
                         generation: sessionID, currentGeneration: session.sessionGeneration),
                       result.target_id == target.id, result.action == action.rawValue else { throw CancellationError() }
-                if result.qualified, result.blockers.isEmpty, context?.actions[action.rawValue] == true {
+                if individual, result.qualified, result.blockers.isEmpty, context?.actions[action.rawValue] == true {
                     let reviewed = try await APIService.shared.previewManualManagement(account: account.id, connection: connection,
                         action: action, target: target.id, symbol: target.symbol, value: value, accessToken: accessToken)
                     guard permitted, session.isCurrentSession(sessionID),
