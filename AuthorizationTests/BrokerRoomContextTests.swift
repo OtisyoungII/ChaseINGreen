@@ -1,0 +1,59 @@
+import XCTest
+@testable import ChaseINGreenAuthorization
+
+final class BrokerRoomContextTests: XCTestCase {
+    func testRemovedExplicitAccountNeverFallsBackToSoleOtherAccount() {
+        let a = UUID(), b = UUID()
+        XCTAssertNil(BrokerRoomEvidencePolicy.retainedSelection(a, available: [b]))
+        XCTAssertNil(BrokerRoomContextPolicy.selection(a, available: [b], requiresChoice: true))
+        XCTAssertNil(BrokerRoomContextPolicy.selection(nil, available: [b], requiresChoice: true))
+    }
+    func testUnscopedSoleAccountStillSelected() {
+        let a = UUID()
+        XCTAssertEqual(BrokerRoomContextPolicy.selection(nil, available: [a], requiresChoice: false), a)
+        XCTAssertNil(BrokerRoomContextPolicy.selection(nil, available: [a, UUID()], requiresChoice: false))
+    }
+    func testRetainedSelectionsAreIndependentOfRosterOrder() {
+        let a = UUID(), b = UUID()
+        XCTAssertEqual(BrokerRoomContextPolicy.selection(a, available: [b, a], requiresChoice: true), a)
+        XCTAssertEqual(BrokerRoomContextPolicy.selection(b, available: [a, b], requiresChoice: true), b)
+    }
+    func testExactOwnerAndProviderRequired() {
+        func allowed(_ owner: String, _ provider: String) -> Bool {
+            BrokerRoomContextPolicy.eligible(owner: owner, expectedOwner: "owner-a", provider: provider,
+                expectedProvider: "aqua", active: true, status: "active", participation: "active")
+        }
+        XCTAssertTrue(allowed("owner-a", "match_trader"))
+        XCTAssertFalse(allowed("owner-b", "match_trader"))
+        XCTAssertFalse(allowed("owner-a", "kraken"))
+    }
+    func testRevocationAndParticipationExcludeAccount() {
+        for status in ["revoked", "deleted", "closed", "disabled", "disconnected", "unresolved"] {
+            XCTAssertFalse(BrokerRoomContextPolicy.eligible(owner: "a", expectedOwner: "a", provider: "ibkr", expectedProvider: "ibkr", active: true, status: status, participation: "active"))
+        }
+        XCTAssertFalse(BrokerRoomContextPolicy.eligible(owner: "a", expectedOwner: "a", provider: "ibkr", expectedProvider: "ibkr", active: false, status: "active", participation: "active"))
+        XCTAssertFalse(BrokerRoomContextPolicy.eligible(owner: "a", expectedOwner: "a", provider: "ibkr", expectedProvider: "ibkr", active: true, status: "active", participation: "ignored"))
+    }
+    func testExplicitKrakenRouteCannotUseSavedOrSoleDifferentConnection() {
+        let result = KrakenConnectionSelectionPolicy.resolve(eligibleConnectionIDs: ["b"], requestedConnectionID: "a", storedConnectionID: "b", explicitSelection: true)
+        XCTAssertNil(result.selectedConnectionID)
+        XCTAssertTrue(result.requestedSelectionRejected)
+        XCTAssertNil(KrakenConnectionSelectionPolicy.resolve(eligibleConnectionIDs: ["b"], requestedConnectionID: nil, storedConnectionID: "b", explicitSelection: true).selectedConnectionID)
+    }
+    func testUnscopedKrakenRestorationPreserved() {
+        XCTAssertEqual(KrakenConnectionSelectionPolicy.resolve(eligibleConnectionIDs: ["b"], requestedConnectionID: nil, storedConnectionID: "b").selectedConnectionID, "b")
+    }
+    func testExplicitKrakenConnectionWinsOverSavedSelection() {
+        XCTAssertEqual(KrakenConnectionSelectionPolicy.resolve(eligibleConnectionIDs: ["a", "b"], requestedConnectionID: "a", storedConnectionID: "b", explicitSelection: true).selectedConnectionID, "a")
+    }
+    func testRouteIdentitySeparatesAccountConnectionInstrumentAndTimeframe() {
+        let a = UUID(), b = UUID()
+        func route(_ account: UUID, _ frame: String) -> BrokerRoomWorkspaceRoute {
+            .init(owner: "owner", provider: "kraken", accountID: account, connectionID: "connection", nativeAccountID: "native", instrumentID: "XXBTZUSD", timeframe: frame)
+        }
+        XCTAssertNotEqual(route(a, "15m"), route(b, "15m"))
+        XCTAssertNotEqual(route(a, "15m"), route(a, "1h"))
+        XCTAssertEqual(route(a, "15m").connectionID, "connection")
+        XCTAssertEqual(route(a, "15m").accountID, a)
+    }
+}

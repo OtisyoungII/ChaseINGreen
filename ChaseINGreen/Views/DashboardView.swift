@@ -877,7 +877,8 @@ struct DashboardView: View {
         var body: some View {
             if BrokerRoomAccessPolicy.permits(session.capabilityProfile) {
                 NavigationLink {
-                    BrokerRoomView(accessToken: accessToken)
+                    BrokerRoomView(accessToken: accessToken, initialProvider: activeBrokerForWorkspace,
+                                   initialAccountID: activeAccountKeyForWorkspace.flatMap(UUID.init(uuidString:)))
                 } label: {
                     Label("Accounts · Batcave", systemImage: "building.2.crop.circle")
                         .font(.headline.bold())

@@ -23,7 +23,8 @@ enum KrakenConnectionSelectionPolicy {
     static func resolve(
         eligibleConnectionIDs: [String],
         requestedConnectionID: String?,
-        storedConnectionID: String?
+        storedConnectionID: String?,
+        explicitSelection: Bool = false
     ) -> KrakenConnectionSelectionResolution {
         let eligible = Set(eligibleConnectionIDs)
         let requested = requestedConnectionID.flatMap {
@@ -36,7 +37,7 @@ enum KrakenConnectionSelectionPolicy {
             ? eligibleConnectionIDs.first
             : nil
         return KrakenConnectionSelectionResolution(
-            selectedConnectionID: requested ?? stored ?? only,
+            selectedConnectionID: explicitSelection ? requested : (requested ?? stored ?? only),
             requestedSelectionRejected: requestedConnectionID != nil
                 && requested == nil,
             storedSelectionRejected: storedConnectionID != nil

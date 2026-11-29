@@ -93,7 +93,7 @@ enum BrokerRoomAccessPolicy {
 enum BrokerRoomEvidencePolicy {
     static func retainedSelection(_ selected: UUID?, available: [UUID]) -> UUID? {
         if let selected, available.contains(selected) { return selected }
-        return available.count == 1 ? available.first : nil
+        return selected == nil && available.count == 1 ? available.first : nil
     }
 
     static func isFresh(observedAt: String?, maxAge: Double?, providerFresh: Bool?, stale: Bool?, now: Date = Date()) -> Bool {
@@ -108,5 +108,38 @@ enum BrokerRoomEvidencePolicy {
 
     static func isManual(sourceMode: String?, connectionMode: String?) -> Bool {
         sourceMode?.lowercased() == "manual" || connectionMode?.lowercased() == "manual"
+    }
+}
+
+
+/// An explicit room route is not a provider-wide or saved-account fallback.
+struct BrokerRoomWorkspaceRoute: Equatable, Hashable {
+    let owner: String
+    let provider: String
+    let accountID: UUID
+    let connectionID: String
+    let nativeAccountID: String
+    let instrumentID: String
+    let timeframe: String
+}
+
+enum BrokerRoomContextPolicy {
+    static func provider(_ value: String) -> String {
+        let value = value.lowercased()
+        if value.contains("aqua") || value.contains("match") { return "aqua" }
+        if value.contains("ibkr") || value.contains("interactive") { return "ibkr" }
+        if value.contains("kraken") { return "kraken" }
+        if value.contains("robinhood") { return "robinhood" }
+        return value
+    }
+    static func eligible(owner: String, expectedOwner: String, provider: String, expectedProvider: String,
+                         active: Bool, status: String?, participation: String?) -> Bool {
+        owner == expectedOwner && self.provider(provider) == self.provider(expectedProvider)
+            && active && !["revoked", "deleted", "closed", "disabled", "disconnected", "unresolved", "unavailable"].contains((status ?? "").lowercased())
+            && (participation ?? "active").lowercased() == "active"
+    }
+    static func selection(_ selected: UUID?, available: [UUID], requiresChoice: Bool) -> UUID? {
+        if let selected { return available.contains(selected) ? selected : nil }
+        return !requiresChoice && available.count == 1 ? available.first : nil
     }
 }

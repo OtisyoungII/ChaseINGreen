@@ -122,6 +122,17 @@ struct TradingWorkspaceView: View {
     let accountKey: String?
     let focusedPositionID: String?
     let followsTradeAlerts: Bool
+    let roomRoute: BrokerRoomWorkspaceRoute?
+    @State private var roomRouteInvalidated = false
+    private var roomRouteStillSelected: Bool {
+        guard let route = roomRoute else { return true }
+        let expected = BrokerRoomContextPolicy.provider(route.provider) == "kraken" ? route.connectionID : route.accountID.uuidString
+        return selectedAccountContextID == expected
+            && BrokerRoomContextPolicy.provider(selectedAccountProvider ?? "") == BrokerRoomContextPolicy.provider(route.provider)
+            && brokerInstrumentContext?.accountID == route.accountID.uuidString
+            && brokerInstrumentContext?.connectionID == route.connectionID
+            && brokerInstrumentContext?.providerPair == route.instrumentID
+    }
     
     init(
         accessToken: String,
@@ -131,7 +142,8 @@ struct TradingWorkspaceView: View {
         accountKey: String? = nil,
         focusedPositionID: String? = nil,
         instrumentContext: BrokerInstrumentContext? = nil,
-        followsTradeAlerts: Bool = false
+        followsTradeAlerts: Bool = false,
+        roomRoute: BrokerRoomWorkspaceRoute? = nil
     ) {
         self.accessToken = accessToken
         self.symbol = symbol.uppercased()
@@ -140,15 +152,16 @@ struct TradingWorkspaceView: View {
         self.accountKey = accountKey
         self.focusedPositionID = focusedPositionID
         self.followsTradeAlerts = followsTradeAlerts
+        self.roomRoute = roomRoute
         _brokerInstrumentContext = State(initialValue: instrumentContext)
         _selectedAquaAccountID = State(
-            initialValue: accountKey
+            initialValue: roomRoute?.nativeAccountID ?? accountKey
         )
         _selectedAquaDirection = State(
             initialValue: Self.normalizedDirectionValue(direction)
         )
         _selectedAccountProvider = State(initialValue: broker)
-        _selectedAccountContextID = State(initialValue: accountKey)
+        _selectedAccountContextID = State(initialValue: roomRoute.map { BrokerRoomContextPolicy.provider($0.provider) == "kraken" ? $0.connectionID : $0.accountID.uuidString } ?? accountKey)
         _selectedFocusedPositionID = State(initialValue: focusedPositionID)
         _workspaceSymbol = State(
             initialValue: Self.resolveSymbol(symbol)
@@ -170,6 +183,12 @@ struct TradingWorkspaceView: View {
     }
 
     private var selectedContextTrades: [LoggedTradeResponse] {
+        if let route = roomRoute {
+            guard !roomRouteInvalidated else { return [] }
+            return viewModel.openTrades.filter { $0.showsPositionSnapshot
+                && $0.canonicalAccountId?.lowercased() == route.accountID.uuidString.lowercased()
+                && BrokerRoomContextPolicy.provider($0.providerKey) == BrokerRoomContextPolicy.provider(route.provider) }
+        }
         guard let provider = selectedAccountProvider?
             .lowercased()
             .trimmingCharacters(in: .whitespacesAndNewlines),
@@ -388,8 +407,10 @@ struct TradingWorkspaceView: View {
                         .foregroundStyle(AppTheme.secondaryText)
                 }
             case .allowed:
-                authorizedWorkspace
-                    .productAnalytics("trading_workspace_viewed", accessToken: accessToken)
+                if roomRouteInvalidated || !roomRouteStillSelected {
+                    Text("Account context changed. Return to the broker room and choose an account explicitly.").padding()
+                } else { authorizedWorkspace
+                    .productAnalytics("trading_workspace_viewed", accessToken: accessToken) }
             case .denied:
                 AppBackground {
                     AppUnavailableView(
@@ -769,6 +790,26 @@ struct TradingWorkspaceView: View {
     }
 
     private func loadWorkspace(force: Bool) async {
+        if let route = roomRoute {
+            let generation = AuthSessionCoordinator.shared.sessionGeneration
+            let expected = BrokerRoomContextPolicy.provider(route.provider) == "kraken" ? route.connectionID : route.accountID.uuidString
+            guard !roomRouteInvalidated, roomRouteStillSelected, selectedAccountContextID == expected,
+                  BrokerRoomContextPolicy.provider(selectedAccountProvider ?? "") == BrokerRoomContextPolicy.provider(route.provider) else {
+                roomRouteInvalidated = true; viewModel.invalidateLedgerState(); return
+            }
+            do {
+                let roster = try await AppRefreshCoordinator.shared.brokerAccounts(accessToken: accessToken, force: false, includeInactive: true)
+                guard !Task.isCancelled, AuthSessionCoordinator.shared.isCurrentSession(generation),
+                      selectedAccountContextID == expected, roomRouteStillSelected else { return }
+                guard let account = roster.first(where: { $0.id == route.accountID }),
+                      account.brokerConnectionId == route.connectionID, account.accountId == route.nativeAccountID,
+                      BrokerRoomContextPolicy.eligible(owner: account.userId, expectedOwner: route.owner,
+                        provider: account.broker, expectedProvider: route.provider, active: account.isActive,
+                        status: account.accountStatus, participation: account.participationState) else {
+                    roomRouteInvalidated = true; viewModel.invalidateLedgerState(); return
+                }
+            } catch { roomRouteInvalidated = true; viewModel.invalidateLedgerState(); return }
+        }
         let aquaAuthorityAvailable = !isAquaWorkspace
             || viewModel.aquaAccountExecutionReady(selectedAquaAccountID)
         let verifiedKrakenContextID = KrakenConnectionSelectionPolicy
@@ -948,7 +989,8 @@ struct TradingWorkspaceView: View {
                     broker: effectiveBroker,
                     accountKey: brokerInstrumentContext?.accountID ?? effectiveAccountKey,
                     connectionID: brokerInstrumentContext?.connectionID,
-                    instrumentID: brokerInstrumentContext?.providerPair
+                    instrumentID: brokerInstrumentContext?.providerPair,
+                    initialTimeframe: roomRoute?.timeframe
                 )
             } label: {
                 Label(
@@ -1851,7 +1893,7 @@ struct TradingWorkspaceView: View {
     }
 
     private func restoreIBKRSelection() {
-        guard selectedAccountProvider?.lowercased() == "ibkr", selectedAccountContextID == nil else { return }
+        guard roomRoute == nil, selectedAccountProvider?.lowercased() == "ibkr", selectedAccountContextID == nil else { return }
         let accounts = selectableBrokerAccounts.filter { $0.broker.lowercased() == "ibkr" }
         let owners = Set(accounts.map(\.userId))
         guard owners.count == 1, let owner = owners.first,
@@ -1968,7 +2010,8 @@ struct TradingWorkspaceView: View {
             let resolution = KrakenConnectionSelectionPolicy.resolve(
                 eligibleConnectionIDs: krakenConnections.map(\.connectionId),
                 requestedConnectionID: requestedID,
-                storedConnectionID: storedID
+                storedConnectionID: storedID,
+                explicitSelection: roomRoute != nil
             )
             if resolution.storedSelectionRejected {
                 UserDefaults.standard.removeObject(
@@ -2822,6 +2865,65 @@ private struct KrakenManageTradePreviewSheet: View {
             Spacer()
             Text(enabled ? "Available" : "Unavailable here")
                 .foregroundStyle(enabled ? .green : .secondary)
+        }
+    }
+}
+
+
+/// Immutable account route from the room. A different route owns a different VM.
+struct BrokerRoomWorkspaceDestination: View {
+    let accessToken: String
+    let route: BrokerRoomWorkspaceRoute
+    @ObservedObject private var session = AuthSessionCoordinator.shared
+    @Environment(\.scenePhase) private var phase
+    @State private var context: BrokerInstrumentContext?
+    @State private var message = "Validating selected account and instrument…"
+    var body: some View {
+        Group {
+            if let context, session.capabilityProfile?.canAccessBatCave == true {
+                TradingWorkspaceView(accessToken: accessToken, symbol: context.canonicalSymbol,
+                    broker: route.provider, accountKey: route.accountID.uuidString,
+                    instrumentContext: context, roomRoute: route)
+                    .id("\(session.sessionGeneration)|\(route)")
+            } else { Text(message).padding() }
+        }
+        .task(id: "\(session.sessionGeneration)|\(phase)|\(route)") {
+            context = nil
+            guard phase == .active, session.capabilityProfile?.canAccessBatCave == true else { return }
+            let generation = session.sessionGeneration
+            do {
+                let accounts = try await AppRefreshCoordinator.shared.brokerAccounts(accessToken: accessToken, force: true, includeInactive: true)
+                guard let account = accounts.first(where: { $0.id == route.accountID }),
+                      account.userId == route.owner, account.brokerConnectionId == route.connectionID,
+                      account.accountId == route.nativeAccountID,
+                      APIRefreshKey.ownerScope(accessToken: account.userId) == APIRefreshKey.ownerScope(accessToken: accessToken),
+                      BrokerRoomContextPolicy.eligible(owner: account.userId, expectedOwner: route.owner,
+                        provider: account.broker, expectedProvider: route.provider, active: account.isActive,
+                        status: account.accountStatus, participation: account.participationState) else { throw CancellationError() }
+                var symbol: String?
+                switch BrokerRoomContextPolicy.provider(route.provider) {
+                case "kraken":
+                    let result = try await APIService.shared.fetchKrakenInstruments(accessToken: accessToken)
+                    if result.success { symbol = result.instruments.first { $0.providerSymbol == route.instrumentID }?.canonicalSymbol }
+                case "aqua":
+                    let result = try await APIService.shared.fetchMatchTraderInstruments(accountId: account.accountId, accessToken: accessToken)
+                    if result.success != false && result.accountId == account.accountId {
+                        symbol = result.instruments?.first { $0.symbol == route.instrumentID }?.symbol
+                    }
+                default:
+                    // Use retained exact-account instrument evidence; never reinterpret a native identifier.
+                    let positions = try await AppRefreshCoordinator.shared.openTrades(accessToken: accessToken, force: false)
+                    symbol = positions.first { $0.canonicalAccountId?.lowercased() == route.accountID.uuidString.lowercased()
+                        && ($0.providerSymbol ?? $0.symbol) == route.instrumentID }?.symbol
+                }
+                guard let symbol, !Task.isCancelled, session.isCurrentSession(generation) else { throw CancellationError() }
+                context = BrokerInstrumentContext(provider: route.provider, connectionID: route.connectionID,
+                    providerPair: route.instrumentID, canonicalSymbol: symbol, canonicalAsset: nil,
+                    displayName: symbol, accountID: route.accountID.uuidString)
+            } catch {
+                guard !Task.isCancelled, session.isCurrentSession(generation) else { return }
+                message = "Selected account or instrument is unavailable. Return to the broker room and choose again."
+            }
         }
     }
 }

@@ -4,6 +4,10 @@ import SwiftUI
 /// entering changes that surface's geometry rather than navigating to a copy.
 struct BrokerRoomView: View {
     let accessToken: String
+    var initialProvider: String? = nil
+    var initialAccountID: UUID? = nil
+    @State private var appliedInitialHint = false
+    @State private var requiresAccountChoice: Set<String> = []
     @ObservedObject private var session = AuthSessionCoordinator.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
@@ -212,6 +216,7 @@ struct BrokerRoomView: View {
                 .allowsHitTesting(!expanded || front)
                 .onTapGesture {
                     guard !expanded else { return }
+                    appliedInitialHint = true
                     animate { if front { expanded = true } else { selected = index } }
                     if front {
                         #if DEBUG
@@ -262,7 +267,7 @@ struct BrokerRoomView: View {
             Text("No accounts in this view. Use All to review saved records or connect an account below.").font(.callout)
         }
         if !list.isEmpty {
-            Picker("Account", selection: Binding<UUID?>(get: { selectedAccounts[item.rawValue] }, set: { selectedAccounts[item.rawValue] = $0 })) {
+            Picker("Account", selection: Binding<UUID?>(get: { selectedAccounts[item.rawValue] }, set: { selectedAccounts[item.rawValue] = $0; requiresAccountChoice.insert(item.rawValue) })) {
                 Text("Choose an account").tag(UUID?.none)
                 ForEach(list) { account in Text(accountName(account)).tag(Optional(account.id)) }
             }.tint(broker.accent)
@@ -290,7 +295,16 @@ struct BrokerRoomView: View {
         NavigationLink { BrokerAccountsView(accessToken: accessToken, initialBroker: BrokerPreset.from(item.rawValue)) } label: { Label("Account records & settings", systemImage: "building.columns") }
         if session.capabilityProfile?.canAccessBatCave == true {
             NavigationLink("Internal workspace") {
-                TradingWorkspaceView(accessToken: accessToken, symbol: "BTCUSD", direction: nil, broker: item.rawValue, accountKey: nil)
+                if let account = list.first(where: { $0.id == selectedAccounts[item.rawValue] }),
+                   let connection = account.brokerConnectionId, UUID(uuidString: connection) != nil,
+                   let instrument = selectedInstruments[account.id], let timeframe = selectedTimeframes[account.id] {
+                    BrokerRoomWorkspaceDestination(accessToken: accessToken, route: BrokerRoomWorkspaceRoute(
+                        owner: account.userId, provider: item.rawValue, accountID: account.id,
+                        connectionID: connection, nativeAccountID: account.accountId,
+                        instrumentID: instrument, timeframe: timeframe))
+                } else {
+                    Text("Choose an eligible account, instrument and timeframe in the broker room first.")
+                }
             }
         }
         Text("Connection capability does not grant execution authority. Existing trade confirmation and authorization remain required.")
@@ -392,6 +406,12 @@ struct BrokerRoomView: View {
         }
         return name
     }
+    private func eligible(_ account: BrokerAccountResponse, provider: String) -> Bool {
+        // ownerScope hashes the authenticated subject; raw owner IDs hash identically.
+        BrokerRoomContextPolicy.eligible(owner: APIRefreshKey.ownerScope(accessToken: account.userId),
+            expectedOwner: ownerScope, provider: account.broker, expectedProvider: provider,
+            active: account.isActive, status: account.accountStatus, participation: account.participationState)
+    }
     private func brokerAccounts(_ item: RoomBroker) -> [BrokerAccountResponse] {
         visibleAccounts.filter { item.matches($0.broker) }
     }
@@ -421,6 +441,7 @@ struct BrokerRoomView: View {
         }.accessibilityLabel(step < 0 ? "Previous broker" : "Next broker")
     }
     private func rotate(_ step: Int) {
+        appliedInitialHint = true
         #if DEBUG
         print("[BrokerRoomIntent] layer=seat work=none")
         #endif
@@ -517,8 +538,23 @@ struct BrokerRoomView: View {
             let result = try await AppRefreshCoordinator.shared.brokerAccounts(accessToken: accessToken, force: force, includeInactive: true)
             guard session.isCurrentSession(generation), permitted else { return }
             accounts = result; loaded = true; error = nil; lastRead = Date()
+            if !appliedInitialHint {
+                appliedInitialHint = true
+                if let provider = initialProvider, let id = initialAccountID,
+                   let item = brokers.first(where: { BrokerRoomContextPolicy.provider($0.rawValue) == BrokerRoomContextPolicy.provider(provider) }) {
+                    requiresAccountChoice.insert(item.rawValue)
+                    if let account = accounts.first(where: { $0.id == id }), eligible(account, provider: item.rawValue) {
+                        selectedAccounts[item.rawValue] = id
+                        selected = brokers.firstIndex(of: item) ?? selected
+                    }
+                }
+            }
             for item in brokers {
-                selectedAccounts[item.rawValue] = BrokerRoomEvidencePolicy.retainedSelection(selectedAccounts[item.rawValue], available: brokerAccounts(item).map(\.id))
+                let prior = selectedAccounts[item.rawValue]
+                let available = brokerAccounts(item).filter { eligible($0, provider: item.rawValue) }.map(\.id)
+                if prior != nil { requiresAccountChoice.insert(item.rawValue) }
+                selectedAccounts[item.rawValue] = BrokerRoomContextPolicy.selection(prior, available: available,
+                    requiresChoice: requiresAccountChoice.contains(item.rawValue))
             }
         } catch {
             guard session.isCurrentSession(generation), permitted else { return }
