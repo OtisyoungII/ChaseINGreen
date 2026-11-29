@@ -84,6 +84,11 @@ struct BrokerRoomView: View {
                                 Label("People, Research & Learning", systemImage: "person.2")
                             }
                         }
+                        if ManualPositionManagementPolicy.permits(session.capabilityProfile) {
+                            NavigationLink {
+                                CopyTraderQualificationView(accounts: accounts.filter { eligible($0, provider: "matchtrader") })
+                            } label: { Label("Copy Trader · qualification", systemImage: "arrow.triangle.branch") }
+                        }
                         Button("Refresh retained truth", systemImage: "arrow.clockwise") { Task { await load(force: true) } }.disabled(loading)
                     } label: { Image(systemName: "globe").accessibilityLabel("Workstation destinations") }
                 }

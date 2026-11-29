@@ -21,7 +21,7 @@ enum ManualManagementAction: String, CaseIterable, Identifiable {
         case .stop: "Manage Stop Loss"
         case .target: "Manage Take Profit"
         case .breakEven: "Move Stop to Break-Even"
-        case .partial: "Partial Close"
+        case .partial: "Reduce Exposure / Partial Close"
         case .close: "Close Position"
         case .cancel: "Cancel Pending Order"
         }
@@ -84,4 +84,14 @@ struct OfficialManualTicketPreview: Decodable {
     let state: String
     let can_submit: Bool
     let blockers: [String]
+    let account_protection: ManualAccountProtection?
+}
+
+struct ManualAccountProtection: Decodable {
+    let currency: String?
+    let result: String
+    let reasons: [String]
+    let combined_risk, existing_risk, modeled_loss, required_margin: String?
+    let free_margin, effective_leverage, drawdown_floor, daily_remaining_capacity: String?
+    let daily_rule, rule_type, remaining_capacity: String?
 }

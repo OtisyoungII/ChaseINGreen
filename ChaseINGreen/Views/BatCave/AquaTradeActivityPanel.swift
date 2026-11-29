@@ -1761,6 +1761,18 @@ struct AquaMarketEntrySheet: View {
                         Text("\(p.side) \(p.quantity) \(p.symbol) · \(p.order_type)").font(.headline)
                         Text("Bid \(p.bid) · Ask \(p.ask) · Spread \(p.spread)")
                         Text("Entry basis \(p.entry_basis) · Stop distance \(p.stop_distance)")
+                        if let risk = p.account_protection {
+                            Text("Account protection · \(risk.result)").font(.headline)
+                            Text("Account currency: \(risk.currency ?? "Unavailable")").font(.caption)
+                            LabeledContent("Combined modeled risk", value: risk.combined_risk ?? "Unavailable")
+                            LabeledContent("Additional modeled risk", value: risk.modeled_loss ?? "Unavailable")
+                            LabeledContent("Required margin", value: risk.required_margin ?? "Unavailable")
+                            LabeledContent("Free margin", value: risk.free_margin ?? "Unavailable")
+                            LabeledContent("Effective leverage", value: risk.effective_leverage ?? "Unavailable")
+                            LabeledContent("Drawdown floor", value: risk.drawdown_floor ?? "Unavailable")
+                            LabeledContent("Daily loss capacity", value: risk.daily_remaining_capacity ?? (risk.daily_rule == "NOT_APPLICABLE" ? "Not applicable" : "Unavailable"))
+                            Text("Modeled stop loss includes qualified cost reserves; gaps and slippage can exceed the model. The server checks account-specific restrictions.").font(.caption)
+                        }
                         Text("PREVIEW ONLY — not executable").foregroundStyle(.orange)
                         ForEach(p.blockers, id: \.self) { Text($0).font(.caption) }
                         Text("Evidence hash \(p.evidence_hash)").font(.caption2).textSelection(.enabled)

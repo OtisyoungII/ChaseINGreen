@@ -18,6 +18,7 @@ struct ManualPositionManagementView: View {
     @State private var generation: UInt64 = 0
     @State private var operation: Task<Void, Never>?
     @State private var submitted = Set<String>()
+    @State private var protectionTarget: String?
     private var permitted: Bool { ManualPositionManagementPolicy.permits(session.capabilityProfile) }
 
     var body: some View {
@@ -77,7 +78,12 @@ struct ManualPositionManagementView: View {
         VStack(alignment: .leading, spacing: 10) {
             Text("\(target.symbol) · \(target.side) · quantity \(target.volume.text)").font(.headline)
             Text("ID \(target.id) · SL \(target.slPrice?.text ?? "not reported") · TP \(target.tpPrice?.text ?? "not reported")").font(.caption)
-            ForEach(pending ? [.cancel] : [.stop, .target, .breakEven, .partial, .close]) { (choice: ManualManagementAction) in
+            if !pending {
+                Button("Manage Protection", systemImage: "shield") {
+                    protectionTarget = protectionTarget == target.id ? nil : target.id
+                }.buttonStyle(.bordered).frame(minHeight: 44)
+            }
+            ForEach(pending ? [.cancel] : (protectionTarget == target.id ? [.stop, .target, .breakEven, .partial, .close] : [.partial, .close])) { (choice: ManualManagementAction) in
                 Button(choice.label) { selectedTarget = target; action = choice; value = ""; preview = nil }
                     .buttonStyle(.bordered).frame(minHeight: 44)
                     .disabled(busy || unresolved != nil || context.actions[choice.rawValue] != true)

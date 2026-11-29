@@ -57,7 +57,7 @@ struct BrokerTradingSurface: View {
             if let chosen {
                 if provider == "matchtrader", ManualPositionManagementPolicy.permits(session.capabilityProfile),
                    let rawConnection = account.brokerConnectionId, UUID(uuidString: rawConnection) != nil {
-                    Button("Order entry, sizing & pending amendment — preview", systemImage: "square.and.pencil") { showingManualTicket = true }
+                    Button("Add Exposure — review order ticket", systemImage: "square.and.pencil") { showingManualTicket = true }
                         .buttonStyle(.bordered)
                 }
                 NavigationLink {

@@ -165,3 +165,9 @@ See [bounded remediation report](../../remediation-20261129/RESULT.md). Existing
 - Verified by mocked tests and canonical Debug build only; native trailing disabled, generic entry/amend preview not executable. No live activation or deployment.
 - Lifecycle: no ML/Observer/Razer prerequisite, no automatic polling, durable one-shot intent and independent material readback; session/account response isolation.
 - Physical acceptance: OPEN. Complete cross-provider execution NOT COMPLETE; missing adapters and account/provider qualifications explicitly recorded. Admin emergency restriction must not silently redefine existing customer execution permissions.
+
+## R25 — PostgreSQL frozen expiry timezone / scaling / copy continuity
+Requirement: persisted execution evidence must remain stable across PostgreSQL sessions/restarts; exact account scaling and copy lifecycle must not bypass risk or duplicate protection.
+Source: broker_execution_service.cfd_frozen_hash; manual_account_risk; copy_qualification; existing manual previews and Broker Room controls.
+Confirmed defect: equal timestamptz expiry instants hashed differently with different session offsets (16 initial PostgreSQL failures). Corrected by UTC canonicalization; 53 isolated PostgreSQL cases pass, including restart and concurrent copy claims. Shutdown verified.
+Local scaling/mock qualification implemented; missing production economics and live entry/copy lifecycle remain OPEN. No activation/enrollment/deployment. Physical acceptance OPEN. Copy decision history and runtime pause remain unavailable because no live copier exists; explicit local UI does not imply otherwise. Full acceptance sequence: docs/manual-execution-20261129/LOCAL_QUALIFICATION.md.
