@@ -152,6 +152,7 @@ enum AquaProtectionDraftPolicy {
 }
 
 struct ManualAccountSummary: Decodable {
+    let freeFunds: ManagementNumber?
     let balance: ManagementNumber?
     let equity: ManagementNumber?
 }

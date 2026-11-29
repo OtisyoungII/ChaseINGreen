@@ -88,7 +88,7 @@ struct BrokerRoomView: View {
                         }
                         if ManualPositionManagementPolicy.permits(session.capabilityProfile) {
                             NavigationLink {
-                                CopyTraderQualificationView(accounts: accounts.filter { eligible($0, provider: "matchtrader") })
+                                CopyTraderQualificationView(accounts: accounts.filter { eligible($0, provider: "matchtrader") }, accessToken: accessToken)
                             } label: { Label("Copy Trader · qualification", systemImage: "arrow.triangle.branch") }
                         }
                         Button("Refresh retained truth", systemImage: "arrow.clockwise") { Task { await load(force: true) } }.disabled(loading)
