@@ -292,6 +292,10 @@ final class SubscriptionManager: ObservableObject {
             } else {
                 lastErrorMessage = nil
             }
+            if response.success {
+                _ = try? await AppRefreshCoordinator.shared.revalidateProfile(
+                    accessToken: accessToken, trigger: "subscription-change")
+            }
             await refreshPurchasedProducts()
             if !response.success {
                 appleEvidenceMessage = "Apple subscription: Server verification unavailable"

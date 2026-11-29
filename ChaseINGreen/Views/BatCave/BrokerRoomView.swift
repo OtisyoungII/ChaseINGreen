@@ -66,7 +66,9 @@ struct BrokerRoomView: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         Button("Universal", systemImage: "globe") { showingUniversal = true }
+                        if DiscoveryAccessPolicy.permits(session.capabilityProfile) {
                         NavigationLink { OpportunityScreenerView(accessToken: accessToken) } label: { Label("Discovery", systemImage: "safari") }
+                        }
                         Button("Watchlist", systemImage: "star") { showingWatchlist = true }
                         NavigationLink { TradingCalendarView(accessToken: accessToken) } label: { Label("Journal & performance", systemImage: "calendar") }
                         Button("Refresh retained truth", systemImage: "arrow.clockwise") { Task { await load(force: true) } }.disabled(loading)

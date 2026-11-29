@@ -110,3 +110,12 @@ enum BrokerRoomEvidencePolicy {
         sourceMode?.lowercased() == "manual" || connectionMode?.lowercased() == "manual"
     }
 }
+
+/// Discovery is customer intelligence, not public market search or internal authority.
+/// Only server-issued capabilities grant it; plan labels/StoreKit state do not.
+enum DiscoveryAccessPolicy {
+    static func permits(_ profile: SessionCapabilityProfile?) -> Bool {
+        guard let profile, !profile.isBanned else { return false }
+        return profile.isGold || profile.isSecret || profile.isAdmin
+    }
+}

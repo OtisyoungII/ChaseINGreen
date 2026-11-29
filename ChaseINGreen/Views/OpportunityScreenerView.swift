@@ -2,6 +2,25 @@ import SwiftUI
 
 struct OpportunityScreenerView: View {
     let accessToken: String
+    @ObservedObject private var session = AuthSessionCoordinator.shared
+
+    var body: some View {
+        Group {
+            if DiscoveryAccessPolicy.permits(session.capabilityProfile) {
+                AuthorizedOpportunityScreenerView(accessToken: accessToken)
+                    .id(session.sessionGeneration)
+            } else {
+                ContentUnavailableView("Gold access required", systemImage: "lock",
+                    description: Text("Discovery requires Gold access. Ticker search and your basic watchlists remain available."))
+                    .navigationTitle("Discover")
+            }
+        }
+    }
+}
+
+
+private struct AuthorizedOpportunityScreenerView: View {
+    let accessToken: String
     @Environment(\.scenePhase) private var scenePhase
     @State private var generation: ScreenerGeneration?
     @State private var asset = "ALL"
@@ -108,12 +127,19 @@ struct OpportunityScreenerView: View {
     }
 
     @MainActor private func load() async {
-        guard !loading else { return }
+        let session = AuthSessionCoordinator.shared
+        let requestSession = session.sessionGeneration
+        guard DiscoveryAccessPolicy.permits(session.capabilityProfile), !loading else { return }
         loading = true
         defer { loading = false }
         do {
             let response = try await APIService.shared.fetchOpportunityScreener(accessToken: accessToken)
             try Task.checkCancellation()
+            guard session.isCurrentSession(requestSession),
+                  DiscoveryAccessPolicy.permits(session.capabilityProfile) else {
+                generation = nil
+                return
+            }
             availability = response.availability
             endpointUnavailable = false
             if let completed = response.generation { generation = completed }

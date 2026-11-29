@@ -87,6 +87,7 @@ private enum ProfitProtectionError: LocalizedError {
 }
 
 struct DashboardView: View {
+    @ObservedObject private var discoverySession = AuthSessionCoordinator.shared
     private static let selectedMarketKey =
         "chaseingreen.market-selection.symbol.v1"
 
@@ -1106,10 +1107,12 @@ struct DashboardView: View {
     
     private var selectedWatchlistShortcutSection: some View {
         VStack(alignment: .leading, spacing: 12) {
+            if DiscoveryAccessPolicy.permits(discoverySession.capabilityProfile) {
             NavigationLink {
                 OpportunityScreenerView(accessToken: accessToken)
             } label: {
                 Label("Discover opportunities", systemImage: "binoculars")
+            }
             }
 
             HStack {
