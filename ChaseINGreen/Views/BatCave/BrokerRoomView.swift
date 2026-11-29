@@ -68,6 +68,15 @@ struct BrokerRoomView: View {
                     }.accessibilityIdentifier("broker-room-back")
                 }
             }
+            if permitted && ManualPositionManagementPolicy.permits(session.capabilityProfile) {
+                ToolbarItem(placement: .bottomBar) {
+                    NavigationLink {
+                        CopyTraderQualificationView(accounts: accounts.filter { eligible($0, provider: "matchtrader") }, accessToken: accessToken)
+                    } label: { Label("Copy Trader · qualification", systemImage: "arrow.triangle.branch") }
+                    .buttonStyle(.bordered)
+                    .accessibilityIdentifier("broker-room-copy-trader")
+                }
+            }
             if permitted {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
@@ -86,13 +95,8 @@ struct BrokerRoomView: View {
                                 Label("People, Research & Learning", systemImage: "person.2")
                             }
                         }
-                        if ManualPositionManagementPolicy.permits(session.capabilityProfile) {
-                            NavigationLink {
-                                CopyTraderQualificationView(accounts: accounts.filter { eligible($0, provider: "matchtrader") }, accessToken: accessToken)
-                            } label: { Label("Copy Trader · qualification", systemImage: "arrow.triangle.branch") }
-                        }
                         Button("Refresh retained truth", systemImage: "arrow.clockwise") { Task { await load(force: true) } }.disabled(loading)
-                    } label: { Image(systemName: "globe").accessibilityLabel("Workstation destinations") }
+                    } label: { Label("Tools", systemImage: "globe").labelStyle(.titleAndIcon).accessibilityLabel("Workstation destinations") }
                 }
             }
         }

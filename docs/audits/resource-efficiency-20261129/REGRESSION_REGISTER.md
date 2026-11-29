@@ -235,3 +235,7 @@ Current backend copier is an offline planner plus existing durable preview ledge
 
 ## Manual execution and sizing acceptance — 2026-11-29 follow-up
 Owner requires original Quick Trade/Manage interfaces and per-account quantities. Existing official ticket now supports server Calculate Size, frozen exact review, confirmation, and unresolved-order readback; Quick Trade preserves canonical account/connection and avoids legacy submission for official bindings. Source: TradeEntrySheet.swift, AquaTradeActivityPanel.swift, APIService+ManualManagement.swift, ManualPositionManagement.swift. Tests: six model/isolation cases, iPhone Debug build succeeded. OPEN: physical review, live provider compatibility, qualified production risk evidence and explicit activation. No install or mutation in this follow-up; earlier physical editor acceptance remains partial.
+
+
+## Copy Trader visible route — implementation corrected, physical OPEN
+The previously globe-nested Copy Trader destination is now a direct labeled bordered Broker Room toolbar control. Tools menu also has a visible label. Existing Admin restriction, eligible roster and protection editor unchanged. iPhone Debug build and six authorization/model tests pass. No installation or live execution; owner acceptance remains required.

@@ -386,3 +386,7 @@ Current backend copier is an offline planner plus existing durable preview ledge
 
 ## Existing Quick Trade: account-scoped manual sizing and recovery — 2026-11-29
 Implementation: TradeEntrySheet → existing AquaMarketEntrySheet, APIService+ManualManagement, ManualPositionManagement models. Admin-only official execution; Buy/Sell selection is not submission. Calculate Size uses server evidence; exact Review and confirmation are separately gated. Existing intent ledger supplies unresolved-order recovery; ambiguous outcomes never automatically retry. Sizing keeps only transient UI results, no background worker/cache. Existing Analyze Trade/historical protection and account synchronization preserved. Six focused model/authorization tests and canonical iPhone Debug build pass. New changes not installed or physically accepted; live entry/copy/Auto Trader remain disabled and incomplete pending provider/risk qualification.
+
+
+## Copy Trader discoverability correction — 2026-11-29
+BrokerRoomView now exposes the existing CopyTraderQualificationView as a visible bordered bottom-toolbar navigation control, under the unchanged non-banned Admin policy. Other destinations use a labeled Tools menu. No new screen, account enrollment, copying authority or execution call. Account roster remains dynamic/owner-scoped; prospective accounts are not hardcoded. Recovered exact-position editor route unchanged. Canonical Debug build and six focused authorization/model tests pass; physical acceptance pending authorized in-place installation.
