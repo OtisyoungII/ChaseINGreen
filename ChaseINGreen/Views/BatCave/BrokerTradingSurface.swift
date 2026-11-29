@@ -42,6 +42,12 @@ struct BrokerTradingSurface: View {
             Text("\(account.displayName ?? account.accountName ?? account.accountTitle ?? account.accountId) · \(manual ? "Manual" : provider)").font(.caption)
             Text(status).font(.caption).foregroundStyle(.secondary)
             if loading { ProgressView("Preparing selected account…") }
+            Button("Reload account instruments", systemImage: "arrow.clockwise") {
+                Task { await prepare() }
+            }
+            .buttonStyle(.bordered)
+            .disabled(loading)
+            .accessibilityIdentifier("broker-account-instrument-reload")
             if !instruments.isEmpty {
                 WorkstationInstrumentBrowser(
                     items: instruments.map { WorkstationInstrumentItem(id: $0.id, label: $0.label, symbol: $0.symbol,

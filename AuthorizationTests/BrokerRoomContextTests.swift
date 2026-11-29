@@ -56,4 +56,14 @@ final class BrokerRoomContextTests: XCTestCase {
         XCTAssertEqual(route(a, "15m").connectionID, "connection")
         XCTAssertEqual(route(a, "15m").accountID, a)
     }
+    func testMarketSelectionDoesNotChangeAccountAuthority() {
+        let id = UUID()
+        let route = BrokerRoomWorkspaceRoute(owner: "owner", provider: "aqua", accountID: id,
+            connectionID: "connection", nativeAccountID: "317960", instrumentID: "BTCUSD", timeframe: "15m")
+        XCTAssertTrue(BrokerRoomContextPolicy.matchesAccount(route: route, selectedProvider: "match_trader", selectedID: id.uuidString))
+        XCTAssertFalse(BrokerRoomContextPolicy.matchesAccount(route: route, selectedProvider: "aqua", selectedID: UUID().uuidString))
+        XCTAssertFalse(BrokerRoomContextPolicy.matchesAccount(route: route, selectedProvider: "kraken", selectedID: id.uuidString))
+        XCTAssertFalse(BrokerRoomContextPolicy.matchesAccount(route: route, selectedProvider: "aqua", selectedID: nil))
+    }
+
 }

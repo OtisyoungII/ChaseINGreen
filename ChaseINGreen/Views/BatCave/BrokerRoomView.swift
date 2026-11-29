@@ -16,6 +16,8 @@ struct BrokerRoomView: View {
     @State private var accounts: [BrokerAccountResponse] = []
     @State private var positions: [LoggedTradeResponse] = []
     @State private var selectedAccounts: [String: UUID] = [:]
+    @State private var syncingAccountID: UUID?
+    @State private var syncMessages: [UUID: String] = [:]
     @State private var error: String?
     @State private var loaded = false
     @State private var loading = false
@@ -289,7 +291,38 @@ struct BrokerRoomView: View {
             }.tint(broker.accent)
         }
         if let account = list.first(where: { $0.id == selectedAccounts[item.rawValue] }) {
+            HStack {
+                NavigationLink {
+                    List { ForEach(accountPositions(account)) { position in positionRow(position) } }
+                        .navigationTitle("Positions · \(account.accountId)")
+                } label: { Label("Positions", systemImage: "chart.bar") }
+                if item == .aqua, ManualPositionManagementPolicy.permits(session.capabilityProfile),
+                   let raw = account.brokerConnectionId, let connection = UUID(uuidString: raw) {
+                    NavigationLink {
+                        ManualPositionManagementView(account: account, connection: connection, accessToken: accessToken, pendingOnly: true)
+                            .id("orders|\(session.sessionGeneration)|\(account.id)|\(connection)")
+                    } label: { Label("Orders", systemImage: "list.bullet") }
+                }
+                NavigationLink {
+                    TradingCalendarView(accessToken: accessToken, accountKey: account.id.uuidString)
+                } label: { Label("History", systemImage: "calendar") }
+            }.buttonStyle(.bordered)
             accountDetails(account)
+            if item == .aqua, eligible(account, provider: item.rawValue),
+               account.brokerConnectionId != nil {
+                Button {
+                    Task { await syncAccount(account, provider: item.rawValue) }
+                } label: {
+                    Label(syncingAccountID == account.id ? "Synchronizing account…" : "Sync this Aqua account",
+                          systemImage: "arrow.clockwise")
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(syncingAccountID != nil)
+                .accessibilityIdentifier("broker-account-provider-sync")
+                Text("Read balances, positions and recent history from this account. No trades are submitted.")
+                    .font(.caption).foregroundStyle(.secondary)
+                if let message = syncMessages[account.id] { Text(message).font(.caption) }
+            }
             if ManualPositionManagementPolicy.permits(session.capabilityProfile),
                account.broker.lowercased().contains("aqua") || account.broker.lowercased().contains("match"),
                let rawConnection = account.brokerConnectionId, let connection = UUID(uuidString: rawConnection) {
@@ -382,6 +415,7 @@ struct BrokerRoomView: View {
             ForEach(matching) { position in positionRow(position) }
             NavigationLink { TradingCalendarView(accessToken: accessToken, accountKey: account.id.uuidString) }
                 label: { Label("Account journal & calendar", systemImage: "calendar") }
+                .buttonStyle(.bordered)
             Text("Recorded history, manual entries and simulated episodes retain their own provenance. Broker performance is unavailable without matching execution and cash-flow evidence.").font(.caption).foregroundStyle(.secondary)
             Button("Name & group", systemImage: "folder") { organizingAccount = account }
             if account.isActive && !["deleted", "revoked", "closed"].contains(account.accountStatus ?? "") {
@@ -500,12 +534,23 @@ struct BrokerRoomView: View {
             positionConnectionID: position.connectionId, accountConnectionID: account.brokerConnectionId)
     }
     private func positionRow(_ position: LoggedTradeResponse) -> some View {
-        let label = accounts.first { belongs(position, to: $0) }.map(accountName)
+        let account = accounts.first { belongs(position, to: $0) }
+        let label = account.map(accountName)
         return VStack(alignment: .leading, spacing: 10) {
             NormalizedPositionCard(position: position, accountLabel: label, showDiagnostics: internalAccess)
-            NavigationLink("Inspect / Analyze") {
-                NormalizedPositionDetails(position: position, accessToken: accessToken, accountLabel: label)
+            if ManualPositionManagementPolicy.permits(session.capabilityProfile), let account,
+               let raw = account.brokerConnectionId, let connection = UUID(uuidString: raw),
+               let target = ManualPositionManagementPolicy.nativePositionID(externalID: position.externalPositionId,
+                    account: account.id, connection: connection) {
+                NavigationLink {
+                    ManualPositionManagementView(account: account, connection: connection, accessToken: accessToken, initialPositionID: target)
+                        .id("position|\(session.sessionGeneration)|\(account.id)|\(connection)|\(target)")
+                } label: { Label("Manage \(position.marketDisplaySymbol) · \(target)", systemImage: "slider.horizontal.3") }
+                .buttonStyle(.borderedProminent)
             }
+            NavigationLink("Inspect / Analyze") {
+                NormalizedPositionDetails(position: position, accessToken: accessToken, accountLabel: label, account: account)
+            }.buttonStyle(.bordered)
         }
     }
     private var universal: some View {
@@ -547,6 +592,36 @@ struct BrokerRoomView: View {
         }
         .navigationTitle("Universal")
         .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { showingUniversal = false } } }
+    }
+
+    @MainActor private func syncAccount(_ account: BrokerAccountResponse, provider: String) async {
+        guard syncingAccountID == nil, permitted, eligible(account, provider: provider),
+              selectedAccounts[provider] == account.id,
+              let connectionID = account.brokerConnectionId else { return }
+        let generation = session.sessionGeneration
+        syncingAccountID = account.id
+        defer { syncingAccountID = nil }
+        syncMessages[account.id] = "Reading this account from Aqua…"
+        do {
+            // Canonical UUID resolves the owned binding server-side; never a portfolio fallback.
+            let result = try await APIService.shared.fullSyncMatchTrader(
+                MatchTraderSyncRequest(broker: "Aqua Funding", accountId: account.id.uuidString, symbols: []),
+                accessToken: accessToken)
+            guard session.isCurrentSession(generation), permitted,
+                  selectedAccounts[provider] == account.id,
+                  accounts.contains(where: { $0.id == account.id && $0.brokerConnectionId == connectionID }) else { return }
+            guard result.success == true else {
+                syncMessages[account.id] = result.summary ?? "Account sync did not complete. Retained data may be stale."
+                return
+            }
+            syncMessages[account.id] = "Account synchronized. Refreshing recorded balances and positions…"
+            await load(force: true)
+            guard session.isCurrentSession(generation), selectedAccounts[provider] == account.id else { return }
+            syncMessages[account.id] = "Account sync completed. Check the source time shown above."
+        } catch {
+            guard session.isCurrentSession(generation), selectedAccounts[provider] == account.id else { return }
+            syncMessages[account.id] = "Account sync unavailable. Retained data is unchanged; try again later."
+        }
     }
 
     @MainActor private func load(force: Bool = false) async {

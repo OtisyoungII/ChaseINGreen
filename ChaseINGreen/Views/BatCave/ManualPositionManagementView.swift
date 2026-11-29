@@ -5,6 +5,8 @@ struct ManualPositionManagementView: View {
     let account: BrokerAccountResponse
     let connection: UUID
     let accessToken: String
+    var initialPositionID: String? = nil
+    var pendingOnly = false
     @ObservedObject private var session = AuthSessionCoordinator.shared
     @Environment(\.scenePhase) private var scenePhase
     @State private var context: ManualManagementContext?
@@ -44,8 +46,15 @@ struct ManualPositionManagementView: View {
                         if let context {
                             Text("Broker evidence \(readable(context.observed_at))").font(.caption)
                             if let reason = context.disabled_reason { Text(reason).foregroundStyle(.orange) }
-                            if context.positions.isEmpty { Text("Broker confirmed no open positions in this read.") }
-                            ForEach(context.positions) { position in targetRow(position, pending: false, context: context) }
+                            if !pendingOnly {
+                                if context.positions.isEmpty { Text("Broker confirmed no open positions in this read.") }
+                                if let initialPositionID, !context.positions.contains(where: { $0.id == initialPositionID }) {
+                                    Text("Selected position is absent from this broker read. No other position was substituted.").foregroundStyle(.orange)
+                                }
+                                ForEach(context.positions.filter { initialPositionID == nil || $0.id == initialPositionID }) { position in
+                                    targetRow(position, pending: false, context: context)
+                                }
+                            }
                             Text("Pending orders").font(.headline)
                             if context.pending.isEmpty { Text("Broker confirmed no pending orders in this read.") }
                             ForEach(context.pending) { order in targetRow(order, pending: true, context: context) }
@@ -68,6 +77,9 @@ struct ManualPositionManagementView: View {
         }
         .navigationTitle("Manage live exposure").navigationBarTitleDisplayMode(.inline)
         .sheet(item: $preview) { item in confirmation(item) }
+        .task {
+            if permitted && (initialPositionID != nil || pendingOnly) { await load() }
+        }
         .onDisappear { invalidate() }
         .onChange(of: session.sessionGeneration) { _, _ in invalidate(); context = nil; selectedTarget = nil }
         .onChange(of: scenePhase) { _, phase in if phase != .active { invalidate(); context = nil; selectedTarget = nil } }

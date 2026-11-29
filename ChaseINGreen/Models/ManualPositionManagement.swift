@@ -2,6 +2,12 @@ import Foundation
 
 /// Manual management never derives authority from an account selection or role alone.
 enum ManualPositionManagementPolicy {
+    static func nativePositionID(externalID: String?, account: UUID, connection: UUID) -> String? {
+        let prefix = "match_trader:\(connection.uuidString.lowercased()):\(account.uuidString.lowercased()):"
+        guard let externalID, externalID.lowercased().hasPrefix(prefix), externalID.count > prefix.count else { return nil }
+        return String(externalID.dropFirst(prefix.count))
+    }
+
     static func permits(_ profile: SessionCapabilityProfile?) -> Bool {
         profile?.isAdmin == true && profile?.isBanned == false
     }

@@ -28,4 +28,15 @@ final class ManualPositionManagementTests: XCTestCase {
         let numbers = try JSONDecoder().decode([ManagementNumber].self, from: Data("[\"0.00000123\",0.1]".utf8))
         XCTAssertEqual(numbers.map(\.text), ["0.00000123", "0.1"])
     }
+    func testSameInstrumentPositionsKeepDistinctNativeTargets() {
+        let account = UUID(), connection = UUID()
+        let prefix = "match_trader:\(connection.uuidString.lowercased()):\(account.uuidString.lowercased()):"
+        XCTAssertEqual(ManualPositionManagementPolicy.nativePositionID(externalID: prefix + "BTC-1", account: account, connection: connection), "BTC-1")
+        XCTAssertEqual(ManualPositionManagementPolicy.nativePositionID(externalID: prefix + "BTC-2", account: account, connection: connection), "BTC-2")
+        XCTAssertNil(ManualPositionManagementPolicy.nativePositionID(externalID: prefix + "BTC-1", account: UUID(), connection: connection))
+        XCTAssertNil(ManualPositionManagementPolicy.nativePositionID(externalID: prefix + "BTC-1", account: account, connection: UUID()))
+        XCTAssertNil(ManualPositionManagementPolicy.nativePositionID(externalID: "BTCUSD", account: account, connection: connection))
+        XCTAssertNil(ManualPositionManagementPolicy.nativePositionID(externalID: prefix, account: account, connection: connection))
+    }
+
 }

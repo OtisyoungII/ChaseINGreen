@@ -126,12 +126,14 @@ struct TradingWorkspaceView: View {
     @State private var roomRouteInvalidated = false
     private var roomRouteStillSelected: Bool {
         guard let route = roomRoute else { return true }
-        let expected = BrokerRoomContextPolicy.provider(route.provider) == "kraken" ? route.connectionID : route.accountID.uuidString
-        return selectedAccountContextID == expected
-            && BrokerRoomContextPolicy.provider(selectedAccountProvider ?? "") == BrokerRoomContextPolicy.provider(route.provider)
-            && brokerInstrumentContext?.accountID == route.accountID.uuidString
-            && brokerInstrumentContext?.connectionID == route.connectionID
-            && brokerInstrumentContext?.providerPair == route.instrumentID
+        guard BrokerRoomContextPolicy.matchesAccount(route: route,
+            selectedProvider: selectedAccountProvider, selectedID: selectedAccountContextID) else { return false }
+        // Clearing/replacing an instrument must not clear the account selection.
+        // If a venue context exists, it must still belong to the exact routed account.
+        guard let context = brokerInstrumentContext else { return true }
+        return context.accountID?.lowercased() == route.accountID.uuidString.lowercased()
+            && context.connectionID?.lowercased() == route.connectionID.lowercased()
+
     }
     
     init(
@@ -408,7 +410,12 @@ struct TradingWorkspaceView: View {
                 }
             case .allowed:
                 if roomRouteInvalidated || !roomRouteStillSelected {
-                    Text("Account context changed. Return to the broker room and choose an account explicitly.").padding()
+                    VStack(spacing: 16) {
+                        Text("Choose an account again").font(.headline)
+                        Text("The selected account is no longer available.").foregroundStyle(.secondary)
+                        Button("Return to Broker Room", systemImage: "arrow.backward") { dismiss() }
+                            .buttonStyle(.borderedProminent)
+                    }.padding()
                 } else { authorizedWorkspace
                     .productAnalytics("trading_workspace_viewed", accessToken: accessToken) }
             case .denied:

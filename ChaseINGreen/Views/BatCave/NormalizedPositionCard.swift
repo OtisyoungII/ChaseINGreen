@@ -95,6 +95,7 @@ struct NormalizedPositionDetails: View {
     let position: LoggedTradeResponse
     let accessToken: String
     var accountLabel: String? = nil
+    var account: BrokerAccountResponse? = nil
     @ObservedObject private var session = AuthSessionCoordinator.shared
 
     var body: some View {
@@ -127,8 +128,22 @@ struct NormalizedPositionDetails: View {
                 }
                 Text("Calendar opens the existing account-aware history. This link does not imply every holding has reconciled transaction history.").font(.caption).foregroundStyle(.secondary)
                 Text("Management").font(.headline)
-                Text("This retained position snapshot does not establish current action authorization. Use the existing provider workspace and confirmation flow for supported actions. Analysis does not authorize execution.")
-                    .font(.callout).foregroundStyle(.secondary)
+                if ManualPositionManagementPolicy.permits(session.capabilityProfile),
+                   let account, account.id.uuidString.lowercased() == position.canonicalAccountId?.lowercased(),
+                   BrokerRoomContextPolicy.provider(account.broker) == "aqua",
+                   let rawConnection = account.brokerConnectionId, let connection = UUID(uuidString: rawConnection) {
+                    NavigationLink {
+                        ManualPositionManagementView(account: account, connection: connection, accessToken: accessToken)
+                            .id("manual|\(session.sessionGeneration)|\(account.id)|\(connection)")
+                    } label: {
+                        Label("Manage protection / reduce exposure", systemImage: "shield")
+                    }.buttonStyle(.bordered)
+                    Text("Verify current broker state in management before selecting a position or action. Execution remains subject to server authorization.")
+                        .font(.caption).foregroundStyle(.secondary)
+                } else {
+                    Text("Management is unavailable for this account or access level. Instrument analysis remains available.")
+                        .font(.callout).foregroundStyle(.secondary)
+                }
             }.padding()
         }
         .navigationTitle(position.marketDisplaySymbol)

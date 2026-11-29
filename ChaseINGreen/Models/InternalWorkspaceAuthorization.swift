@@ -132,6 +132,13 @@ enum BrokerRoomContextPolicy {
         if value.contains("robinhood") { return "robinhood" }
         return value
     }
+    // Instrument and timeframe are mutable market selections, not account authority.
+    // The caller separately revalidates this exact connection against the owner roster.
+    static func matchesAccount(route: BrokerRoomWorkspaceRoute, selectedProvider: String?, selectedID: String?) -> Bool {
+        let expected = provider(route.provider) == "kraken" ? route.connectionID : route.accountID.uuidString
+        return selectedID?.lowercased() == expected.lowercased()
+            && provider(selectedProvider ?? "") == provider(route.provider)
+    }
     static func eligible(owner: String, expectedOwner: String, provider: String, expectedProvider: String,
                          active: Bool, status: String?, participation: String?) -> Bool {
         owner == expectedOwner && self.provider(provider) == self.provider(expectedProvider)
