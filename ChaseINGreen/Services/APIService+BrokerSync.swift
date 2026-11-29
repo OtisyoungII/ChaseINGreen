@@ -714,11 +714,16 @@ extension APIService {
     func fetchMatchTraderInstruments(
         accountId: String,
         accessToken: String,
-        forceRefresh: Bool = false
+        forceRefresh: Bool = false,
+        canonicalAccountID: UUID? = nil,
+        connectionID: String? = nil
     ) async throws -> MatchTraderInstrumentsResponse {
+        let cacheAccountID = canonicalAccountID == nil && connectionID == nil
+            ? accountId
+            : [accountId, canonicalAccountID?.uuidString ?? "", connectionID ?? ""].joined(separator: "|")
         if !forceRefresh,
            let cached = MatchTraderAPICache.shared.cachedInstruments(
-                accountId: accountId,
+                accountId: cacheAccountID,
                 accessToken: accessToken
            ) {
             print(
@@ -729,7 +734,7 @@ extension APIService {
         }
 
         let stale = MatchTraderAPICache.shared.staleInstruments(
-            accountId: accountId,
+            accountId: cacheAccountID,
             accessToken: accessToken
         )
         print(
@@ -738,14 +743,16 @@ extension APIService {
             + "account=\(accountId)"
         )
 
-        let body = try encode(
-            MatchTraderSyncRequest(
-                broker: "Aqua Funding",
-                accountId: accountId,
-                symbols: []
-            ),
-            label: "fetchMatchTraderInstruments"
-        )
+        struct OfficialInstrumentRequest: Encodable {
+            let broker = "Aqua Funding"
+            let account_id: String
+            let canonical_account_id: String?
+            let connection_id: String?
+            let symbols: [String] = []
+        }
+        let body = try encode(OfficialInstrumentRequest(account_id: accountId,
+            canonical_account_id: canonicalAccountID?.uuidString.lowercased(), connection_id: connectionID),
+            label: "fetchMatchTraderInstruments")
 
         let data: Data
         do {
@@ -757,13 +764,7 @@ extension APIService {
                 label: "fetchMatchTraderInstruments"
             )
         } catch {
-            if let stale {
-                print(
-                    "[AquaInstrumentCatalog] refresh=failed fallback=cache "
-                    + "account=\(accountId) count=\(stale.instruments?.count ?? 0)"
-                )
-                return stale
-            }
+            if canonicalAccountID == nil, let stale { return stale }
             throw error
         }
 
@@ -774,7 +775,7 @@ extension APIService {
         )
         MatchTraderAPICache.shared.saveInstruments(
             response,
-            accountId: accountId,
+            accountId: cacheAccountID,
             accessToken: accessToken
         )
         print(

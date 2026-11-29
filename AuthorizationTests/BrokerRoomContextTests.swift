@@ -28,7 +28,7 @@ final class BrokerRoomContextTests: XCTestCase {
         XCTAssertFalse(allowed("owner-a", "kraken"))
     }
     func testRevocationAndParticipationExcludeAccount() {
-        for status in ["revoked", "deleted", "closed", "disabled", "disconnected", "unresolved"] {
+        for status in ["revoked", "deleted", "closed", "disabled", "disconnected", "unresolved", "expired", "failed", "historical", "ignored"] {
             XCTAssertFalse(BrokerRoomContextPolicy.eligible(owner: "a", expectedOwner: "a", provider: "ibkr", expectedProvider: "ibkr", active: true, status: status, participation: "active"))
         }
         XCTAssertFalse(BrokerRoomContextPolicy.eligible(owner: "a", expectedOwner: "a", provider: "ibkr", expectedProvider: "ibkr", active: false, status: "active", participation: "active"))

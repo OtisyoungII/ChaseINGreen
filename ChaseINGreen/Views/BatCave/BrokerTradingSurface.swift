@@ -129,7 +129,7 @@ struct BrokerTradingSurface: View {
                 }
                 message = "Kraken venue products · \(response.freshness). Venue availability is not account permission."
             } else if provider == "matchtrader" {
-                let response = try await APIService.shared.fetchMatchTraderInstruments(accountId: account.accountId, accessToken: accessToken)
+                let response = try await APIService.shared.fetchMatchTraderInstruments(accountId: account.accountId, accessToken: accessToken, canonicalAccountID: account.id, connectionID: account.brokerConnectionId)
                 guard response.success != false, response.accountId == account.accountId else { throw CancellationError() }
                 result = (response.instruments ?? []).map {
                     Instrument(id: $0.symbol, label: $0.displayName ?? $0.symbol, symbol: $0.symbol,

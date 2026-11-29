@@ -135,7 +135,7 @@ enum BrokerRoomContextPolicy {
     static func eligible(owner: String, expectedOwner: String, provider: String, expectedProvider: String,
                          active: Bool, status: String?, participation: String?) -> Bool {
         owner == expectedOwner && self.provider(provider) == self.provider(expectedProvider)
-            && active && !["revoked", "deleted", "closed", "disabled", "disconnected", "unresolved", "unavailable"].contains((status ?? "").lowercased())
+            && active && !["revoked", "deleted", "closed", "disabled", "disconnected", "unresolved", "unavailable", "expired", "failed", "historical", "ignored"].contains((status ?? "").lowercased())
             && (participation ?? "active").lowercased() == "active"
     }
     static func selection(_ selected: UUID?, available: [UUID], requiresChoice: Bool) -> UUID? {

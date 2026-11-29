@@ -2906,7 +2906,7 @@ struct BrokerRoomWorkspaceDestination: View {
                     let result = try await APIService.shared.fetchKrakenInstruments(accessToken: accessToken)
                     if result.success { symbol = result.instruments.first { $0.providerSymbol == route.instrumentID }?.canonicalSymbol }
                 case "aqua":
-                    let result = try await APIService.shared.fetchMatchTraderInstruments(accountId: account.accountId, accessToken: accessToken)
+                    let result = try await APIService.shared.fetchMatchTraderInstruments(accountId: account.accountId, accessToken: accessToken, canonicalAccountID: account.id, connectionID: account.brokerConnectionId)
                     if result.success != false && result.accountId == account.accountId {
                         symbol = result.instruments?.first { $0.symbol == route.instrumentID }?.symbol
                     }
