@@ -285,6 +285,15 @@ struct BrokerRoomView: View {
         }
         if let account = list.first(where: { $0.id == selectedAccounts[item.rawValue] }) {
             accountDetails(account)
+            if ManualPositionManagementPolicy.permits(session.capabilityProfile),
+               account.broker.lowercased().contains("aqua") || account.broker.lowercased().contains("match"),
+               let rawConnection = account.brokerConnectionId, let connection = UUID(uuidString: rawConnection) {
+                NavigationLink {
+                    ManualPositionManagementView(account: account, connection: connection, accessToken: accessToken)
+                        .id("manual|\(session.sessionGeneration)|\(account.id)|\(connection)")
+                } label: { Label("Manage live positions & pending orders", systemImage: "slider.horizontal.3") }
+                .buttonStyle(.bordered)
+            }
             BrokerTradingSurface(accessToken: accessToken, account: account, positions: accountPositions(account),
                 selected: Binding(get: { selectedInstruments[account.id] }, set: { selectedInstruments[account.id] = $0 }),
                 timeframe: Binding(get: { selectedTimeframes[account.id] }, set: { selectedTimeframes[account.id] = $0 }))

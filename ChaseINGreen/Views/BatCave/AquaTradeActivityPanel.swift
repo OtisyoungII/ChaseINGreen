@@ -1639,7 +1639,7 @@ struct AquaTradeActivityPanel: View {
     }
 }
 
-private struct AquaMarketEntrySheet: View {
+struct AquaMarketEntrySheet: View {
     @Environment(\.dismiss) private var dismiss
 
     let accountId: String
@@ -1650,6 +1650,15 @@ private struct AquaMarketEntrySheet: View {
     let accessToken: String
     let onComplete: () async -> Void
 
+    var officialScope: OfficialManualTicketScope? = nil
+    @ObservedObject private var manualSession = AuthSessionCoordinator.shared
+    @Environment(\.scenePhase) private var manualScenePhase
+    @State private var officialOrderType = "MARKET"
+    @State private var activationText = ""
+    @State private var pendingID = ""
+    @State private var officialPreview: OfficialManualTicketPreview?
+    @State private var ticketTask: Task<Void, Never>?
+    @State private var ticketGeneration = UUID()
     @State private var side = "BUY"
     @State private var volumeText = ""
     @State private var stopLossText = ""
@@ -1693,6 +1702,82 @@ private struct AquaMarketEntrySheet: View {
     }
 
     var body: some View {
+        if let scope = officialScope {
+            officialTicket(scope)
+        } else {
+            legacyTicket
+        }
+    }
+
+    private func officialTicket(_ scope: OfficialManualTicketScope) -> some View {
+        NavigationStack {
+            Form {
+                Section("Aqua manual order ticket · preview only") {
+                    LabeledContent("Account", value: accountTitle)
+                    LabeledContent("Native account", value: accountId)
+                    LabeledContent("Instrument", value: symbol)
+                    Text("Canonical \(scope.accountID) · Connection \(scope.connectionID)").font(.caption)
+                    Picker("Direction", selection: $side) { Text("BUY").tag("BUY"); Text("SELL").tag("SELL") }
+                    Picker("Order type", selection: $officialOrderType) {
+                        Text("Market").tag("MARKET"); Text("Pending limit").tag("LIMIT"); Text("Pending stop").tag("STOP")
+                    }
+                    TextField("Quantity / volume", text: $volumeText).keyboardType(.decimalPad)
+                    if officialOrderType != "MARKET" {
+                        TextField("Activation price", text: $activationText).keyboardType(.decimalPad)
+                        TextField("Existing pending order ID — only when amending", text: $pendingID)
+                            .textInputAutocapitalization(.never).autocorrectionDisabled()
+                    }
+                    TextField("Stop loss price (required)", text: $stopLossText).keyboardType(.decimalPad)
+                    TextField("Take profit price (optional)", text: $takeProfitText).keyboardType(.decimalPad)
+                    Text("Volume must meet this account’s provider minimum and step. Dollar risk, costs and margin remain unavailable until qualified. Native trailing-stop execution is unavailable.").font(.caption)
+                }
+                Section("Review without submitting") {
+                    Text("This existing order ticket is in official-API qualification mode. No order is submitted. Manual trading does not require ML, Observer or Auto Trader.")
+                    Button("Validate exact account order ticket") {
+                        officialPreview = nil; errorMessage = nil; isWorking = true
+                        ticketTask?.cancel()
+                        let g = ticketGeneration, sessionGeneration = manualSession.sessionGeneration
+                        ticketTask = Task {
+                            defer { if ticketGeneration == g { isWorking = false } }
+                            do {
+                                let result = try await APIService.shared.previewOfficialManualTicket(scope: scope,
+                                    symbol: symbol, side: side, quantity: volumeText, orderType: officialOrderType,
+                                    stop: stopLossText, target: takeProfitText.isEmpty ? nil : takeProfitText,
+                                    activation: officialOrderType == "MARKET" ? nil : activationText,
+                                    pendingID: officialOrderType == "MARKET" || pendingID.isEmpty ? nil : pendingID, accessToken: accessToken)
+                                guard !Task.isCancelled, g == ticketGeneration,
+                                      manualSession.isCurrentSession(sessionGeneration), result.native_account_id == accountId else { return }
+                                officialPreview = result
+                            } catch {
+                                if !Task.isCancelled, g == ticketGeneration {
+                                    errorMessage = "Ticket unavailable: verify account access, fresh provider data, quantity, prices and pending-order identity. Nothing submitted."
+                                }
+                            }
+                        }
+                    }.buttonStyle(.bordered).disabled(isWorking || !ManualPositionManagementPolicy.permits(manualSession.capabilityProfile))
+                    if isWorking { ProgressView() }
+                    if let errorMessage { Text(errorMessage).foregroundStyle(.orange) }
+                    if let p = officialPreview {
+                        Text("\(p.side) \(p.quantity) \(p.symbol) · \(p.order_type)").font(.headline)
+                        Text("Bid \(p.bid) · Ask \(p.ask) · Spread \(p.spread)")
+                        Text("Entry basis \(p.entry_basis) · Stop distance \(p.stop_distance)")
+                        Text("PREVIEW ONLY — not executable").foregroundStyle(.orange)
+                        ForEach(p.blockers, id: \.self) { Text($0).font(.caption) }
+                        Text("Evidence hash \(p.evidence_hash)").font(.caption2).textSelection(.enabled)
+                    }
+                }
+            }.navigationTitle("Manual order ticket").navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } } }
+                .onChange(of: [side,volumeText,stopLossText,takeProfitText,officialOrderType,activationText,pendingID]) { _, _ in
+                    ticketGeneration = UUID(); ticketTask?.cancel(); isWorking = false; officialPreview = nil
+                }
+                .onChange(of: manualSession.sessionGeneration) { _, _ in ticketGeneration = UUID(); ticketTask?.cancel(); officialPreview = nil; isWorking = false }
+                .onChange(of: manualScenePhase) { _, phase in if phase != .active { ticketGeneration = UUID(); ticketTask?.cancel(); officialPreview = nil; isWorking = false } }
+                .onDisappear { ticketGeneration = UUID(); ticketTask?.cancel() }
+        }
+    }
+
+    private var legacyTicket: some View {
         NavigationStack {
             Form {
                 Section("Immediate Market Order") {

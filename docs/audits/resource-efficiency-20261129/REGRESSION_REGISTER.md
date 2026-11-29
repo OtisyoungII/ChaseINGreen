@@ -157,3 +157,11 @@ P0: release/source continuity for inaccessible replay; per-role access and exact
 ## Remediation update — 2026-11-29
 
 See [bounded remediation report](../../remediation-20261129/RESULT.md). Existing Admin decision replay recovered with explicit Broker Room navigation; paused replay timer removed; session-generation response guard added; short-landscape room now scrolls. All physical statuses remain OPEN/PENDING, including R01/R02. Gold real-trade playback and exact My System equivalence remain blocked by missing verified implementation, not silently substituted. Resource fixes preserve existing Razer route, last-good data and owner authorization. No deployment/install.
+
+## R24 — Complete account-scoped manual execution survives navigation changes
+
+- Requirement: November 29 owner correction: emergency management is a subset, not replacement for complete manual execution across authorized brokers.
+- Implementation: local account-scoped manual management; existing Aqua ticket recovered in official preview mode; existing entry/supervised restrictions preserved. See `docs/manual-execution-20261129/IMPLEMENTATION.md` and provider matrix.
+- Verified by mocked tests and canonical Debug build only; native trailing disabled, generic entry/amend preview not executable. No live activation or deployment.
+- Lifecycle: no ML/Observer/Razer prerequisite, no automatic polling, durable one-shot intent and independent material readback; session/account response isolation.
+- Physical acceptance: OPEN. Complete cross-provider execution NOT COMPLETE; missing adapters and account/provider qualifications explicitly recorded. Admin emergency restriction must not silently redefine existing customer execution permissions.

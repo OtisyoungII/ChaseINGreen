@@ -1,0 +1,87 @@
+import Foundation
+
+/// Manual management never derives authority from an account selection or role alone.
+enum ManualPositionManagementPolicy {
+    static func permits(_ profile: SessionCapabilityProfile?) -> Bool {
+        profile?.isAdmin == true && profile?.isBanned == false
+    }
+    static func accepts(account: UUID, connection: UUID, responseAccount: String, responseConnection: String,
+                        generation: UInt64, currentGeneration: UInt64) -> Bool {
+        UUID(uuidString: responseAccount) == account && UUID(uuidString: responseConnection) == connection
+            && generation == currentGeneration
+    }
+}
+
+enum ManualManagementAction: String, CaseIterable, Identifiable {
+    case stop = "STOP_LOSS", target = "TAKE_PROFIT", breakEven = "BREAK_EVEN"
+    case partial = "PARTIAL_CLOSE", close = "CLOSE_POSITION", cancel = "CANCEL_PENDING"
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .stop: "Manage Stop Loss"
+        case .target: "Manage Take Profit"
+        case .breakEven: "Move Stop to Break-Even"
+        case .partial: "Partial Close"
+        case .close: "Close Position"
+        case .cancel: "Cancel Pending Order"
+        }
+    }
+    var needsValue: Bool { [.stop, .target, .partial].contains(self) }
+}
+
+struct ManagementNumber: Decodable {
+    let text: String
+    init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        if let string = try? container.decode(String.self) { text = string }
+        else { text = NSDecimalNumber(decimal: try container.decode(Decimal.self)).stringValue }
+    }
+}
+struct ManualBrokerTarget: Decodable, Identifiable {
+    let id: String
+    let symbol: String
+    let side: String
+    let volume: ManagementNumber
+    let openPrice: ManagementNumber?
+    let slPrice: ManagementNumber?
+    let tpPrice: ManagementNumber?
+}
+struct ManualManagementContext: Decodable {
+    let native_account: String
+    let canonical_account: String
+    let connection: String
+    let observed_at: String
+    let positions: [ManualBrokerTarget]
+    let pending: [ManualBrokerTarget]
+    let actions: [String: Bool]
+    let disabled_reason: String?
+    let unresolved: [ManualManagementPreview]
+}
+struct ManualManagementPreview: Decodable, Identifiable {
+    var id: String { intent_id }
+    let intent_id: String
+    let evidence_hash: String
+    let account_id: String
+    let connection_id: String
+    let native_account_id: String
+    let action: String
+    let target_id: String
+    let before: ManualBrokerTarget
+    let changes: [String: ManagementNumber]
+    let expires_at: String
+    let observed_at: String
+    let state: String
+    let verified: Bool
+}
+
+struct OfficialManualTicketScope {
+    let accountID: UUID
+    let connectionID: UUID
+}
+struct OfficialManualTicketPreview: Decodable {
+    let native_account_id, symbol, side, quantity, order_type: String
+    let bid, ask, spread, entry_basis, stop_distance, observed_at, evidence_hash: String
+    let state: String
+    let can_submit: Bool
+    let blockers: [String]
+}

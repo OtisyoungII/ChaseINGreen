@@ -12,6 +12,8 @@ struct BrokerTradingSurface: View {
     @State private var intent = BrokerWorkspaceIntent()
     @State private var instruments: [Instrument] = []
     @State private var status = "Scroll here to prepare this account’s instrument context."
+    @State private var aquaTicketInstruments: [MatchTraderInstrument] = []
+    @State private var showingManualTicket = false
     @State private var orders: [RHOrder]?
     @Binding var selected: String?
     @Binding var timeframe: String?
@@ -53,6 +55,11 @@ struct BrokerTradingSurface: View {
 
             }
             if let chosen {
+                if provider == "matchtrader", ManualPositionManagementPolicy.permits(session.capabilityProfile),
+                   let rawConnection = account.brokerConnectionId, UUID(uuidString: rawConnection) != nil {
+                    Button("Order entry, sizing & pending amendment — preview", systemImage: "square.and.pencil") { showingManualTicket = true }
+                        .buttonStyle(.bordered)
+                }
                 NavigationLink {
                     MarketDetailView(requestSymbol: chosen.symbol, displayName: chosen.label,
                         tradeSymbol: chosen.symbol, accessToken: accessToken, broker: provider,
@@ -95,6 +102,17 @@ struct BrokerTradingSurface: View {
                 }
             }
         }
+        .sheet(isPresented: $showingManualTicket) {
+            if let chosen, let instrument = aquaTicketInstruments.first(where: { $0.symbol == chosen.id }),
+               let rawConnection = account.brokerConnectionId, let connection = UUID(uuidString: rawConnection) {
+                AquaMarketEntrySheet(accountId: account.accountId,
+                    accountTitle: account.displayName ?? account.accountName ?? account.accountId,
+                    instrument: instrument, balanceHealth: nil, analysisPositionSize: nil,
+                    accessToken: accessToken, onComplete: {},
+                    officialScope: OfficialManualTicketScope(accountID: account.id, connectionID: connection))
+                    .id("ticket|\(session.sessionGeneration)|\(account.id)|\(connection)")
+            } else { Text("Select an exact account and supported instrument first.").padding() }
+        }
         .onScrollVisibilityChange(threshold: 0.1) { value in if value { visible = true } }
         .task(id: visible) {
             guard visible, !prepared, BrokerRoomAccessPolicy.permits(session.capabilityProfile) else { return }
@@ -135,6 +153,7 @@ struct BrokerTradingSurface: View {
             } else if provider == "matchtrader" {
                 let response = try await APIService.shared.fetchMatchTraderInstruments(accountId: account.accountId, accessToken: accessToken, canonicalAccountID: account.id, connectionID: account.brokerConnectionId)
                 guard response.success != false, response.accountId == account.accountId else { throw CancellationError() }
+                aquaTicketInstruments = response.instruments ?? []
                 result = (response.instruments ?? []).map {
                     Instrument(id: $0.symbol, label: $0.displayName ?? $0.symbol, symbol: $0.symbol,
                         mechanics: "\($0.group ?? "Class unavailable") · minimum volume \($0.minimumVolume.map(String.init(describing:)) ?? "unavailable") · step \($0.volumeStep.map(String.init(describing:)) ?? "unavailable"). Volume must not be treated as futures contracts; contract economics require qualified metadata.",
