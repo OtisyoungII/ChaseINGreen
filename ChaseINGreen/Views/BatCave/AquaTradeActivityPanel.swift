@@ -2972,7 +2972,11 @@ private struct AquaPositionManagementSheet: View {
                 case .breakEven: outcomes.append(try await officialReview(.breakEven, nil))
                 case .partialClose: outcomes.append(try await officialReview(.partial, exactCloseQuantity))
                 case .fullClose: outcomes.append(try await officialReview(.close, nil))
-                case .fullCloseAll: throw NSError(domain: "Aqua", code: 1, userInfo: [NSLocalizedDescriptionKey: "Select one exact position; batch execution is not qualified."])
+                case .fullCloseAll:
+                    guard let officialRelatedReview else { throw AquaActivityError.operationFailed("Exact-account batch review unavailable") }
+                    let ids = matchingTargets.filter { $0.accountId == accountId && $0.position.symbol == position.symbol }.compactMap { $0.position.positionId }
+                    guard !ids.isEmpty, ids.count <= 10, Set(ids).count == ids.count else { throw AquaActivityError.operationFailed("Select up to ten unique positions in this account") }
+                    outcomes.append(try await officialRelatedReview(ids, .close, nil))
                 }
                 guard requestGeneration == reviewGeneration, editorScenePhase == .active else { return }
                 confirmationMessage = outcomes.joined(separator: "\n")
@@ -3477,6 +3481,7 @@ struct AquaOfficialPositionEditor: View {
     let account: BrokerAccountResponse
     let connection: UUID
     let accessToken: String
+    let reviewBatch: ([String], String) async throws -> String
     let review: (ManualBrokerTarget, ManualManagementAction, String?, Bool) async throws -> String
     @ObservedObject private var session = AuthSessionCoordinator.shared
     @Environment(\.scenePhase) private var phase
@@ -3516,6 +3521,7 @@ struct AquaOfficialPositionEditor: View {
                         guard fresh else { throw AquaActivityError.operationFailed("Fresh exact account required") }
                         let rows = (context?.positions ?? []).filter { ids.contains($0.id) && $0.symbol == target.symbol }
                         guard rows.count == ids.count else { throw AquaActivityError.operationFailed("Position selection changed") }
+                        if action == .close { return try await reviewBatch(ids, target.symbol) }
                         var results: [String] = []
                         for row in rows {
                             do { results.append("\(row.id): " + (try await review(row, action, value, false))) }

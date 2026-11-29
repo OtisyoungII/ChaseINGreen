@@ -239,3 +239,7 @@ Owner requires original Quick Trade/Manage interfaces and per-account quantities
 
 ## Copy Trader visible route — implementation corrected, physical OPEN
 The previously globe-nested Copy Trader destination is now a direct labeled bordered Broker Room toolbar control. Tools menu also has a visible label. Existing Admin restriction, eligible roster and protection editor unchanged. iPhone Debug build and six authorization/model tests pass. No installation or live execution; owner acceptance remains required.
+
+### Scoped manual authorization — November 29, 2026
+
+Existing Broker Room → Aqua → selected position management now provides explicit Review authorization, Check manual authorization and Revoke controls. Exact account/connection/position/action, 15-minute scope, owner token-rights attestation, saved scope distinct from server activation; every trade still requires exact-action confirmation. Backend `/match-trader/manual-management/authorization/*` required; no new workspace, polling timer or research dependency. Two Swift isolation tests and canonical Debug build pass; App Intents metadata warning remains. Physical authorization/management acceptance remains pending; no installation or broker mutation in this change. Existing 317960 quantity/entry/current price/broker unrealized and net P/L physical PASS is preserved.

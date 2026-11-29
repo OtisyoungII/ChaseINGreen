@@ -1,6 +1,40 @@
 import Foundation
 
 extension APIService {
+    func manualAuthorizationStatus(account: UUID, connection: UUID, accessToken: String) async throws -> ManualAuthorizationStatus {
+        let data = try await sendRequest(path: "/match-trader/manual-management/authorization/status?account_id=\(account)&connection_id=\(connection)",
+            method: "GET", accessToken: accessToken, label: "manualAuthorizationStatus")
+        return try JSONDecoder().decode(ManualAuthorizationStatus.self, from: data)
+    }
+    func revokeManualAuthorization(account: UUID, connection: UUID, accessToken: String) async throws {
+        let body = try JSONEncoder().encode(["account_id": account.uuidString, "connection_id": connection.uuidString])
+        _ = try await sendRequest(path: "/match-trader/manual-management/authorization/revoke", method: "POST",
+            accessToken: accessToken, body: body, label: "manualAuthorizationRevoke", allowsAuthRefresh: false)
+    }
+    func previewManualAuthorization(account: UUID, connection: UUID, target: ManualBrokerTarget,
+                                    action: ManualManagementAction, accessToken: String) async throws -> ManualAuthorizationPreview {
+        struct Payload: Encodable {
+            let account_id, connection_id: UUID
+            let actions, symbols, target_ids: [String]
+            let permission_attestation = "I CONFIRM THE EXISTING TOKEN HAS THE SELECTED TRADING PERMISSIONS"
+            let duration_minutes = 15
+        }
+        let payload = Payload(account_id: account, connection_id: connection, actions: [action.rawValue], symbols: [target.symbol], target_ids: [target.id])
+        let data = try await sendRequest(path: "/match-trader/manual-management/authorization/preview", method: "POST",
+            accessToken: accessToken, body: try JSONEncoder().encode(payload), label: "manualAuthorizationPreview", allowsAuthRefresh: false)
+        return try JSONDecoder().decode(ManualAuthorizationPreview.self, from: data)
+    }
+    func confirmManualAuthorization(_ preview: ManualAuthorizationPreview, account: UUID, connection: UUID,
+                                    accessToken: String) async throws -> ManualAuthorizationResult {
+        let payload = ["account_id": account.uuidString, "connection_id": connection.uuidString,
+                       "evidence_hash": preview.evidence_hash, "confirmation": "AUTHORIZE THIS EXACT MANUAL SCOPE"]
+        let data = try await sendRequest(path: "/match-trader/manual-management/authorization/\(preview.id)/confirm", method: "POST",
+            accessToken: accessToken, body: try JSONEncoder().encode(payload), label: "manualAuthorizationConfirm", allowsAuthRefresh: false)
+        return try JSONDecoder().decode(ManualAuthorizationResult.self, from: data)
+    }
+}
+
+extension APIService {
     func manualManagementContext(account: UUID, connection: UUID, accessToken: String) async throws -> ManualManagementContext {
         let data = try await sendRequest(path: "/match-trader/manual-management/context?account_id=\(account)&connection_id=\(connection)",
             method: "GET", accessToken: accessToken, label: "manualManagementContext")
@@ -107,5 +141,23 @@ extension APIService {
         let data = try await sendRequest(path: "/match-trader/manual-management/ticket-size", method: "POST",
             accessToken: accessToken, body: body, label: "officialManualSize")
         return try JSONDecoder().decode(OfficialManualSizeCalculation.self, from: data)
+    }
+}
+
+extension APIService {
+    func prepareManualBatch(account: UUID, connection: UUID, symbol: String, targets: [String], accessToken: String) async throws -> ManualBatchClose {
+        struct Payload: Encodable { let account_id, connection_id: UUID; let symbol: String; let position_ids: [String] }
+        let body = try JSONEncoder().encode(Payload(account_id: account, connection_id: connection, symbol: symbol, position_ids: targets))
+        let data = try await sendRequest(path: "/match-trader/manual-management/batches/close-preview", method: "POST", accessToken: accessToken, body: body, label: "manualBatchPreview")
+        return try JSONDecoder().decode(ManualBatchClose.self, from: data)
+    }
+    func confirmManualBatch(_ batch: ManualBatchClose, account: UUID, connection: UUID, accessToken: String, reconcileOnly: Bool) async throws -> ManualBatchClose {
+        var payload = ["account_id": account.uuidString, "connection_id": connection.uuidString]
+        if !reconcileOnly {
+            payload["evidence_hash"] = batch.evidence_hash
+            payload["confirmation"] = "CONFIRM EXACT LIVE POSITION CLOSURES"
+        }
+        let data = try await sendRequest(path: "/match-trader/manual-management/batches/\(batch.id)/\(reconcileOnly ? "reconcile" : "confirm")", method: "POST", accessToken: accessToken, body: try JSONEncoder().encode(payload), label: "manualBatchResult", allowsAuthRefresh: reconcileOnly)
+        return try JSONDecoder().decode(ManualBatchClose.self, from: data)
     }
 }
