@@ -210,7 +210,7 @@ struct BrokerRoomView: View {
                         Text(item.headline).font(.system(size: expanded && front ? 43 : 29, weight: .medium, design: .rounded)).tracking(-1.3)
                         Divider().overlay(.white.opacity(0.2))
                         if expanded && front {
-                            details(item)
+                            BrokerRoomContent { AnyView(details(item)) }
                         } else {
                             HStack {
                                 Text(summary(item)).font(.caption2).foregroundStyle(.white.opacity(0.75))
@@ -291,22 +291,7 @@ struct BrokerRoomView: View {
             }.tint(broker.accent)
         }
         if let account = list.first(where: { $0.id == selectedAccounts[item.rawValue] }) {
-            HStack {
-                NavigationLink {
-                    List { ForEach(accountPositions(account)) { position in positionRow(position) } }
-                        .navigationTitle("Positions · \(account.accountId)")
-                } label: { Label("Positions", systemImage: "chart.bar") }
-                if item == .aqua, ManualPositionManagementPolicy.permits(session.capabilityProfile),
-                   let raw = account.brokerConnectionId, let connection = UUID(uuidString: raw) {
-                    NavigationLink {
-                        ManualPositionManagementView(account: account, connection: connection, accessToken: accessToken, pendingOnly: true)
-                            .id("orders|\(session.sessionGeneration)|\(account.id)|\(connection)")
-                    } label: { Label("Orders", systemImage: "list.bullet") }
-                }
-                NavigationLink {
-                    TradingCalendarView(accessToken: accessToken, accountKey: account.id.uuidString)
-                } label: { Label("History", systemImage: "calendar") }
-            }.buttonStyle(.bordered)
+            BrokerRoomContent { accountNavigation(account, item: item) }
             accountDetails(account)
             if item == .aqua, eligible(account, provider: item.rawValue),
                account.brokerConnectionId != nil {
@@ -353,6 +338,25 @@ struct BrokerRoomView: View {
         NavigationLink { BrokerAccountsView(accessToken: accessToken, initialBroker: BrokerPreset.from(item.rawValue)) } label: { Label("Account records & settings", systemImage: "building.columns") }
         Text("Connection capability does not grant execution authority. Existing trade confirmation and authorization remain required.")
             .font(.caption).foregroundStyle(.white.opacity(0.55))
+    }
+
+    private func accountNavigation(_ account: BrokerAccountResponse, item: RoomBroker) -> AnyView {
+        return AnyView(HStack {
+                NavigationLink {
+                    List { ForEach(accountPositions(account)) { position in positionRow(position) } }
+                        .navigationTitle("Positions · \(account.accountId)")
+                } label: { Label("Positions", systemImage: "chart.bar") }
+                if item == .aqua, ManualPositionManagementPolicy.permits(session.capabilityProfile),
+                   let raw = account.brokerConnectionId, let connection = UUID(uuidString: raw) {
+                    NavigationLink {
+                        ManualPositionManagementView(account: account, connection: connection, accessToken: accessToken, pendingOnly: true)
+                            .id("orders|\(session.sessionGeneration)|\(account.id)|\(connection)")
+                    } label: { Label("Orders", systemImage: "list.bullet") }
+                }
+                NavigationLink {
+                    TradingCalendarView(accessToken: accessToken, accountKey: account.id.uuidString)
+                } label: { Label("History", systemImage: "calendar") }
+        }.buttonStyle(.bordered))
     }
 
     private var accountFilters: some View {
@@ -519,10 +523,10 @@ struct BrokerRoomView: View {
             positionNativeID: position.brokerAccountId, accountNativeID: account.accountId,
             positionConnectionID: position.connectionId, accountConnectionID: account.brokerConnectionId)
     }
-    private func positionRow(_ position: LoggedTradeResponse) -> some View {
+    private func positionRow(_ position: LoggedTradeResponse) -> AnyView {
         let account = accounts.first { belongs(position, to: $0) }
         let label = account.map(accountName)
-        return VStack(alignment: .leading, spacing: 10) {
+        return AnyView(VStack(alignment: .leading, spacing: 10) {
             NormalizedPositionCard(position: position, accountLabel: label, showDiagnostics: internalAccess)
             if ManualPositionManagementPolicy.permits(session.capabilityProfile), let account,
                let raw = account.brokerConnectionId, let connection = UUID(uuidString: raw),
@@ -537,7 +541,7 @@ struct BrokerRoomView: View {
             NavigationLink("Inspect / Analyze") {
                 NormalizedPositionDetails(position: position, accessToken: accessToken, accountLabel: label, account: account)
             }.buttonStyle(.bordered)
-        }
+        })
     }
     private var universal: some View {
         List {
@@ -718,4 +722,12 @@ private struct BrokerRoomEnvironment: View {
             }.ignoresSafeArea()
         }.allowsHitTesting(false)
     }
+}
+
+/// A concrete SwiftUI evaluation boundary: destinations are constructed when
+/// SwiftUI evaluates this body, after the parent room construction has returned.
+/// Keeps account selection from exhausting the physical device's Debug stack.
+private struct BrokerRoomContent: View {
+    let content: () -> AnyView
+    var body: some View { content() }
 }
