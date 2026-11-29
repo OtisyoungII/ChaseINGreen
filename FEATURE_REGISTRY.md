@@ -1,0 +1,311 @@
+# ChaseInGreen feature registry
+
+Audit baseline: 2026-11-29. This is a continuity register, **not a completion certificate**.
+
+## Scope and evidence
+
+Canonical iOS: `/Users/otisyoung/Documents/ChaseINGreen`, HEAD `6653744a2ff72278f51fcfd8d069812196ea6e2e`, including preserved dirty/untracked work. Backend audit candidate: `e2b36fbac314d44e3cb046f7c925143f677aa354`; deployed baseline: `349d2c687283254f4205f3b4e1822c03de6e332d`. Installed iPhone reports 1.1 (15); version alone does not establish binary source SHA. Backend router paths below are relative to `app/routers/`; iOS paths relative to `ChaseINGreen/`.
+
+Physical acceptance is FAILED for Replay reachability and rotation/layout, per owner. Source presence, successful tests, and a successful build are separate evidence classes. UNVERIFIED is not working and not necessarily missing. This initial register covers feature families and inventories every current Swift view and backend router; exhaustive per-control and per-role physical tracing remains open.
+
+## Maintenance contract
+
+Every future layout PR must update this registry and preserve approved visible access. Record old/new route, role checks at UI and server, owner/account context, resource lifecycle and physical result. Use explicit accessible Buttons/NavigationLinks. Ordinary informational text, P&L and balance labels cannot hide actions. Selection does not authorize execution. Gold never inherits Admin systems from shared layout. No feature may be marked accepted solely from source/tests. Do not silently merge real playback, simulated episode replay and decision replay.
+
+See [physical regression register](docs/audits/resource-efficiency-20261129/REGRESSION_REGISTER.md) and [resource audit](https://github.com/OtisyoungII/ChaseINGreenPY/blob/78733b7eac1d56ed27e2492deb4916073a00ac2a/docs/audits/resource-efficiency-20261129/RESOURCE_AUDIT.md).
+
+## Access, profile, subscriptions
+
+- Purpose: Access, profile, subscriptions.
+- Implementation: `ContentView.swift; Views/SubscriptionPaywallView.swift`.
+- Visible route: Entrance / account / Gold controls.
+- Required entitlement: Authenticated owner; paid and privileged access resolved separately.
+- Backend dependencies: `me.py; app/auth; subscription verification`.
+- Database/storage: app_users; no credential content in this registry.
+- Memory, initialization and cleanup: AuthSessionCoordinator and AppRefreshCoordinator; session restoration, logout clears runtime.
+- Implementation / physical status: Source present; purchase/restore not tested in audit.
+- Outstanding requirements: corresponding regression register entries; resource costs below are measured by shared component, not fabricated per-screen attribution.
+
+## Trade Home / market search / watchlists
+
+- Purpose: Trade Home / market search / watchlists.
+- Implementation: `Views/DashboardView.swift; Views/WatchlistView.swift`.
+- Visible route: Authenticated root; ticker search; Watchlist button.
+- Required entitlement: Free retains permitted public data; Discovery excluded; higher roles capability-gated.
+- Backend dependencies: `quotes.py; market_data.py; watchlists.py`.
+- Database/storage: watchlists; quotes/candles cached, not assumed durable.
+- Memory, initialization and cleanup: APIService quote/candle caches; view tasks; refresh coordinator.
+- Implementation / physical status: Present; owner reports navigation regressions; no full physical pass.
+- Outstanding requirements: corresponding regression register entries; resource costs below are measured by shared component, not fabricated per-screen attribution.
+
+## Broker Room / integration rooms
+
+- Purpose: Broker Room / integration rooms.
+- Implementation: `Views/BatCave/BrokerRoomView.swift; Views/BatCave/BrokerTradingSurface.swift`.
+- Visible route: Dashboard → Broker Room; rotate and enter closest surface.
+- Required entitlement: Gold customer capabilities; internal workspace separately restricted.
+- Backend dependencies: `broker_accounts.py; broker_workspace.py; account_workspace.py`.
+- Database/storage: broker_accounts; broker_connections; logged_trades; broker_truth_events.
+- Memory, initialization and cleanup: 30-second foreground refresh; visible account surface tasks; account-generation guards; chart cache eight entries.
+- Implementation / physical status: Accepted carousel architecture preserved; end-to-end current physical acceptance FAILED.
+- Outstanding requirements: corresponding regression register entries; resource costs below are measured by shared component, not fabricated per-screen attribution.
+
+## Universal / All Positions
+
+- Purpose: Universal / All Positions.
+- Implementation: `Views/BatCave/BrokerRoomView.swift; Views/BatCave/NormalizedPositionCard.swift; Views/BatCave/OpenPositionsPanel.swift`.
+- Visible route: Broker Room toolbar → Universal → Inspect / Analyze.
+- Required entitlement: Owner-scoped account roster; internal diagnostics separately gated.
+- Backend dependencies: `unified_portfolio.py; broker_portfolio.py; trades.py`.
+- Database/storage: logged_trades and normalized account truth; not another financial ledger.
+- Memory, initialization and cleanup: Room-owned account/position arrays; filtered by canonical/provider/connection identity.
+- Implementation / physical status: Universal exists; literal All Positions destination not independently located; stale/spot semantics need physical verification.
+- Outstanding requirements: corresponding regression register entries; resource costs below are measured by shared component, not fabricated per-screen attribution.
+
+## Broker onboarding and account organization
+
+- Purpose: Broker onboarding and account organization.
+- Implementation: `Views/BatCave/BrokerManagementPanel.swift; Views/BrokerAccountsView.swift; Views/AquaAPIIntakeView.swift; Views/RobinhoodConnectionView.swift`.
+- Visible route: Room → connection management / Account records & settings / Name & group.
+- Required entitlement: Owner isolation; provider-specific supported capability, no inferred execution.
+- Backend dependencies: `broker_connections.py; broker_accounts.py; crypto_brokers.py; ibkr.py; match_trader_readonly.py; robinhood_readonly.py`.
+- Database/storage: broker_connections; broker_accounts; intake/boundary/IBKR state.
+- Memory, initialization and cleanup: Secure credential drafts and privacy shield; account refresh; no credentials copied into audit.
+- Implementation / physical status: Personal/Business draft and keyboard requirements retained; Aqua activation suspended; no live onboarding tested.
+- Outstanding requirements: corresponding regression register entries; resource costs below are measured by shared component, not fabricated per-screen attribution.
+
+## Market analysis / charts / Internal Workspace
+
+- Purpose: Market analysis / charts / Internal Workspace.
+- Implementation: `Views/TradingWorkspaceView.swift; Views/MarketDetailView.swift; Views/CandleChartView.swift`.
+- Visible route: Analyze instrument; explicitly gated Internal workspace.
+- Required entitlement: InternalWorkspaceAuthorization; market-first customer surfaces distinct.
+- Backend dependencies: `trader_os.py; market_data.py; pre_trade.py; quotes.py`.
+- Database/storage: MLTrainingEvent where analysis persisted; candle caches; annotations persistence not fully traced.
+- Memory, initialization and cleanup: TradingWorkspaceViewModel static caches eight contexts; APIService caches; cancellation/generation guards.
+- Implementation / physical status: Account-context repair 12a285d preserved; orientation/layout physical FAIL; drawing restoration unverified.
+- Outstanding requirements: corresponding regression register entries; resource costs below are measured by shared component, not fabricated per-screen attribution.
+
+## Discovery
+
+- Purpose: Discovery.
+- Implementation: `Views/OpportunityScreenerView.swift`.
+- Visible route: Trade Home / Broker Room → Discovery.
+- Required entitlement: Gold/Secret/Admin only, endpoint enforcement required; no Free access.
+- Backend dependencies: `opportunity_screener.py; trade_opportunities.py`.
+- Database/storage: ml_training_events and outcome records where enabled.
+- Memory, initialization and cleanup: Bounded screener worker/cache; frontend navigation does not control server lifetime.
+- Implementation / physical status: Existing entitlement repair/release continuity must remain tracked; no runtime role acceptance in this audit.
+- Outstanding requirements: corresponding regression register entries; resource costs below are measured by shared component, not fabricated per-screen attribution.
+
+## Journal / Calendar / recorded trades
+
+- Purpose: Journal / Calendar / recorded trades.
+- Implementation: `Views/TradingCalendarView.swift; Views/TradeDetailView.swift; Views/TradeLogViewModel.swift`.
+- Visible route: Room → Journal & performance; account-specific recorded history.
+- Required entitlement: Authenticated owner; account scoped.
+- Backend dependencies: `trade_journal.py; trading_calendar.py; trades.py; trade_stats.py`.
+- Database/storage: logged_trades; trade_journal_entries; IBKR execution evidence; no separate calendar ledger assumed.
+- Memory, initialization and cleanup: View fetches/decoded history; canonical trade references; history pagination/resource bound not fully verified.
+- Implementation / physical status: Present; chart-marker and playback reachability not established.
+- Outstanding requirements: corresponding regression register entries; resource costs below are measured by shared component, not fabricated per-screen attribution.
+
+## Confirm Trade / management controls
+
+- Purpose: Confirm Trade / management controls.
+- Implementation: `Views/TradeActionPanel.swift; Views/ManualExitConfirmationSheet.swift; Views/RobinhoodConfirmTradeView.swift; Views/BatCave/ExecutionPanel.swift`.
+- Visible route: Explicit supported action controls only; informational cards must not execute.
+- Required entitlement: Existing provider/account authorization and exact confirmation; no audit execution.
+- Backend dependencies: `execution.py; trade_approval.py; position_management.py; robinhood_execution.py`.
+- Database/storage: broker_execution authority/reconciliation records; logged_trades.
+- Memory, initialization and cleanup: Request/readback state; no action invoked in audit.
+- Implementation / physical status: No execution acceptance claimed; AquaTradeActivityPanel card-wide Manage gesture requires affordance review.
+- Outstanding requirements: corresponding regression register entries; resource costs below are measured by shared component, not fabricated per-screen attribution.
+
+## Observer
+
+- Purpose: Observer.
+- Implementation: `Views/AdvancedAdminOperationsView.swift; Views/AdminBrokerActivityView.swift`.
+- Visible route: Admin → System diagnostics / broker activity; no standalone Observer label found.
+- Required entitlement: Admin endpoint dependency; Secret access must not be assumed from shared shell.
+- Backend dependencies: `admin_operations.py; app/services/broker_observation_runtime.py; broker_observation_pipeline.py`.
+- Database/storage: broker_truth_events; ml_training_events; worker/config/lease tables.
+- Memory, initialization and cleanup: Canonical sequential server worker; operates independently of UI; enrollment and lease controls.
+- Implementation / physical status: Backend operational evidence exists; owner cannot infer discovery from diagnostics naming; no standalone physical navigation pass.
+- Outstanding requirements: corresponding regression register entries; resource costs below are measured by shared component, not fabricated per-screen attribution.
+
+## Auto Trader
+
+- Purpose: Auto Trader.
+- Implementation: `Views/AdminAutoTraderView.swift; Views/AdminTraderCockpit.swift`.
+- Visible route: Admin → Auto Trader.
+- Required entitlement: Admin server routes; no Gold internal access; real execution remains unauthorized.
+- Backend dependencies: `admin_operations.py; app/services/trading_lab.py`.
+- Database/storage: ml_training_events material lab/episode state; authority separate.
+- Memory, initialization and cleanup: View reads; simulation and observers may run server-side without screen.
+- Implementation / physical status: Current dirty navigation differs from release; no live execution enabled.
+- Outstanding requirements: corresponding regression register entries; resource costs below are measured by shared component, not fabricated per-screen attribution.
+
+## Trading Lab
+
+- Purpose: Trading Lab.
+- Implementation: `Views/AdminTradingLabView.swift`.
+- Visible route: Admin → Auto Trader → Trading Lab · live simulations (current working tree).
+- Required entitlement: Admin backend; do not infer Secret endpoint access.
+- Backend dependencies: `admin_operations.py; app/services/trading_lab.py`.
+- Database/storage: Bounded current state + material episode/decision/exit events; raw archive route.
+- Memory, initialization and cleanup: Existing observer, research working set, optional archive; no second worker needed.
+- Implementation / physical status: View UNTRACKED; release 1.1(15) source inspected lacks navigation link; physical inaccessible.
+- Outstanding requirements: corresponding regression register entries; resource costs below are measured by shared component, not fabricated per-screen attribution.
+
+## Decision Replay / episode Replay
+
+- Purpose: Decision Replay / episode Replay.
+- Implementation: `Views/AdminEpisodeReplayView.swift; Views/RecordedDecisionTimeline.swift; Views/EpisodeTradingChart.swift; Models/EpisodeReplay.swift`.
+- Visible route: Trading Lab → Episode History & Replay → episode (working tree only).
+- Required entitlement: Admin owner-scoped replay endpoint.
+- Backend dependencies: `admin_operations.py /trading-lab/{episode_id}/replay; app/services/episode_replay.py`.
+- Database/storage: Reads retained ml_training_events; no synthetic missing candles; no broker mutations.
+- Memory, initialization and cleanup: In-memory episode/candle projection; 100ms replay loop; pauses on disappear; paused loop still wakes.
+- Implementation / physical status: Key files UNTRACKED; physical FAILED/inaccessible; no Play/Pause memory acceptance.
+- Outstanding requirements: corresponding regression register entries; resource costs below are measured by shared component, not fabricated per-screen attribution.
+
+## Trade Playback / historical chart execution replay
+
+- Purpose: Trade Playback / historical chart execution replay.
+- Implementation: `Views/BatCave/BrokerTradingSurface.swift; Views/TradingCalendarView.swift; Views/CandleChartView.swift`.
+- Visible route: Room explicitly says playback unavailable here; journal/calendar does not prove playback route.
+- Required entitlement: Customer recorded trades vs internal simulation must remain distinct.
+- Backend dependencies: `trading_calendar.py; trades.py; execution/history providers`.
+- Database/storage: Recorded fills, partial exits, protection, timestamps; missing candles unavailable.
+- Memory, initialization and cleanup: Historical data projection; complete playback resource lifecycle UNVERIFIED.
+- Implementation / physical status: Disconnected/unavailable in current room. Do not substitute Decision Replay for real-trade playback.
+- Outstanding requirements: corresponding regression register entries; resource costs below are measured by shared component, not fabricated per-screen attribution.
+
+## Research & Learning
+
+- Purpose: Research & Learning.
+- Implementation: `Views/MLLearningLabView.swift; Views/TradeIntelligenceCenterView.swift`.
+- Visible route: Admin → learning lab / Discovery outcomes & Trade Intelligence.
+- Required entitlement: Admin/internal authorization; no Gold exposure.
+- Backend dependencies: `ml_insights.py; ml_observer.py; ml_outcome.py; app/services/ml_learning_engine.py`.
+- Database/storage: ML event/outcome/model/prediction tables; optional research archive.
+- Memory, initialization and cleanup: Training can load full joined datasets; not proven active; Razer storage does not bound all RAM.
+- Implementation / physical status: Source present; no physical acceptance; old historical training rows still consume storage.
+- Outstanding requirements: corresponding regression register entries; resource costs below are measured by shared component, not fabricated per-screen attribution.
+
+## My System / System diagnostics
+
+- Purpose: My System / System diagnostics.
+- Implementation: `Views/AdvancedAdminOperationsView.swift`.
+- Visible route: Admin → Sources, watch preferences & diagnostics; exact My System label not found.
+- Required entitlement: Admin; system preferences not execution authority.
+- Backend dependencies: `admin_operations.py; admin_dashboard.py`.
+- Database/storage: admin_observation_config; derived diagnostics; existing preferences.
+- Memory, initialization and cleanup: Request-based diagnostics; observer resources remain server-side.
+- Implementation / physical status: Possible renamed/disconnected requested feature; equivalence to original My System UNVERIFIED.
+- Outstanding requirements: corresponding regression register entries; resource costs below are measured by shared component, not fabricated per-screen attribution.
+
+## People
+
+- Purpose: People.
+- Implementation: `Views/AdminHomeView.swift; Views/AdminUserDetailView.swift`.
+- Visible route: Admin → People · access & activity.
+- Required entitlement: Administrative user-management authorization, not customer Gold.
+- Backend dependencies: `admin_users.py; admin_dashboard.py`.
+- Database/storage: app_users; product events where enabled.
+- Memory, initialization and cleanup: Loaded user array with displayed page limit 30; display limit not proof bounded API payload.
+- Implementation / physical status: Visible current working-tree NavigationLink; installed access not physically verified.
+- Outstanding requirements: corresponding regression register entries; resource costs below are measured by shared component, not fabricated per-screen attribution.
+
+## Alerts / reviews / settings
+
+- Purpose: Alerts / reviews / settings.
+- Implementation: `Views/TradeIntelligenceCenterView.swift; Views/TradeReviewCard.swift; Views/Settings/AboutView.swift; ContentView.swift`.
+- Visible route: Notifications → guarded workspace; trade review and settings routes need full per-role walk.
+- Required entitlement: Owner/capability checks; alert navigation cannot authorize order.
+- Backend dependencies: `trade_alerts.py; trade_review.py; profit_protection.py`.
+- Database/storage: logged_trades; profit_protection_events; review/user state.
+- Memory, initialization and cleanup: Notification navigation store; runtime tasks must clear on logout.
+- Implementation / physical status: Source present; complete visible-route coverage UNVERIFIED.
+- Outstanding requirements: corresponding regression register entries; resource costs below are measured by shared component, not fabricated per-screen attribution.
+
+## Complete source inventory and remaining trace work
+
+Each view below is inventoried, not automatically a separate product feature. Supporting cards/sheets inherit their parent route and authorization; unclassified routes remain UNVERIFIED. `referenced` means lexical occurrence only, not proven reachability.
+
+| iOS view file | Git state | External lexical references | Physical status |
+|---|---|---:|---|
+| `ChaseINGreen/Views/Adaptive/WorkspaceCardLayout.swift` | tracked (may be modified) | 1 | NOT ACCEPTED by this audit |
+| `ChaseINGreen/Views/AdminAutoTraderView.swift` | tracked (may be modified) | 2 | NOT ACCEPTED by this audit |
+| `ChaseINGreen/Views/AdminBrokerActivityView.swift` | tracked (may be modified) | 1 | NOT ACCEPTED by this audit |
+| `ChaseINGreen/Views/AdminEpisodeReplayView.swift` | UNTRACKED | 1 | NOT ACCEPTED by this audit |
+| `ChaseINGreen/Views/AdminHomeView.swift` | tracked (may be modified) | 1 | NOT ACCEPTED by this audit |
+| `ChaseINGreen/Views/AdminPendingActionsView.swift` | tracked (may be modified) | 1 | NOT ACCEPTED by this audit |
+| `ChaseINGreen/Views/AdminShadowViewer.swift` | UNTRACKED | 1 | NOT ACCEPTED by this audit |
+| `ChaseINGreen/Views/AdminTraderCockpit.swift` | tracked (may be modified) | 1 | NOT ACCEPTED by this audit |
+| `ChaseINGreen/Views/AdminTradingLabView.swift` | UNTRACKED | 1 | NOT ACCEPTED by this audit |
+| `ChaseINGreen/Views/AdminUserDetailView.swift` | tracked (may be modified) | 1 | NOT ACCEPTED by this audit |
+| `ChaseINGreen/Views/AdvancedAdminOperationsView.swift` | tracked (may be modified) | 1 | NOT ACCEPTED by this audit |
+| `ChaseINGreen/Views/AppUnavailableView.swift` | tracked (may be modified) | 11 | NOT ACCEPTED by this audit |
+| `ChaseINGreen/Views/AquaAPIIntakeView.swift` | tracked (may be modified) | 2 | NOT ACCEPTED by this audit |
+| `ChaseINGreen/Views/BatCave/AIInsightsPanel.swift` | tracked (may be modified) | 0 | NOT ACCEPTED by this audit |
+| `ChaseINGreen/Views/BatCave/AccountOrganizationSheet.swift` | tracked (may be modified) | 1 | NOT ACCEPTED by this audit |
+| `ChaseINGreen/Views/BatCave/AccountSidebar.swift` | tracked (may be modified) | 0 | NOT ACCEPTED by this audit |
+| `ChaseINGreen/Views/BatCave/AquaTradeActivityPanel.swift` | tracked (may be modified) | 1 | NOT ACCEPTED by this audit |
+| `ChaseINGreen/Views/BatCave/BatCaveView.swift` | tracked (may be modified) | 0 | NOT ACCEPTED by this audit |
+| `ChaseINGreen/Views/BatCave/BrokerDiagnosticsPanel.swift` | tracked (may be modified) | 2 | NOT ACCEPTED by this audit |
+| `ChaseINGreen/Views/BatCave/BrokerManagementPanel.swift` | tracked (may be modified) | 3 | NOT ACCEPTED by this audit |
+| `ChaseINGreen/Views/BatCave/BrokerRoomView.swift` | tracked (may be modified) | 1 | NOT ACCEPTED by this audit |
+| `ChaseINGreen/Views/BatCave/BrokerTradingSurface.swift` | tracked (may be modified) | 1 | NOT ACCEPTED by this audit |
+| `ChaseINGreen/Views/BatCave/ExecutionPanel.swift` | tracked (may be modified) | 0 | NOT ACCEPTED by this audit |
+| `ChaseINGreen/Views/BatCave/KrakenDraftPrivacyShield.swift` | tracked (may be modified) | 0 | NOT ACCEPTED by this audit |
+| `ChaseINGreen/Views/BatCave/NormalizedPositionCard.swift` | tracked (may be modified) | 3 | NOT ACCEPTED by this audit |
+| `ChaseINGreen/Views/BatCave/OpenPositionsPanel.swift` | tracked (may be modified) | 1 | NOT ACCEPTED by this audit |
+| `ChaseINGreen/Views/BatCave/PortfolioSummaryPanel.swift` | tracked (may be modified) | 0 | NOT ACCEPTED by this audit |
+| `ChaseINGreen/Views/BatCave/TickerExecutionPlanView.swift` | tracked (may be modified) | 0 | NOT ACCEPTED by this audit |
+| `ChaseINGreen/Views/BatCave/WorkstationInstrumentBrowser.swift` | tracked (may be modified) | 2 | NOT ACCEPTED by this audit |
+| `ChaseINGreen/Views/BrokerAccountManualSyncSheet.swift` | tracked (may be modified) | 2 | NOT ACCEPTED by this audit |
+| `ChaseINGreen/Views/BrokerAccountsView.swift` | tracked (may be modified) | 2 | NOT ACCEPTED by this audit |
+| `ChaseINGreen/Views/CandleChartView.swift` | tracked (may be modified) | 4 | NOT ACCEPTED by this audit |
+| `ChaseINGreen/Views/CandleCloseCountdownView.swift` | tracked (may be modified) | 2 | NOT ACCEPTED by this audit |
+| `ChaseINGreen/Views/DashboardView.swift` | tracked (may be modified) | 1 | NOT ACCEPTED by this audit |
+| `ChaseINGreen/Views/EpisodeTradingChart.swift` | UNTRACKED | 1 | NOT ACCEPTED by this audit |
+| `ChaseINGreen/Views/MLInsightsCard.swift` | tracked (may be modified) | 1 | NOT ACCEPTED by this audit |
+| `ChaseINGreen/Views/MLLearningLabView.swift` | tracked (may be modified) | 1 | NOT ACCEPTED by this audit |
+| `ChaseINGreen/Views/ManualExitConfirmationSheet.swift` | tracked (may be modified) | 1 | NOT ACCEPTED by this audit |
+| `ChaseINGreen/Views/MarketDetailView.swift` | tracked (may be modified) | 8 | NOT ACCEPTED by this audit |
+| `ChaseINGreen/Views/MarketIntelligenceExplanationButton.swift` | tracked (may be modified) | 2 | NOT ACCEPTED by this audit |
+| `ChaseINGreen/Views/NewTradeView.swift` | tracked (may be modified) | 0 | NOT ACCEPTED by this audit |
+| `ChaseINGreen/Views/OpportunityScreenerView.swift` | tracked (may be modified) | 2 | NOT ACCEPTED by this audit |
+| `ChaseINGreen/Views/PreTradeContextCard.swift` | tracked (may be modified) | 2 | NOT ACCEPTED by this audit |
+| `ChaseINGreen/Views/QuoteSourceWorkspaceCard.swift` | tracked (may be modified) | 1 | NOT ACCEPTED by this audit |
+| `ChaseINGreen/Views/RecordedDecisionTimeline.swift` | UNTRACKED | 1 | NOT ACCEPTED by this audit |
+| `ChaseINGreen/Views/RobinhoodConfirmTradeView.swift` | tracked (may be modified) | 1 | NOT ACCEPTED by this audit |
+| `ChaseINGreen/Views/RobinhoodConnectionView.swift` | tracked (may be modified) | 3 | NOT ACCEPTED by this audit |
+| `ChaseINGreen/Views/Settings/AboutView.swift` | tracked (may be modified) | 1 | NOT ACCEPTED by this audit |
+| `ChaseINGreen/Views/SplashScreenView.swift` | tracked (may be modified) | 1 | NOT ACCEPTED by this audit |
+| `ChaseINGreen/Views/SubscriptionPaywallView.swift` | tracked (may be modified) | 4 | NOT ACCEPTED by this audit |
+| `ChaseINGreen/Views/TradeActionPanel.swift` | tracked (may be modified) | 1 | NOT ACCEPTED by this audit |
+| `ChaseINGreen/Views/TradeActionPrompt.swift` | tracked (may be modified) | 0 | NOT ACCEPTED by this audit |
+| `ChaseINGreen/Views/TradeActionRow.swift` | tracked (may be modified) | 0 | NOT ACCEPTED by this audit |
+| `ChaseINGreen/Views/TradeActionSheet.swift` | tracked (may be modified) | 2 | NOT ACCEPTED by this audit |
+| `ChaseINGreen/Views/TradeCardView.swift` | tracked (may be modified) | 2 | NOT ACCEPTED by this audit |
+| `ChaseINGreen/Views/TradeDashboardView.swift` | tracked (may be modified) | 0 | NOT ACCEPTED by this audit |
+| `ChaseINGreen/Views/TradeDetailView.swift` | tracked (may be modified) | 0 | NOT ACCEPTED by this audit |
+| `ChaseINGreen/Views/TradeIntelligenceCenterView.swift` | tracked (may be modified) | 1 | NOT ACCEPTED by this audit |
+| `ChaseINGreen/Views/TradeLogViewModel.swift` | tracked (may be modified) | 0 | NOT ACCEPTED by this audit |
+| `ChaseINGreen/Views/TradeOpportunityCard.swift` | tracked (may be modified) | 1 | NOT ACCEPTED by this audit |
+| `ChaseINGreen/Views/TradeReviewCard.swift` | tracked (may be modified) | 0 | NOT ACCEPTED by this audit |
+| `ChaseINGreen/Views/TraderOSWorkspaceCard.swift` | tracked (may be modified) | 1 | NOT ACCEPTED by this audit |
+| `ChaseINGreen/Views/TradingCalendarView.swift` | tracked (may be modified) | 6 | NOT ACCEPTED by this audit |
+| `ChaseINGreen/Views/TradingWorkspaceView.swift` | tracked (may be modified) | 5 | NOT ACCEPTED by this audit |
+| `ChaseINGreen/Views/WatchlistView.swift` | tracked (may be modified) | 2 | NOT ACCEPTED by this audit |
+
+Backend route modules (all require individual dependency review before claiming full authorization coverage):
+
+`account_capabilities.py`, `account_recommendations.py`, `account_workspace.py`, `admin_dashboard.py`, `admin_operations.py`, `admin_users.py`, `broker_accounts.py`, `broker_connections.py`, `broker_portfolio.py`, `broker_workspace.py`, `crypto_brokers.py`, `debug.py`, `execution.py`, `ibkr.py`, `market_data.py`, `match_trader.py`, `match_trader_auth.py`, `match_trader_readonly.py`, `me.py`, `ml_insights.py`, `ml_observer.py`, `ml_outcome.py`, `ml_pipeline.py`, `opportunity_screener.py`, `position_management.py`, `position_size.py`, `pre_trade.py`, `profit_protection.py`, `prop_firm_rules.py`, `quotes.py`, `robinhood_execution.py`, `robinhood_readonly.py`, `setups.py`, `trade_alerts.py`, `trade_approval.py`, `trade_intent.py`, `trade_journal.py`, `trade_opportunities.py`, `trade_review.py`, `trade_stats.py`, `trade_tools.py`, `trader_os.py`, `trades.py`, `trading_ai.py`, `trading_calendar.py`, `unified_portfolio.py`, `watchlists.py`
+
+## Remediation update — 2026-11-29
+
+See [bounded remediation report](docs/remediation-20261129/RESULT.md). Existing Admin decision replay recovered with explicit Broker Room navigation; paused replay timer removed; session-generation response guard added; short-landscape room now scrolls. All physical statuses remain OPEN/PENDING, including R01/R02. Gold real-trade playback and exact My System equivalence remain blocked by missing verified implementation, not silently substituted. Resource fixes preserve existing Razer route, last-good data and owner authorization. No deployment/install.

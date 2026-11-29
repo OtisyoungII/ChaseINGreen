@@ -84,7 +84,11 @@ struct BrokerTradingSurface: View {
                 }
                 if orders.count > 20 { Text("Showing 20 of \(orders.count) retained records.").font(.caption) }
             } else { Text("Account-specific order/fill collections unavailable in this read contract.").font(.caption) }
-            Text("Trade playback is unavailable for this account here. Recorded history remains in the account journal/calendar.").font(.caption).foregroundStyle(.secondary)
+            NavigationLink {
+                TradingCalendarView(accessToken: accessToken, accountKey: account.id.uuidString)
+            } label: { Label("Recorded trades · Journal & Calendar", systemImage: "calendar") }
+            Text("Historical trade playback is not connected here. Recorded trades are separate from Admin shadow Decision Replay.")
+                .font(.caption).foregroundStyle(.secondary)
             if provider == "robinhood" && !manual {
                 NavigationLink { RobinhoodConnectionView(accessToken: accessToken, initialConnectionID: account.brokerConnectionId) } label: {
                     Label("Robinhood Crypto connection / trade review", systemImage: "gearshape")

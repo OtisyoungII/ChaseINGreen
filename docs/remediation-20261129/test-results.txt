@@ -1,0 +1,7 @@
+Final verification, 2026-11-29 America/Detroit:
+Clean resource candidate focused suite: 71 passed in 2.52s.
+Extended clean candidate suite before final invalid-payload case: 103 passed, 1 skipped, 2 failures; both failure names reproduce using original baseline pipeline.
+Canonical observation/lifecycle suite: 44 passed, 1 skipped, 1 deselected.
+iOS focused replay/layout suite: 20 executed, 1 optional real-evidence case skipped, 0 failures.
+Canonical physical-iPhone destination Debug compile: BUILD SUCCEEDED. No installation.
+Physical acceptance: NOT RUN; all relevant registry entries remain open.

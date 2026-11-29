@@ -69,10 +69,21 @@ struct BrokerRoomView: View {
             if permitted {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
-                        Button("Universal", systemImage: "globe") { showingUniversal = true }
+                        Button("All Positions · Universal", systemImage: "globe") { showingUniversal = true }
                         NavigationLink { OpportunityScreenerView(accessToken: accessToken) } label: { Label("Discovery", systemImage: "safari") }
                         Button("Watchlist", systemImage: "star") { showingWatchlist = true }
                         NavigationLink { TradingCalendarView(accessToken: accessToken) } label: { Label("Journal & performance", systemImage: "calendar") }
+                        if EpisodeReplayAccess.permits(session.capabilityProfile) {
+                            NavigationLink { AdminEpisodeHistoryView(accessToken: accessToken) } label: {
+                                Label("Decision Replay · recorded shadow episodes", systemImage: "play.rectangle")
+                            }
+                            NavigationLink { AdvancedAdminOperationsView(accessToken: accessToken) } label: {
+                                Label("Observer & system diagnostics", systemImage: "waveform.path")
+                            }
+                            NavigationLink { AdminHomeView(accessToken: accessToken) } label: {
+                                Label("People, Research & Learning", systemImage: "person.2")
+                            }
+                        }
                         Button("Refresh retained truth", systemImage: "arrow.clockwise") { Task { await load(force: true) } }.disabled(loading)
                     } label: { Image(systemName: "globe").accessibilityLabel("Workstation destinations") }
                 }
@@ -142,7 +153,7 @@ struct BrokerRoomView: View {
 
     private var room: some View {
         GeometryReader { geometry in
-            ZStack(alignment: .top) {
+            ScrollView(.vertical) {
                 VStack(spacing: 12) {
                     if !expanded {
                         VStack(spacing: 10) {
@@ -152,7 +163,7 @@ struct BrokerRoomView: View {
                                 .font(.caption).foregroundStyle(.white.opacity(0.65)).multilineTextAlignment(.center)
                         }.padding(.horizontal, 32).padding(.top, 16)
                     }
-                    stage(size: geometry.size)
+                    stage(size: CGSize(width: geometry.size.width, height: WorkspaceLayoutPolicy.brokerRoomHeight(availableHeight: geometry.size.height, expanded: expanded)))
                     if !expanded {
                         HStack(spacing: 25) {
                             rotationButton(-1)
@@ -170,8 +181,8 @@ struct BrokerRoomView: View {
                     }
                 }
             }
+            .scrollDisabled(expanded)
             .foregroundStyle(.white)
-            .clipped()
         }
     }
 

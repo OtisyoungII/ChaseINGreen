@@ -3,6 +3,13 @@ import Foundation
 /// Content constraints, not device dimensions. Width is the safe-area container
 /// proposal after outer padding/navigation chrome has consumed its space.
 struct WorkspaceLayoutPolicy {
+    /// Keep the accepted room geometry reachable in short landscape containers.
+    /// This is a layout value only, never a provider request identity.
+    static func brokerRoomHeight(availableHeight: CGFloat, expanded: Bool) -> CGFloat {
+        let height = availableHeight.isFinite ? max(0, availableHeight) : 0
+        return expanded ? height : max(620, height)
+    }
+
     static let spacing: CGFloat = 16
     static let minimumCardWidth: CGFloat = 340
     static let maximumColumns = 3
