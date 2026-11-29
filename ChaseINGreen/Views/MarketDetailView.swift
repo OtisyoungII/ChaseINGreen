@@ -8,6 +8,7 @@
 import SwiftUI
 
 struct MarketDetailView: View {
+    let onTimeframeSelection: ((String) -> Void)?
     let discoverSnapshot: DiscoverSnapshot?
     @State private var discoverRequests = DiscoverRequestLifetime()
     @Environment(\.scenePhase) private var scenePhase
@@ -35,9 +36,12 @@ struct MarketDetailView: View {
         matchTraderConnectionID: String? = nil,
         matchTraderAccountID: String? = nil,
         discoverSnapshot: DiscoverSnapshot? = nil,
-        initialTimeframe: String? = nil
+        initialTimeframe: String? = nil,
+        onTimeframeSelection: ((String) -> Void)? = nil
     ) {
-        _selectedTimeframe = State(initialValue: ["1m", "5m", "15m", "30m", "1h", "4h", "1d"].contains(initialTimeframe ?? "") ? initialTimeframe! : "15m")
+        let retainedTimeframe = initialTimeframe ?? UserDefaults.standard.string(forKey: "chaseingreen.market-selection.timeframe.v1")
+        _selectedTimeframe = State(initialValue: ["1m", "5m", "15m", "30m", "1h", "4h", "1d"].contains(retainedTimeframe ?? "") ? retainedTimeframe! : "15m")
+        self.onTimeframeSelection = onTimeframeSelection
         self.discoverSnapshot = discoverSnapshot
         self.requestSymbol = requestSymbol
         self.displayName = displayName
@@ -156,6 +160,10 @@ struct MarketDetailView: View {
         .productAnalytics("chart_workspace_viewed", accessToken: accessToken)
         .task {
             await loadMarketDetail()
+        }
+        .onChange(of: selectedTimeframe) { _, value in
+            onTimeframeSelection?(value)
+            UserDefaults.standard.set(value, forKey: "chaseingreen.market-selection.timeframe.v1")
         }
         .onDisappear {
             discoverRequests.cancel()

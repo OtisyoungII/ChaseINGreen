@@ -8,6 +8,17 @@ enum ManualPositionManagementPolicy {
         return String(externalID.dropFirst(prefix.count))
     }
 
+    static func blockerDescription(_ code: String) -> String {
+        switch code {
+        case "LIVE_MANAGEMENT_NOT_ACTIVATED": return "Live management has not been activated."
+        case "ACCOUNT_TRADE_AUTHORIZATION_NOT_GRANTED": return "This account is authorized for reads, not Chase trading."
+        case "ACTION_PROVIDER_QUALIFICATION_MISSING": return "This operation has no recorded provider qualification for this account."
+        case "QUALIFICATION_CREDENTIAL_MISMATCH": return "Recorded operation qualification does not match this connection."
+        case "PROVIDER_TRADING_ACCESS_UNAVAILABLE": return "The provider does not report trading access."
+        case "PROVIDER_CLOSE_ONLY_RESTRICTION": return "The provider reports close-only access; protection changes are restricted."
+        default: return code
+        }
+    }
     static func permits(_ profile: SessionCapabilityProfile?) -> Bool {
         profile?.isAdmin == true && profile?.isBanned == false
     }
@@ -61,6 +72,7 @@ struct ManualManagementContext: Decodable {
     let pending: [ManualBrokerTarget]
     let actions: [String: Bool]
     let disabled_reason: String?
+    let action_blockers: [String: [String]]?
     let unresolved: [ManualManagementPreview]
 }
 struct ManualManagementPreview: Decodable, Identifiable {
@@ -100,4 +112,14 @@ struct ManualAccountProtection: Decodable {
     let combined_risk, existing_risk, modeled_loss, required_margin: String?
     let free_margin, effective_leverage, drawdown_floor, daily_remaining_capacity: String?
     let daily_rule, rule_type, remaining_capacity: String?
+}
+
+struct ManualManagementQualification: Decodable {
+    let qualified: Bool
+    let execution_authorized: Bool
+    let account_id: String
+    let connection_id: String
+    let target_id: String
+    let action: String
+    let blockers: [String]
 }

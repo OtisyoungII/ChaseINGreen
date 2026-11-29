@@ -351,20 +351,6 @@ struct BrokerRoomView: View {
             }.navigationTitle("Broker Management").navigationBarTitleDisplayMode(.inline)
         } label: { Label("Connect / manage broker", systemImage: "link") }
         NavigationLink { BrokerAccountsView(accessToken: accessToken, initialBroker: BrokerPreset.from(item.rawValue)) } label: { Label("Account records & settings", systemImage: "building.columns") }
-        if session.capabilityProfile?.canAccessBatCave == true {
-            NavigationLink("Internal workspace") {
-                if let account = list.first(where: { $0.id == selectedAccounts[item.rawValue] }),
-                   let connection = account.brokerConnectionId, UUID(uuidString: connection) != nil,
-                   let instrument = selectedInstruments[account.id], let timeframe = selectedTimeframes[account.id] {
-                    BrokerRoomWorkspaceDestination(accessToken: accessToken, route: BrokerRoomWorkspaceRoute(
-                        owner: account.userId, provider: item.rawValue, accountID: account.id,
-                        connectionID: connection, nativeAccountID: account.accountId,
-                        instrumentID: instrument, timeframe: timeframe))
-                } else {
-                    Text("Choose an eligible account, instrument and timeframe in the broker room first.")
-                }
-            }
-        }
         Text("Connection capability does not grant execution authority. Existing trade confirmation and authorization remain required.")
             .font(.caption).foregroundStyle(.white.opacity(0.55))
     }

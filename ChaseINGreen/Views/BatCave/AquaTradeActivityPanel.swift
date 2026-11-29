@@ -2319,6 +2319,8 @@ private struct AquaProtectionOperationResult: Identifiable {
 
 private struct AquaPositionManagementSheet: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var editorScenePhase
+    @State private var reviewGeneration = 0
 
     let position: MatchTraderLivePosition
     let matchingTargets: [AquaPositionTarget]
@@ -2330,6 +2332,9 @@ private struct AquaPositionManagementSheet: View {
     let accessToken: String
     let onComplete: () async -> Void
 
+    var officialReview: ((ManualManagementAction, String?) async throws -> String)? = nil
+    @State private var initialized = false
+    @State private var exactCloseQuantity = ""
     @State private var stopLossText = ""
     @State private var takeProfitText = ""
     @State private var trailingDistanceText = ""
@@ -2482,10 +2487,9 @@ private struct AquaPositionManagementSheet: View {
                         .onSubmit { dismissKeyboard() }
                     }
 
-                    Toggle(
-                        "Apply trailing stop",
-                        isOn: $applyTrailingStop
-                    )
+                    Toggle("Apply trailing stop", isOn: $applyTrailingStop)
+                        .disabled(officialReview != nil)
+                    if officialReview != nil { Text("Native trailing-stop support is not qualified.").font(.caption) }
 
                     if applyTrailingStop {
                         TextField(
@@ -2569,7 +2573,7 @@ private struct AquaPositionManagementSheet: View {
                         .foregroundStyle(.secondary)
                     }
 
-                    Button("Apply Selected Protection") {
+                    Button(officialReview == nil ? "Apply Selected Protection" : "Review selected protection") {
                         dismissKeyboard()
                         Task {
                             await execute(.modifyProtection)
@@ -2581,13 +2585,17 @@ private struct AquaPositionManagementSheet: View {
                             && !applyTrailingStop
                     )
 
-                    Button("Confirm Move to Break Even") {
+                    Button(officialReview == nil ? "Confirm Move to Break Even" : "Review break-even") {
                         dismissKeyboard()
                         pendingAction = .breakEven
                     }
                 }
 
                 Section("Reduce Position") {
+                    if officialReview != nil {
+                        TextField("Exact quantity to close", text: $exactCloseQuantity).keyboardType(.decimalPad)
+                        Text("Minimum, step and remaining quantity are checked against fresh account-specific provider evidence.").font(.caption)
+                    }
                     if partialCloseChoices.isEmpty {
                         Text(
                             partialCloseUnavailableMessage
@@ -2617,7 +2625,7 @@ private struct AquaPositionManagementSheet: View {
                         pendingAction = .partialClose(closePercent)
                     }
                     .disabled(
-                        partialCloseChoices.isEmpty
+                        (officialReview == nil ? partialCloseChoices.isEmpty : Decimal(string: exactCloseQuantity) == nil)
                             || sessionOpen == false
                     )
                 }
@@ -2703,7 +2711,14 @@ private struct AquaPositionManagementSheet: View {
                 }
             }
             .disabled(isWorking)
+            .onChange(of: editorScenePhase) { _, phase in
+                if officialReview != nil && phase != .active {
+                    reviewGeneration += 1; confirmationMessage = nil; pendingAction = nil
+                }
+            }
             .onAppear {
+                guard !initialized else { return }
+                initialized = true
                 stopLossText = input(position.stopLoss)
                 takeProfitText = input(position.takeProfit)
                 trailingDistanceText = input(
@@ -2722,7 +2737,7 @@ private struct AquaPositionManagementSheet: View {
                 }
             }
             .confirmationDialog(
-                pendingAction?.title ?? "Confirm Aqua Action",
+                officialReview != nil ? "Qualify exact action — no broker submission" : (pendingAction?.title ?? "Confirm Aqua Action"),
                 isPresented: Binding(
                     get: { pendingAction != nil },
                     set: { if !$0 { pendingAction = nil } }
@@ -2731,7 +2746,7 @@ private struct AquaPositionManagementSheet: View {
             ) {
                 if let pendingAction {
                     Button(
-                        pendingAction.confirmButtonTitle,
+                        officialReview == nil ? pendingAction.confirmButtonTitle : "Check exact action",
                         role: pendingAction.isDestructive
                             ? .destructive
                             : nil
@@ -2747,10 +2762,9 @@ private struct AquaPositionManagementSheet: View {
                 }
             } message: {
                 Text(
-                    pendingAction?.message(
-                        symbol: position.symbol,
-                        account: accountTitle
-                    ) ?? ""
+                    officialReview != nil
+                        ? "Read current broker state and validate these inputs. No order or position change will be submitted."
+                        : (pendingAction?.message(symbol: position.symbol, account: accountTitle) ?? "")
                 )
             }
         }
@@ -2760,6 +2774,29 @@ private struct AquaPositionManagementSheet: View {
     private func execute(
         _ action: AquaPositionAction
     ) async {
+        if let officialReview {
+            let requestGeneration = reviewGeneration
+            isWorking = true; errorMessage = nil; confirmationMessage = nil; pendingAction = nil
+            defer { isWorking = false }
+            do {
+                var outcomes: [String] = []
+                switch action {
+                case .modifyProtection:
+                    guard applyStopLoss != applyTakeProfit else {
+                        throw NSError(domain: "Aqua", code: 2, userInfo: [NSLocalizedDescriptionKey: "Select one protection amendment per confirmation. The other broker protection field is preserved."])
+                    }
+                    if applyStopLoss { outcomes.append(try await officialReview(.stop, stopLossText)) }
+                    if applyTakeProfit { outcomes.append(try await officialReview(.target, takeProfitText)) }
+                case .breakEven: outcomes.append(try await officialReview(.breakEven, nil))
+                case .partialClose: outcomes.append(try await officialReview(.partial, exactCloseQuantity))
+                case .fullClose: outcomes.append(try await officialReview(.close, nil))
+                case .fullCloseAll: throw NSError(domain: "Aqua", code: 1, userInfo: [NSLocalizedDescriptionKey: "Select one exact position; batch execution is not qualified."])
+                }
+                guard requestGeneration == reviewGeneration, editorScenePhase == .active else { return }
+                confirmationMessage = outcomes.joined(separator: "\n")
+            } catch { errorMessage = error.localizedDescription }
+            return // Official accounts must never reach legacy session mutation transport.
+        }
         guard position.positionId != nil,
               !accountId.isEmpty else {
             errorMessage = "The live Aqua position or account ID is missing."
@@ -3240,5 +3277,27 @@ private enum AquaActivityError: LocalizedError {
         case .operationFailed(let message):
             return message
         }
+    }
+}
+
+struct AquaOfficialPositionEditor: View {
+    let target: ManualBrokerTarget
+    let account: BrokerAccountResponse
+    let review: (ManualManagementAction, String?) async throws -> String
+    private var position: MatchTraderLivePosition? {
+        var fields: [String: Any] = ["position_id": target.id, "symbol": target.symbol,
+            "account_id": account.accountId, "side": target.side, "volume": NSDecimalNumber(string: target.volume.text)]
+        for (key, number) in [("open_price", target.openPrice), ("stop_loss", target.slPrice), ("take_profit", target.tpPrice)] {
+            if let number { fields[key] = NSDecimalNumber(string: number.text) }
+        }
+        guard let data = try? JSONSerialization.data(withJSONObject: fields) else { return nil }
+        return try? JSONDecoder().decode(MatchTraderLivePosition.self, from: data)
+    }
+    var body: some View {
+        if let position {
+            AquaPositionManagementSheet(position: position, matchingTargets: [], portfolioTargets: [],
+                accountId: account.accountId, accountTitle: account.displayName ?? account.accountId,
+                instrument: nil, sessionOpen: nil, accessToken: "", onComplete: {}, officialReview: review)
+        } else { ContentUnavailableView("Position evidence unavailable", systemImage: "exclamationmark.triangle") }
     }
 }

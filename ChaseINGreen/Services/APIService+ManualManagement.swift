@@ -6,6 +6,15 @@ extension APIService {
             method: "GET", accessToken: accessToken, label: "manualManagementContext")
         return try JSONDecoder().decode(ManualManagementContext.self, from: data)
     }
+    func qualifyManualManagement(account: UUID, connection: UUID, action: ManualManagementAction,
+                                 target: String, symbol: String, value: String?, accessToken: String) async throws -> ManualManagementQualification {
+        struct Payload: Encodable { let account_id, connection_id: UUID; let action, target_id, symbol: String; let value: String? }
+        let body = try JSONEncoder().encode(Payload(account_id: account, connection_id: connection,
+            action: action.rawValue, target_id: target, symbol: symbol, value: value))
+        let data = try await sendRequest(path: "/match-trader/manual-management/qualify", method: "POST",
+            accessToken: accessToken, body: body, label: "manualManagementQualification")
+        return try JSONDecoder().decode(ManualManagementQualification.self, from: data)
+    }
     func previewManualManagement(account: UUID, connection: UUID, action: ManualManagementAction,
                                  target: String, symbol: String, value: String?, accessToken: String) async throws -> ManualManagementPreview {
         struct Payload: Encodable { let account_id, connection_id: UUID; let action, target_id, symbol: String; let value: String? }

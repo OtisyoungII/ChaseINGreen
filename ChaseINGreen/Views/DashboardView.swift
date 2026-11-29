@@ -919,12 +919,7 @@ struct DashboardView: View {
                 NavigationLink { TradingCalendarView(accessToken: dashboard.accessToken, accountKey: dashboard.activeAccountKeyForWorkspace) } label: {
                     Label("Journal, calendar & performance", systemImage: "calendar")
                 }
-                if dashboard.isSecretOrAdmin {
-                    NavigationLink {
-                        TradingWorkspaceView(accessToken: dashboard.accessToken, symbol: dashboard.selectedSymbol.tradeSymbol,
-                                             broker: dashboard.activeBrokerForWorkspace, accountKey: dashboard.activeAccountKeyForWorkspace)
-                    } label: { Label("Internal research workspace", systemImage: "lock.shield") }
-                }
+
             } label: {
                 Label("Trader OS · tools & journal", systemImage: "slider.horizontal.3")
                     .font(.headline).frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 10)
@@ -1598,18 +1593,26 @@ struct DashboardView: View {
                     VStack(alignment: .leading, spacing: 10) {
                         tradePnlStrip(for: trade)
                         TradeCardView(trade: trade)
+                        if ManualPositionManagementPolicy.permits(AuthSessionCoordinator.shared.capabilityProfile),
+                           let account = brokerAccounts.first(where: { $0.id.uuidString.lowercased() == trade.canonicalAccountId?.lowercased() }),
+                           BrokerRoomContextPolicy.provider(account.broker) == "aqua",
+                           let raw = account.brokerConnectionId, let connection = UUID(uuidString: raw),
+                           let target = ManualPositionManagementPolicy.nativePositionID(externalID: trade.externalPositionId,
+                                account: account.id, connection: connection) {
+                            NavigationLink {
+                                ManualPositionManagementView(account: account, connection: connection, accessToken: accessToken, initialPositionID: target)
+                                    .id("manual|\(AuthSessionCoordinator.shared.sessionGeneration)|\(account.id)|\(connection)|\(target)")
+                            } label: {
+                                Label("Manage \(trade.symbol) · \(target)", systemImage: "slider.horizontal.3")
+                            }.buttonStyle(.borderedProminent)
+                        }
                         if isSecretOrAdmin,
                            trade.brokerInstrumentContext != nil {
                             NavigationLink {
-                                TradingWorkspaceView(
-                                    accessToken: accessToken,
-                                    symbol: trade.canonicalSymbol ?? trade.symbol,
-                                    direction: trade.direction,
-                                    broker: trade.providerKey,
-                                    accountKey: trade.workspaceAccountID,
-                                    focusedPositionID: trade.externalPositionId,
-                                    instrumentContext: trade.brokerInstrumentContext
-                                )
+                                MarketDetailView(requestSymbol: trade.brokerInstrumentContext?.canonicalSymbol ?? trade.canonicalSymbol ?? trade.symbol,
+                                    displayName: trade.marketDisplaySymbol, tradeSymbol: trade.symbol, accessToken: accessToken,
+                                    broker: trade.providerKey, accountKey: trade.canonicalAccountId ?? trade.brokerAccountId,
+                                    connectionID: trade.connectionId, instrumentID: trade.providerPair ?? trade.providerSymbol)
                             } label: {
                                 Label(
                                     trade.activitySubtype == "spotHolding"
@@ -1704,19 +1707,15 @@ struct DashboardView: View {
             ForEach(group.trades) { trade in
                 if isSecretOrAdmin {
                     NavigationLink {
-                        TradingWorkspaceView(
-                            accessToken: accessToken,
-                            symbol: trade.symbol,
-                            direction: trade.direction,
-                            broker: trade.providerKey,
-                            accountKey: trade.workspaceAccountID,
-                            focusedPositionID: trade.externalPositionId,
-                            instrumentContext: trade.brokerInstrumentContext
-                        )
+                        MarketDetailView(requestSymbol: trade.brokerInstrumentContext?.canonicalSymbol ?? trade.canonicalSymbol ?? trade.symbol,
+                            displayName: trade.marketDisplaySymbol, tradeSymbol: trade.symbol, accessToken: accessToken,
+                            broker: trade.providerKey, accountKey: trade.canonicalAccountId ?? trade.brokerAccountId,
+                            connectionID: trade.connectionId, instrumentID: trade.providerPair ?? trade.providerSymbol)
                     } label: {
-                        groupedTradeNavigationRow(trade)
+                        Label("Analyze \(trade.marketDisplaySymbol)", systemImage: "chart.xyaxis.line")
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.bordered)
+                    groupedTradeNavigationRow(trade)
                 } else {
                     groupedTradeNavigationRow(trade)
                 }

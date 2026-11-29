@@ -70,7 +70,8 @@ struct BrokerTradingSurface: View {
                     MarketDetailView(requestSymbol: chosen.symbol, displayName: chosen.label,
                         tradeSymbol: chosen.symbol, accessToken: accessToken, broker: provider,
                         accountKey: account.id.uuidString, connectionID: account.brokerConnectionId,
-                        instrumentID: chosen.id, initialTimeframe: timeframe)
+                        instrumentID: chosen.id, initialTimeframe: timeframe,
+                        onTimeframeSelection: { timeframe = $0 })
                 } label: { Label("Analyze instrument & plan", systemImage: "chart.xyaxis.line") }
                 if session.capabilityProfile?.canAccessBatCave == true {
                     Text(chosen.mechanics).font(.caption)
@@ -127,10 +128,22 @@ struct BrokerTradingSurface: View {
             await prepare()
         }
         .onChange(of: selected) { _, value in
-            timeframe = nil; candles = []; chartStatus = "Choose a timeframe; no candle request has been made."
-            if let value { _ = intent.selectInstrument(value) }
+            candles = []; chartStatus = "Loading selected instrument and timeframe…"
+            if timeframe == nil { timeframe = UserDefaults.standard.string(forKey: "chaseingreen.market-selection.timeframe.v1") }
+            if let value {
+                _ = intent.selectInstrument(value)
+                if let timeframe { _ = intent.selectTimeframe(timeframe) }
+                if let instrument = instruments.first(where: { $0.id == value }) {
+                    UserDefaults.standard.set(instrument.symbol, forKey: "chaseingreen.market-selection.symbol.v1")
+                }
+            }
         }
-        .onChange(of: timeframe) { _, value in if let value { _ = intent.selectTimeframe(value) } }
+        .onChange(of: timeframe) { _, value in
+            if let value {
+                _ = intent.selectTimeframe(value)
+                UserDefaults.standard.set(value, forKey: "chaseingreen.market-selection.timeframe.v1")
+            }
+        }
         .task(id: chartKey) { await loadChart() }
     }
 

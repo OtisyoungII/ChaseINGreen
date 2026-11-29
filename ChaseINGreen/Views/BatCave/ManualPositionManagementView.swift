@@ -10,6 +10,9 @@ struct ManualPositionManagementView: View {
     @ObservedObject private var session = AuthSessionCoordinator.shared
     @Environment(\.scenePhase) private var scenePhase
     @State private var context: ManualManagementContext?
+    @State private var openedInitialEditor = false
+    @State private var reviewedEditorAction: ManualManagementPreview?
+    @State private var editorTarget: ManualBrokerTarget?
     @State private var selectedTarget: ManualBrokerTarget?
     @State private var action: ManualManagementAction = .stop
     @State private var value = ""
@@ -77,12 +80,40 @@ struct ManualPositionManagementView: View {
         }
         .navigationTitle("Manage live exposure").navigationBarTitleDisplayMode(.inline)
         .sheet(item: $preview) { item in confirmation(item) }
+        .sheet(item: $editorTarget, onDismiss: {
+            if let reviewed = reviewedEditorAction { reviewedEditorAction = nil; preview = reviewed }
+        }) { target in
+            AquaOfficialPositionEditor(target: target, account: account) { action, value in
+                let sessionID = session.sessionGeneration
+                guard permitted else { throw CancellationError() }
+                let result = try await APIService.shared.qualifyManualManagement(account: account.id, connection: connection,
+                    action: action, target: target.id, symbol: target.symbol, value: value, accessToken: accessToken)
+                guard permitted, session.isCurrentSession(sessionID),
+                      ManualPositionManagementPolicy.accepts(account: account.id, connection: connection,
+                        responseAccount: result.account_id, responseConnection: result.connection_id,
+                        generation: sessionID, currentGeneration: session.sessionGeneration),
+                      result.target_id == target.id, result.action == action.rawValue else { throw CancellationError() }
+                if result.qualified, result.blockers.isEmpty, context?.actions[action.rawValue] == true {
+                    let reviewed = try await APIService.shared.previewManualManagement(account: account.id, connection: connection,
+                        action: action, target: target.id, symbol: target.symbol, value: value, accessToken: accessToken)
+                    guard permitted, session.isCurrentSession(sessionID),
+                          reviewed.target_id == target.id, reviewed.action == action.rawValue,
+                          ManualPositionManagementPolicy.accepts(account: account.id, connection: connection,
+                            responseAccount: reviewed.account_id, responseConnection: reviewed.connection_id,
+                            generation: sessionID, currentGeneration: session.sessionGeneration) else { throw CancellationError() }
+                    reviewedEditorAction = reviewed; editorTarget = nil
+                    return "Review the exact action confirmation. Nothing has been submitted."
+                }
+                return "\(action.label): \(result.qualified ? "fresh identity/input checks passed; live compatibility not certified" : "not qualified"). No broker action sent. "
+                    + result.blockers.map(ManualPositionManagementPolicy.blockerDescription).joined(separator: " ")
+            }
+        }
         .task {
             if permitted && (initialPositionID != nil || pendingOnly) { await load() }
         }
         .onDisappear { invalidate() }
-        .onChange(of: session.sessionGeneration) { _, _ in invalidate(); context = nil; selectedTarget = nil }
-        .onChange(of: scenePhase) { _, phase in if phase != .active { invalidate(); context = nil; selectedTarget = nil } }
+        .onChange(of: session.sessionGeneration) { _, _ in invalidate(); context = nil; selectedTarget = nil; editorTarget = nil }
+        .onChange(of: scenePhase) { _, phase in if phase != .active { invalidate(); context = nil } }
         .toolbar { ToolbarItemGroup(placement: .keyboard) { Spacer(); Button("Done") { UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil) } } }
     }
 
@@ -91,6 +122,8 @@ struct ManualPositionManagementView: View {
             Text("\(target.symbol) · \(target.side) · quantity \(target.volume.text)").font(.headline)
             Text("ID \(target.id) · SL \(target.slPrice?.text ?? "not reported") · TP \(target.tpPrice?.text ?? "not reported")").font(.caption)
             if !pending {
+                Button("Edit position — Aqua position editor", systemImage: "square.and.pencil") { editorTarget = target }
+                    .buttonStyle(.borderedProminent)
                 Button("Manage Protection", systemImage: "shield") {
                     protectionTarget = protectionTarget == target.id ? nil : target.id
                 }.buttonStyle(.bordered).frame(minHeight: 44)
@@ -98,7 +131,11 @@ struct ManualPositionManagementView: View {
             ForEach(pending ? [.cancel] : (protectionTarget == target.id ? [.stop, .target, .breakEven, .partial, .close] : [.partial, .close])) { (choice: ManualManagementAction) in
                 Button(choice.label) { selectedTarget = target; action = choice; value = ""; preview = nil }
                     .buttonStyle(.bordered).frame(minHeight: 44)
-                    .disabled(busy || unresolved != nil || context.actions[choice.rawValue] != true)
+                    .disabled(busy || unresolved != nil)
+                if context.actions[choice.rawValue] != true {
+                    Text((context.action_blockers?[choice.rawValue] ?? [context.disabled_reason ?? "Action authorization unavailable"]).map(ManualPositionManagementPolicy.blockerDescription).joined(separator: " "))
+                        .font(.caption).foregroundStyle(.orange)
+                }
             }
         }.padding().background(.thinMaterial, in: RoundedRectangle(cornerRadius: 16))
     }
@@ -114,9 +151,14 @@ struct ManualPositionManagementView: View {
                     ForEach(item.changes.keys.sorted(), id: \.self) { key in Text("\(key): \(item.changes[key]!.text)") }
                     Text("Expires \(readable(item.expires_at)). Broker state is reverified before sending. An acknowledgment is not confirmed success.").font(.caption)
                     Text("Partial/full closes realize exposure at broker execution prices; final P/L and costs are unknown until reconciliation.").font(.caption)
+                    if context?.actions[item.action] != true {
+                        Text((context?.action_blockers?[item.action] ?? [context?.disabled_reason ?? "Verify current broker state before confirmation."])
+                            .map(ManualPositionManagementPolicy.blockerDescription).joined(separator: " "))
+                            .foregroundStyle(.orange)
+                    }
                     Button("Confirm this exact live action", role: .destructive) {
                         preview = nil; start { await submit(item, reconcileOnly: false) }
-                    }.buttonStyle(.borderedProminent).disabled(busy || submitted.contains(item.id) || !permitted)
+                    }.buttonStyle(.borderedProminent).disabled(busy || submitted.contains(item.id) || !permitted || context?.actions[item.action] != true)
                     Button("Cancel", role: .cancel) { preview = nil }.buttonStyle(.bordered)
                 }.padding()
             }.navigationTitle("Review action").navigationBarTitleDisplayMode(.inline)
@@ -127,7 +169,7 @@ struct ManualPositionManagementView: View {
         let formatter = ISO8601DateFormatter(); formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         return (formatter.date(from: value) ?? ISO8601DateFormatter().date(from: value))?.formatted(date: .abbreviated, time: .standard) ?? "Time unavailable"
     }
-    private func invalidate() { generation &+= 1; operation?.cancel(); operation = nil; busy = false; preview = nil }
+    private func invalidate() { reviewedEditorAction = nil; generation &+= 1; operation?.cancel(); operation = nil; busy = false; preview = nil }
     private func start(_ work: @escaping @MainActor () async -> Void) { operation?.cancel(); operation = Task { await work() } }
     private func current(_ g: UInt64, _ s: UInt64) -> Bool { !Task.isCancelled && g == generation && session.isCurrentSession(s) && permitted }
     @MainActor private func load() async {
@@ -138,6 +180,10 @@ struct ManualPositionManagementView: View {
             guard current(g,s), ManualPositionManagementPolicy.accepts(account: account.id, connection: connection,
                 responseAccount: result.canonical_account, responseConnection: result.connection, generation: s, currentGeneration: session.sessionGeneration) else { return }
             context = result; unresolved = result.unresolved.first; message = nil
+            if !openedInitialEditor, let initialPositionID,
+               let exact = result.positions.first(where: { $0.id == initialPositionID }) {
+                openedInitialEditor = true; editorTarget = exact
+            }
         } catch { if current(g,s) { message = "Current broker state unavailable. No position or protection state is inferred, and management is disabled." } }
     }
     @MainActor private func prepare() async {
