@@ -12,6 +12,8 @@ struct TradingCalendarView: View {
     @State private var scope: TradingCalendarViewModel.Scope = .month
     @State private var visibleMonth = Date()
     @State private var exitReview: LoggedTradeResponse?
+    @State private var includeAllAccounts = false
+    private var effectiveAccountKey: String? { includeAllAccounts ? nil : accountKey }
 
     let accessToken: String
     var accountKey: String? = nil
@@ -87,6 +89,15 @@ struct TradingCalendarView: View {
         .task {
             await loadCalendar()
         }
+        .onChange(of: includeAllAccounts) { _, _ in
+            viewModel.clearSelection()
+            Task { await loadCalendar(force: true) }
+        }
+        .onChange(of: accountKey) { _, _ in
+            includeAllAccounts = false
+            viewModel.clearSelection()
+            Task { await loadCalendar(force: true) }
+        }
         .refreshable {
             await loadCalendar(force: true)
         }
@@ -141,6 +152,13 @@ struct TradingCalendarView: View {
 
     private var calendarControls: some View {
         VStack(spacing: 12) {
+            Text(effectiveAccountKey == nil ? "Account scope: All my accounts" : "Account scope: Selected account")
+                .font(.subheadline.bold())
+            if accountKey != nil {
+                Button(includeAllAccounts ? "Return to selected account" : "Show all my accounts", systemImage: "building.columns") {
+                    includeAllAccounts.toggle()
+                }.buttonStyle(.bordered)
+            }
             Picker("Calendar range", selection: $scope) {
                 ForEach(TradingCalendarViewModel.Scope.allCases) {
                     Text($0.rawValue).tag($0)
@@ -175,7 +193,7 @@ struct TradingCalendarView: View {
                 .tint(AppTheme.gold)
             } else {
                 Text(
-                    "All history is grouped by month. Closed historical days are reused from the local cache."
+                    "All dates for the account scope shown above, grouped by month. Missing broker synchronization is not proof of no trading history."
                 )
                 .font(.caption2)
                 .foregroundStyle(AppTheme.secondaryText)
@@ -543,7 +561,7 @@ struct TradingCalendarView: View {
             scope: scope,
             month: visibleMonth,
             force: force,
-            accountKey: accountKey
+            accountKey: effectiveAccountKey
         )
     }
 
