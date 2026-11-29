@@ -364,3 +364,6 @@ Broker catalog selection updates the existing Trade Home market-selection key; n
 
 ### Broker Room account-selection runtime repair — 2026-11-29
 BrokerRoomView.swift retains its carousel and account-scoped Positions / Orders / History controls. Concrete SwiftUI body boundaries defer destination construction beyond the parent room's Debug stack; no additional worker, cache, database storage or execution permission. Physical account selection passed after two captured stack-guard crash reports and one failed row-only attempt. Original editor and repeated navigation acceptance remain open. See REGRESSION_REGISTER account-selection entry.
+
+### Advanced Aqua editor recovery — owner correction, November 29
+Account selection and basic editor input physically PASSED. Advanced Manage Trade recovery remains OPEN. Historical AquaPositionManagementSheet found through cdc7e3b/09c824c and b5f005b; official adapter omits live price/instrument/related targets. No stop-price dial located in available Swift history; do not label a new control as recovered. Old cross-account bulk routing must not be restored. See docs/manual-execution-recovery/ADVANCED_EDITOR_PROVENANCE.md. Draft stop input is not broker-confirmed protection; no amendment submitted.
