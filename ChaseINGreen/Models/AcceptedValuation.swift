@@ -15,6 +15,7 @@ struct AcceptedValuation: Codable, Equatable, Hashable {
     var availability: String?
     var maxAgeSeconds: Double?
     var netPnl: Double?
+    var marketValue: Double? = nil
     var grossPnl: Double?
     var fallbackUsed: Bool?
     var peakNetPnl: Double?
@@ -27,6 +28,7 @@ struct AcceptedValuation: Codable, Equatable, Hashable {
         case peakNetPnl = "peak_net_pnl"
         case observationKind = "observation_kind", forcedStale = "forced_stale"
         case maxAgeSeconds = "max_age_seconds", netPnl = "net_pnl", grossPnl = "gross_pnl"
+        case marketValue = "market_value"
     }
 
     private func date(_ value: String?) -> Date? {

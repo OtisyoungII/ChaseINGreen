@@ -323,7 +323,8 @@ struct BrokerRoomView: View {
     private func accountName(_ account: BrokerAccountResponse) -> String {
         let name = account.displayName ?? account.accountName ?? account.accountTitle ?? account.connectionName ?? "Account"
         if account.broker.lowercased() == "ibkr" {
-            return AccountEquityPresentation.accountLabel(name: name, number: account.accountNumber, classification: account.accountType)
+            return BrokerPositionPresentation.ibkrAccountLabel(alias: account.displayName,
+                nativeID: account.accountNumber ?? account.accountId, classification: account.accountType)
         }
         return name
     }
@@ -359,23 +360,32 @@ struct BrokerRoomView: View {
         BrokerRoomEvidencePolicy.isManual(sourceMode: account.sourceMode, connectionMode: account.connectionMode)
     }
     private func observationTime(_ account: BrokerAccountResponse) -> String? {
-        manual(account) ? account.lastManualUpdateAt : (account.brokerCurrentState?.snapshotReceivedAt ?? account.lastSuccessfulSync)
+        manual(account) ? account.lastManualUpdateAt : (account.lastSuccessfulSync ?? account.brokerCurrentState?.snapshotReceivedAt)
     }
     private func fresh(_ account: BrokerAccountResponse) -> Bool {
         !manual(account) && BrokerRoomEvidencePolicy.isFresh(observedAt: observationTime(account), maxAge: account.brokerCurrentState?.snapshotMaxAgeSeconds, providerFresh: account.brokerCurrentState?.snapshotFresh, stale: account.stale)
     }
     private func accountPositions(_ account: BrokerAccountResponse) -> [LoggedTradeResponse] {
-        positions.filter { position in
-            let canonical = account.canonicalAccountId ?? account.id.uuidString
-            return position.canonicalAccountId?.lowercased() == canonical.lowercased()
-                || position.brokerAccountId?.lowercased() == account.id.uuidString.lowercased()
-        }
+        positions.filter { belongs($0, to: account) }
+    }
+    private func belongs(_ position: LoggedTradeResponse, to account: BrokerAccountResponse) -> Bool {
+        // Match normalized provider identity; canonical identity wins over legacy fallback.
+        let provider = RoomBroker.allCases.first { $0.matches(account.broker) }
+        let positionProvider = RoomBroker.allCases.first { $0.matches(position.providerKey) }
+        return BrokerPositionPresentation.belongs(
+            positionProvider: positionProvider?.rawValue ?? position.providerKey,
+            accountProvider: provider?.rawValue ?? account.broker,
+            positionCanonicalID: position.canonicalAccountId,
+            accountCanonicalID: account.canonicalAccountId ?? account.id.uuidString,
+            positionNativeID: position.brokerAccountId, accountNativeID: account.accountId,
+            positionConnectionID: position.connectionId, accountConnectionID: account.brokerConnectionId)
     }
     private func positionRow(_ position: LoggedTradeResponse) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            NormalizedPositionCard(position: position)
+        let label = accounts.first { belongs(position, to: $0) }.map(accountName)
+        return VStack(alignment: .leading, spacing: 10) {
+            NormalizedPositionCard(position: position, accountLabel: label)
             NavigationLink("Inspect / Analyze") {
-                NormalizedPositionDetails(position: position, accessToken: accessToken)
+                NormalizedPositionDetails(position: position, accessToken: accessToken, accountLabel: label)
             }
         }
     }

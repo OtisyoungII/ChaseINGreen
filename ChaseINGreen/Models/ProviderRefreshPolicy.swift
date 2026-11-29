@@ -91,6 +91,7 @@ final class RetainedSnapshotStore<Value> {
     }
 
     func load(_ key: String, force: Bool = false, maxAge: TimeInterval = 15,
+              allowRetainedOnFailure: Bool = true,
               now: Date = Date(), fetch: @escaping @MainActor () async throws -> Value) async throws -> Value {
         let epoch = generation
         if let running = flights[key] {
@@ -117,7 +118,7 @@ final class RetainedSnapshotStore<Value> {
         } catch {
             guard epoch == generation else { throw CancellationError() }
             if flights[key]?.id == id { flights[key] = nil }
-            if !(error is CancellationError), let retained = entries[key] { return retained.value }
+            if allowRetainedOnFailure, !(error is CancellationError), let retained = entries[key] { return retained.value }
             throw error
         }
     }

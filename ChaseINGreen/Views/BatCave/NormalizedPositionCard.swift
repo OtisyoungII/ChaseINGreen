@@ -3,7 +3,23 @@ import SwiftUI
 /// Shared retained-truth presentation. No valuation, order or provider requests.
 struct NormalizedPositionCard: View {
     let position: LoggedTradeResponse
-    private var holding: Bool { position.activitySubtype == "spotHolding" }
+    var accountLabel: String? = nil
+    private var spot: Bool { position.activitySubtype == "spotHolding" }
+    private var equity: Bool { BrokerPositionPresentation.isEquityHolding(provider: position.providerKey, assetClass: position.assetClass) }
+    private var holding: Bool { spot || equity }
+    private var retained: AcceptedValuation? {
+        position.activeEligible == false || position.brokerFreshness == "stale" ? position.lastKnownValuation : nil
+    }
+    private var displayAccount: String {
+        if let accountLabel { return accountLabel }
+        if position.providerKey == "ibkr" {
+            // Legacy account_display_name contains the legal provider name, not a saved alias.
+            return BrokerPositionPresentation.ibkrAccountLabel(alias: nil,
+                nativeID: position.brokerAccountNumberLast4 ?? position.brokerAccountId,
+                classification: position.accountType)
+        }
+        return position.accountDisplayName ?? position.brokerAccountName ?? "Account unavailable"
+    }
     private func value(_ number: Double?) -> String { number == nil ? "—" : MarketNumberFormat.price(number) }
 
     var body: some View {
@@ -11,19 +27,25 @@ struct NormalizedPositionCard: View {
             HStack(alignment: .firstTextBaseline) {
                 Text(position.marketDisplaySymbol).font(.headline)
                 Spacer()
-                Text(holding ? "Spot holding" : position.direction).font(.caption.bold())
+                Text(spot ? "Spot holding" : equity ? ((position.signedQuantity ?? 0) < 0 ? "Short stock position" : "Stock holding") : position.direction).font(.caption.bold())
             }
-            Text("\(position.provider ?? "Provider unavailable") · \(position.accountDisplayName ?? position.brokerAccountName ?? "Account unavailable")")
+            Text("\(position.brokerDisplayName) · \(displayAccount)")
                 .font(.caption).foregroundStyle(.secondary)
             LabeledContent("Quantity", value: MarketNumberFormat.quantity(position.quantity))
-            if holding {
+            if spot {
                 LabeledContent("Available", value: MarketNumberFormat.quantity(position.availableQuantity))
                 LabeledContent("Reserved", value: MarketNumberFormat.quantity(position.heldQuantity))
             }
             LabeledContent(holding ? "Cost basis / unit" : "Entry", value: value(holding && position.costBasisAvailable != true ? nil : position.knownEntryPrice))
             LabeledContent("Last-known price", value: value(position.currentPrice))
-            LabeledContent("Market value", value: MarketNumberFormat.currency(position.marketValue, code: position.currency))
-            LabeledContent("Unrealized P/L", value: MarketNumberFormat.currency(position.pnlAvailable == true ? position.openPnl : nil, code: position.currency))
+            LabeledContent(retained == nil ? "Reported market value" : "Last-known market value",
+                value: MarketNumberFormat.currency(retained?.marketValue ?? position.marketValue, code: position.currency))
+            LabeledContent(retained == nil ? "Reported unrealized P/L" : "Last-known unrealized P/L",
+                value: MarketNumberFormat.currency(retained?.netPnl ?? (position.pnlAvailable == true ? position.openPnl : nil), code: position.currency))
+            Text("Position observed: \(observedTime)").foregroundStyle(.secondary)
+            if position.activeEligible == false || position.brokerFreshness == "stale" {
+                Text("Stale / unconfirmed position snapshot — not current exposure confirmation.").foregroundStyle(.orange)
+            }
             Text("Currency: \(position.currency ?? "Unavailable") · retained values")
                 .foregroundStyle(.secondary)
             if !holding {
@@ -69,11 +91,12 @@ struct NormalizedPositionCard: View {
 struct NormalizedPositionDetails: View {
     let position: LoggedTradeResponse
     let accessToken: String
+    var accountLabel: String? = nil
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                NormalizedPositionCard(position: position)
+                NormalizedPositionCard(position: position, accountLabel: accountLabel)
                 Text("Account identity").font(.headline)
                 Text(position.canonicalAccountId ?? position.brokerAccountId ?? "Unavailable").font(.caption).textSelection(.enabled)
                 NavigationLink("Analyze instrument") {

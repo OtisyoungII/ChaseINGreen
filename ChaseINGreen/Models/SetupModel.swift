@@ -159,6 +159,8 @@ struct LoggedTradeUpdateRequest: Codable {
 // MARK: - Trade Response
 
 struct LoggedTradeResponse: Codable, Identifiable {
+    var assetClass: String? = nil
+    var lastKnownValuation: AcceptedValuation? = nil
     var marketValuation: AcceptedValuation? = nil
     var sourceMode: String? = nil
     var markSource: String? = nil
@@ -519,6 +521,7 @@ struct LoggedTradeResponse: Codable, Identifiable {
         case markSource = "mark_source"
         case markStatus = "mark_status"
         case marketValuation = "market_valuation"
+        case assetClass = "asset_class", lastKnownValuation = "last_known_valuation"
         case markAt = "mark_at"
         case marketMarkPrice = "market_mark_price"
         case marketMarkNetPnl = "market_mark_net_pnl"

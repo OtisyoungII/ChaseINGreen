@@ -296,7 +296,7 @@ final class AppRefreshCoordinator {
     func brokerAccounts(accessToken: String, force: Bool = false,
                         includeInactive: Bool = false) async throws -> [BrokerAccountResponse] {
         let key = "\(APIRefreshKey.ownerScope(accessToken: accessToken)):inactive=\(includeInactive)"
-        return try await accountSnapshots.load(key, force: force) {
+        return try await accountSnapshots.load(key, force: force, allowRetainedOnFailure: false) {
             let value = try await APIService.shared.fetchBrokerAccounts(accessToken: accessToken, includeInactive: includeInactive)
             try Task.checkCancellation()
             RetainedAccountSnapshot.save(value, owner: APIRefreshKey.ownerScope(accessToken: accessToken), historical: includeInactive)
