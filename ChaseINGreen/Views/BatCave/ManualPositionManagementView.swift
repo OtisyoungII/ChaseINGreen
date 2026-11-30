@@ -307,7 +307,7 @@ struct ManualPositionManagementView: View {
             authorizationState = result
             message = "Authorization: \(result.state). Management gate: \(result.management_enabled ? "ON" : "OFF"). Entry gate: \(result.entry_enabled ? "ON" : "OFF"). Actions: \(result.actions.joined(separator: ", ")). No broker action sent."
             if revoke { preview = nil; context = nil }
-        } catch { if current(g,s) { message = "Authorization status unavailable. Do not assume the grant changed. Check again; no broker action sent." } }
+        } catch { if current(g,s) { message = "Authorization status could not be checked: " + failure(error) + " Existing permission was not changed." } }
     }
     @MainActor private func prepareAccountAuthorization() async {
         guard permitted, accountTokenRightsConfirmed else { return }
@@ -344,8 +344,13 @@ struct ManualPositionManagementView: View {
             message = "Exact scope saved until \(readable(result.grant.expires_at)). No broker action submitted. Server activation and a separate exact-action confirmation are still required."
             tokenRightsConfirmed = false; preview = nil
             await checkAuthorization()
+            guard current(g,s), authorizationState?.state == "APPROVED" else { return }
+            _ = try? await AppRefreshCoordinator.shared.brokerAccounts(accessToken: accessToken, force: true)
+            guard current(g,s) else { return }
+            await load()
+            guard current(g,s) else { return }
             message = "Permission saved until \(readable(result.grant.expires_at)). No broker action submitted. Review the exact action separately; server activation is still required."
-        } catch { if current(g,s) { message = "Authorization response unavailable. Do not assume authorization succeeded. No automatic retry and no broker action submitted." } }
+        } catch { if current(g,s) { message = "Authorization confirmation could not be verified: " + failure(error) + " Check saved authorization before retrying. No broker action submitted." } }
     }
 
     private func failure(_ error: Error) -> String {
