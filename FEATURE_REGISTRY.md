@@ -436,3 +436,7 @@ Backend dependencies remain manual authorization/status and existing account-spe
 
 ## November 30 — coordinated account lifecycle and request admission repair
 Existing Broker Room, Copy Trader and New Trade reuse the authoritative account roster and lifecycle revision; reconnect preserves UUID without inheriting revoked grants. Exact account/owner guards remain server-side. Background reads are bounded; explicit read verification is coalesced and cannot imply execution. No new screen, worker, research destination or migration. Implementation, limitations and evidence: ACCOUNT_LIFECYCLE_INTEGRATION_20261130.md (iOS docs / backend docs/manual-execution-20261129). Backend 248 passed + isolated PostgreSQL 90; Swift 54; canonical iPhone Debug built. NOT deployed/installed or physically accepted. Partial-close session evidence, full copy dispatch/pending-fill recovery and account economics remain open.
+
+
+## Physical account-data PASS — 2026-11-30 07:16:01 EST
+Owner verified317960 balance9900.69/equity9901.95/free5457.55/unrealized1.26 and individual position cards/Manage buttons on ee112ec with e38f541. Production closed history reconciles four new exact-position closures totaling-92.02; today's recorded net-75.72. Existing account permission remains valid;05:01 screenshot is historical only. Three new0.05 positions retained independently. Manage editor and execution acceptance remain OPEN; no partial fill inferred from counts. Full evidence: backend docs/manual-execution-20261129/RELEASE_E38F541_EE112EC.md.
