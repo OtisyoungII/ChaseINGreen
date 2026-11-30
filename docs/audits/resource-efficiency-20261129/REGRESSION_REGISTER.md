@@ -273,3 +273,7 @@ select exact position → partial preset → review permission without submittin
 verify actual quantity, scope and separate confirmation. Then explicit owner-approved
 activation and live exact-operation acceptance with independent broker readback.
 Copy Trader/Auto Trader OFF; no broker mutations performed.
+
+
+## Persistent manual account authorization — local repair, physical acceptance OPEN
+Owner requires normal manual trading without repeated Codex conversations or per-operation administrative grants. Existing manual screen now offers explicit account-level permission scopes, reuses saved permission, and exposes revocation. Account/connection, action subset and credential expiry remain enforced; every transaction still requires fresh server validation and explicit confirmation. Exact-target grants remain supported. Source: ManualAuthorization.swift, APIService+ManualManagement.swift, ManualPositionManagementView.swift. Five Swift authorization tests and canonical iPhone 15 Pro Debug build passed. Not installed or broker-accepted; backend account-scope support and separately approved activation required. No orders or automation activation.

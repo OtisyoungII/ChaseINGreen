@@ -38,4 +38,36 @@ final class ManualAuthorizationTests: XCTestCase {
         changed = grant; changed["actions"] = ["ENTRY"]
         XCTAssertFalse(try result(changed).matches(p))
     }
+    func testPersistentScopeMustBeExplicitAndAccountBound() throws {
+        let p = try preview { s in
+            s["scope_type"] = "ACCOUNT"; s["actions"] = ManualAuthorizationPreview.accountActions
+            s["symbols"] = [String](); s["target_ids"] = [String]()
+        }
+        XCTAssertTrue(p.matchesAccount(account: account, connection: connection))
+        XCTAssertFalse(p.matchesAccount(account: UUID(), connection: connection))
+        XCTAssertFalse(accepts(p))
+        XCTAssertFalse(try preview().matchesAccount(account: account, connection: connection))
+    }
+    func testSavedAccountPermissionReusesScopeButRejectsExpiredOrWrongAccount() throws {
+        let fields: [String: Any] = ["account_id": account.uuidString, "connection_id": connection.uuidString,
+            "native_account_id": "fixture", "state": "APPROVED", "management_enabled": false, "entry_enabled": false,
+            "actions": ["CLOSE_POSITION"], "scope_type": "ACCOUNT", "symbols": [], "target_ids": [],
+            "expires_at": "2099-01-01T00:00:00Z"]
+        let s = try JSONDecoder().decode(ManualAuthorizationStatus.self, from: JSONSerialization.data(withJSONObject: fields))
+        XCTAssertTrue(s.permits(account: account, connection: connection, action: "CLOSE_POSITION", target: "new-position", symbol: "ETHUSD"))
+        XCTAssertFalse(s.permits(account: UUID(), connection: connection, action: "CLOSE_POSITION", target: "new-position", symbol: "ETHUSD"))
+        XCTAssertFalse(s.permits(account: account, connection: connection, action: "ENTRY", target: "BTCUSD", symbol: "BTCUSD"))
+        XCTAssertFalse(s.permits(account: account, connection: connection, action: "CLOSE_POSITION", target: "new-position", symbol: "ETHUSD", now: Date.distantFuture))
+    }
+
+    func testReductionOnlyAccountGrantCannotBePresentedAsFullTrading() throws {
+        let actions = ["CANCEL_PENDING", "CLOSE_POSITION", "PARTIAL_CLOSE"]
+        let p = try preview { s in
+            s["scope_type"] = "ACCOUNT"; s["actions"] = actions
+            s["symbols"] = [String](); s["target_ids"] = [String]()
+        }
+        XCTAssertTrue(p.matchesAccount(account: account, connection: connection, actions: actions))
+        XCTAssertFalse(p.matchesAccount(account: account, connection: connection))
+    }
+
 }

@@ -24,6 +24,20 @@ extension APIService {
             accessToken: accessToken, body: try JSONEncoder().encode(payload), label: "manualAuthorizationPreview", allowsAuthRefresh: false)
         return try JSONDecoder().decode(ManualAuthorizationPreview.self, from: data)
     }
+    func previewAccountManualAuthorization(account: UUID, connection: UUID, actions: [String], accessToken: String) async throws -> ManualAuthorizationPreview {
+        struct Payload: Encodable {
+            let account_id, connection_id: UUID
+            let actions: [String]
+            let symbols: [String] = []
+            let target_ids: [String] = []
+            let scope_type = "ACCOUNT"
+            let permission_attestation = "I CONFIRM THE EXISTING TOKEN HAS THE SELECTED TRADING PERMISSIONS"
+        }
+        let data = try await sendRequest(path: "/match-trader/manual-management/authorization/preview", method: "POST",
+            accessToken: accessToken, body: try JSONEncoder().encode(Payload(account_id: account, connection_id: connection, actions: actions.sorted())),
+            label: "accountManualAuthorizationPreview", allowsAuthRefresh: false)
+        return try JSONDecoder().decode(ManualAuthorizationPreview.self, from: data)
+    }
     func confirmManualAuthorization(_ preview: ManualAuthorizationPreview, account: UUID, connection: UUID,
                                     accessToken: String) async throws -> ManualAuthorizationResult {
         let payload = ["account_id": account.uuidString, "connection_id": connection.uuidString,
