@@ -49,9 +49,9 @@ extension APIService {
 }
 
 extension APIService {
-    func manualManagementContext(account: UUID, connection: UUID, accessToken: String, verifySymbol: String? = nil) async throws -> ManualManagementContext {
+    func manualManagementContext(account: UUID, connection: UUID, accessToken: String, verifySymbol: String? = nil, interactive: Bool = false) async throws -> ManualManagementContext {
         let symbolQuery = verifySymbol.map { "&verify_symbol=" + ($0.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "") } ?? ""
-        let data = try await sendRequest(path: "/match-trader/manual-management/context?account_id=\(account)&connection_id=\(connection)\(symbolQuery)",
+        let data = try await sendRequest(path: "/match-trader/manual-management/context?account_id=\(account)&connection_id=\(connection)\(symbolQuery)&interactive=\(interactive ? "true" : "false")",
             method: "GET", accessToken: accessToken, label: "manualManagementContext")
         return try JSONDecoder().decode(ManualManagementContext.self, from: data)
     }

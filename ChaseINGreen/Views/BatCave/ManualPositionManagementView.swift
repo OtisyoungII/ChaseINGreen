@@ -362,7 +362,7 @@ struct ManualPositionManagementView: View {
         busy = true; let g = generation, s = session.sessionGeneration; preview = nil
         defer { if current(g,s) { busy = false } }
         do {
-            let result = try await APIService.shared.manualManagementContext(account: account.id, connection: connection, accessToken: accessToken)
+            let result = try await APIService.shared.manualManagementContext(account: account.id, connection: connection, accessToken: accessToken, interactive: true)
             guard current(g,s), ManualPositionManagementPolicy.accepts(account: account.id, connection: connection,
                 responseAccount: result.canonical_account, responseConnection: result.connection, generation: s, currentGeneration: session.sessionGeneration) else { return }
             context = result; unresolved = result.unresolved.first; message = nil
