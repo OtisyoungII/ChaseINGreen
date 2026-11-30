@@ -68,7 +68,13 @@ struct ManualBrokerTarget: Decodable, Identifiable {
     let profit: ManagementNumber?
     let netProfit: ManagementNumber?
 }
+struct ManualVerificationInstrument: Decodable {
+    let symbol: String
+    let volumeMin: ManagementNumber?
+    let volumeStep: ManagementNumber?
+}
 struct ManualManagementContext: Decodable {
+    let economics: ManualVerificationInstrument?
     let native_account: String
     let canonical_account: String
     let connection: String
@@ -210,6 +216,10 @@ struct InactiveCopyDraft: Codable {
     let savedAt: Date
     var connections: [String: String] = [:]
     var excludedMasterPositions: [String] = []
+    static func connectionFingerprint(connection: String?, revision: Int?) -> String? {
+        guard let connection, UUID(uuidString: connection) != nil, let revision else { return nil }
+        return connection.lowercased() + ":" + String(revision)
+    }
     func isEligible(roster: Set<UUID>) -> Bool {
         !followers.isEmpty && Set(followers).count == followers.count && !followers.contains(master)
             && roster.contains(master) && Set(followers).isSubset(of: roster)

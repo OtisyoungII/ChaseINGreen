@@ -39,6 +39,7 @@ struct BrokerCurrentState: Codable, Hashable {
 }
 
 struct BrokerAccountResponse: Codable, Identifiable, Hashable {
+    var accountLifecycleRevision: Int? = nil
     var workspaceState: String? = nil
     var workspaceReason: String? = nil
     var verifiedIdentityKey: String? = nil
@@ -125,6 +126,7 @@ struct BrokerAccountResponse: Codable, Identifiable, Hashable {
     let updatedAt: String?
 
     enum CodingKeys: String, CodingKey {
+        case accountLifecycleRevision = "account_lifecycle_revision"
         case workspaceState = "workspace_state", workspaceReason = "workspace_reason"
         case verifiedIdentityKey = "verified_identity_key"
         case displayName = "display_name"

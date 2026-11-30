@@ -11,6 +11,14 @@ final class LedgerTruthPolicyTests: XCTestCase {
         XCTAssertFalse(LedgerTruthPolicy.invalidatesLedger(method: "POST", path: "/trade-tools/log"))
     }
 
+    func testAquaLifecycleUpdatesInvalidateSharedRegistryWithoutPollingLoop() {
+        for action in ["validate", "disconnect"] {
+            XCTAssertTrue(LedgerTruthPolicy.invalidatesLedger(method: "POST", path: "/match-trader/readonly/intakes/id/" + action))
+        }
+        XCTAssertFalse(LedgerTruthPolicy.invalidatesLedger(method: "GET", path: "/match-trader/readonly/intakes"))
+        XCTAssertFalse(LedgerTruthPolicy.invalidatesLedger(method: "POST", path: "/match-trader/readonly/accounts/id/market-truth"))
+    }
+
     func testKrakenDeletionAdvancesSharedLifecycleRevision() {
         let path = "/crypto-brokers/kraken/connections/connection-id"
         XCTAssertTrue(LedgerTruthPolicy.invalidatesLedger(method: "DELETE", path: path))

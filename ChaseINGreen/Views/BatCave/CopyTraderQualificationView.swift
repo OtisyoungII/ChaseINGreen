@@ -4,6 +4,10 @@ import SwiftUI
 struct CopyTraderQualificationView: View {
     let accounts: [BrokerAccountResponse]
     let accessToken: String
+    @State private var roster: [BrokerAccountResponse] = []
+    @State private var rosterLoading = true
+    @State private var rosterError: String?
+    @State private var rosterGeneration = UUID()
     @State private var quantity = "0.01"
     @State private var side = "BUY"
     @State private var stop = ""
@@ -21,7 +25,7 @@ struct CopyTraderQualificationView: View {
     private var draftKey: String { "chase.copy.inactiveDraft." + APIRefreshKey.ownerScope(accessToken: accessToken) }
     private func connections(for ids: Set<UUID>) -> [String: String] {
         Dictionary(uniqueKeysWithValues: available.filter { ids.contains($0.id) }.compactMap { account in
-            account.brokerConnectionId.map { (account.id.uuidString, $0.lowercased()) }
+            InactiveCopyDraft.connectionFingerprint(connection: account.brokerConnectionId, revision: account.accountLifecycleRevision).map { (account.id.uuidString, $0) }
         })
     }
     private var matchingSavedDraft: InactiveCopyDraft? {
@@ -47,7 +51,13 @@ struct CopyTraderQualificationView: View {
     @State private var followers = Set<UUID>()
     @State private var mode = "DIRECT"
     private var available: [BrokerAccountResponse] {
-        accounts.filter { $0.isActive && $0.brokerConnectionId.flatMap(UUID.init(uuidString:)) != nil }
+        roster.filter {
+            ["aqua", "aqua_funded", "match_trader"].contains($0.broker.lowercased())
+                && $0.isActive && $0.accountStatus?.lowercased() == "active"
+                && ($0.participationState ?? "active") == "active"
+                && $0.connectionMode == "official_trader_api" && $0.connectionStatus == "connected"
+                && $0.brokerConnectionId.flatMap(UUID.init(uuidString:)) != nil
+        }
     }
     var body: some View {
         Group {
@@ -84,7 +94,13 @@ struct CopyTraderQualificationView: View {
                     }
                     Section("Read-only broker qualification") {
                         Button("Verify selected accounts and BTCUSD limits", systemImage: "checkmark.shield") { beginPreview(includeTicket: false) }
-                            .buttonStyle(.borderedProminent).disabled(busy || master == nil || followers.isEmpty)
+                            .buttonStyle(.borderedProminent).disabled(busy || rosterLoading || master == nil || followers.isEmpty)
+                        if rosterLoading { ProgressView("Refreshing account eligibility…") }
+                        if let rosterError { Text(rosterError) }
+                        if master == nil { Text("Select an eligible master account to verify.").font(.caption) }
+                        else if followers.isEmpty { Text("Select at least one eligible follower to verify.").font(.caption) }
+                        Button("Refresh account eligibility", systemImage: "arrow.clockwise") { Task { await refreshRoster() } }
+                            .buttonStyle(.bordered).disabled(rosterLoading || busy)
                         Text("Reads account state and instrument minimum/step only. No order preview, enrollment or position changes.").font(.caption)
                         if busy { ProgressView(progress) }
                         ForEach(available.filter { $0.id == master || followers.contains($0.id) }) { account in
@@ -125,12 +141,15 @@ struct CopyTraderQualificationView: View {
                 if let selected = master, !ids.contains(selected) { master = nil; followers = [] }
                 followers = followers.intersection(Set(ids))
             }
-            .task { restoreDraft() }
+            .task { await refreshRoster(); restoreDraft() }
+            .onReceive(NotificationCenter.default.publisher(for: .ledgerTruthDidChange)) { _ in
+                invalidate(); Task { await refreshRoster() }
+            }
             .onChange(of: session.sessionGeneration) { _, _ in invalidate(); master = nil; followers = [] }
             .onChange(of: master) { _, _ in invalidate() }
             .onChange(of: followers) { _, _ in invalidate() }
             .onChange(of: quantity + side + stop + target + mode) { _, _ in invalidate() }
-            .onChange(of: phase) { _, value in if value != .active { invalidate() } }
+            .onChange(of: phase) { _, value in if value != .active { invalidate(); rosterGeneration = UUID() } else { Task { await refreshRoster() } } }
             .onDisappear { invalidate() }
             .toolbar { ToolbarItemGroup(placement: .keyboard) { Spacer(); Button("Done") { UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil) } } }
     }
@@ -148,6 +167,30 @@ struct CopyTraderQualificationView: View {
             LabeledContent("Combined modeled loss", value: combinedRisk)
         }
     }
+    @MainActor private func refreshRoster() async {
+        let generation = UUID(), ownerSession = session.sessionGeneration
+        rosterGeneration = generation; rosterLoading = true; rosterError = nil
+        invalidate()
+        defer { if rosterGeneration == generation { rosterLoading = false } }
+        do {
+            let fresh = try await AppRefreshCoordinator.shared.brokerAccounts(accessToken: accessToken, force: true)
+            guard rosterGeneration == generation, session.isCurrentSession(ownerSession) else { return }
+            let previous = Dictionary(uniqueKeysWithValues: roster.map { ($0.id, $0) })
+            let changed = Set(fresh.compactMap { account -> UUID? in
+                guard let old = previous[account.id] else { return nil }
+                return old.accountLifecycleRevision != account.accountLifecycleRevision || old.brokerConnectionId != account.brokerConnectionId ? account.id : nil
+            })
+            roster = fresh
+            let eligible = Set(available.map(\.id)).subtracting(changed)
+            if let id = master, !eligible.contains(id) { master = nil }
+            followers.formIntersection(eligible)
+            if !changed.isEmpty { UserDefaults.standard.removeObject(forKey: draftKey) }
+        } catch {
+            guard rosterGeneration == generation, session.isCurrentSession(ownerSession) else { return }
+            roster = []; master = nil; followers = []
+            rosterError = "Account eligibility unavailable. Refresh before verifying; no permission or trade was changed."
+        }
+    }
     private func invalidate() { operation?.cancel(); requestGeneration = UUID(); busy = false; results = [:]; previews = [:]; verifiedAt = nil; verifiedAccounts = []; verificationFailed = false; savedAt = nil }
     private func saveDraft() {
         guard let master, let verifiedAt, Date().timeIntervalSince(verifiedAt) < 120,
@@ -155,6 +198,7 @@ struct CopyTraderQualificationView: View {
         let now = Date()
         let draft = InactiveCopyDraft(master: master, followers: Array(followers), mode: mode, quantity: quantity, savedAt: now,
             connections: connections(for: followers.union([master])), excludedMasterPositions: excludedMasterPositions)
+        guard draft.connections.count == followers.count + 1 else { return }
         guard let data = try? JSONEncoder().encode(draft) else { return }
         UserDefaults.standard.set(data, forKey: draftKey); savedAt = now
     }
@@ -190,7 +234,7 @@ struct CopyTraderQualificationView: View {
                 guard !Task.isCancelled, generation == requestGeneration, session.isCurrentSession(ownerSession),
                       let raw = account.brokerConnectionId, let connection = UUID(uuidString: raw) else { return }
                 do {
-                    let context = try await APIService.shared.manualManagementContext(account: account.id, connection: connection, accessToken: accessToken)
+                    let context = try await APIService.shared.manualManagementContext(account: account.id, connection: connection, accessToken: accessToken, verifySymbol: "BTCUSD")
                     guard !Task.isCancelled, generation == requestGeneration, session.isCurrentSession(ownerSession),
                         ManualPositionManagementPolicy.accepts(account: account.id, connection: connection, responseAccount: context.canonical_account,
                             responseConnection: context.connection, generation: ownerSession, currentGeneration: session.sessionGeneration),
@@ -201,11 +245,9 @@ struct CopyTraderQualificationView: View {
                     }
                     if account.id == master { excludedMasterPositions = context.positions.map(\.id) }
                     results[account.id] = "Read authenticated · \(context.observed_at)\nBalance \(context.summary?.balance?.text ?? "unavailable") · Equity \(context.summary?.equity?.text ?? "unavailable") · Free funds \(context.summary?.freeFunds?.text ?? "unavailable")\nExisting positions: \(context.positions.count) — excluded from copying."
-                    let catalog = try await APIService.shared.fetchMatchTraderInstruments(accountId: account.accountId, accessToken: accessToken,
-                        forceRefresh: true, canonicalAccountID: account.id, connectionID: raw)
-                    guard !Task.isCancelled, generation == requestGeneration, session.isCurrentSession(ownerSession) else { return }
-                    guard let instrument = catalog.instruments?.first(where: { $0.symbol == "BTCUSD" }),
-                          let minimum = instrument.minimumVolume, let step = instrument.volumeStep, minimum > 0, step > 0 else {
+                    guard let instrument = context.economics, instrument.symbol == "BTCUSD",
+                          let minimumText = instrument.volumeMin?.text, let stepText = instrument.volumeStep?.text,
+                          let minimum = Decimal(string: minimumText), let step = Decimal(string: stepText), minimum > 0, step > 0 else {
                         results[account.id, default: ""] += "\nBTCUSD minimum/step unavailable; preview blocked."; continue
                     }
                     results[account.id, default: ""] += "\nBroker minimum \(minimum), step \(step). Verified at \(Date().formatted(date: .omitted, time: .standard)). Read verification only; token trading grants and prop risk are not established."
@@ -225,6 +267,6 @@ struct CopyTraderQualificationView: View {
         }
     }
     private func label(_ account: BrokerAccountResponse) -> String {
-        "\(account.displayName ?? account.accountName ?? "Aqua") · \(account.accountId)"
+        account.displayName ?? ((account.accountName == account.accountId || account.accountName == nil) ? "Aqua · \(account.accountId)" : "\(account.accountName!) · \(account.accountId)")
     }
 }

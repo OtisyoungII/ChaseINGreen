@@ -67,6 +67,17 @@ final class ManualPositionManagementTests: XCTestCase {
         XCTAssertFalse(InactiveCopyDraft(master: master, followers: [master], mode: "DIRECT", quantity: "0.01", savedAt: Date()).isEligible(roster: [master]))
         XCTAssertFalse(InactiveCopyDraft(master: master, followers: [follower, follower], mode: "DIRECT", quantity: "0.01", savedAt: Date()).isEligible(roster: [master, follower]))
     }
+    func testReconnectRevisionInvalidatesSavedCopyDraftEvenWithSameConnection() throws {
+        let master = UUID(), follower = UUID(), connection = UUID().uuidString
+        let first = try XCTUnwrap(InactiveCopyDraft.connectionFingerprint(connection: connection, revision: 1))
+        let renewed = try XCTUnwrap(InactiveCopyDraft.connectionFingerprint(connection: connection, revision: 2))
+        let draft = InactiveCopyDraft(master: master, followers: [follower], mode: "DIRECT", quantity: "0.01", savedAt: Date(),
+            connections: [master.uuidString: first, follower.uuidString: first])
+        XCTAssertTrue(draft.matchesConnections([master.uuidString: first, follower.uuidString: first]))
+        XCTAssertFalse(draft.matchesConnections([master.uuidString: first, follower.uuidString: renewed]))
+        XCTAssertNil(InactiveCopyDraft.connectionFingerprint(connection: connection, revision: nil))
+    }
+
     func testCopyVerificationRejectsStaleFutureAndInvalidReceipts() {
         let now = Date(timeIntervalSince1970: 1000), formatter = ISO8601DateFormatter()
         XCTAssertTrue(CopyReadVerificationPolicy.isFresh(formatter.string(from: now.addingTimeInterval(-1)), now: now))

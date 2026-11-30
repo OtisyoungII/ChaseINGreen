@@ -22,7 +22,9 @@ enum LedgerTruthPolicy {
         return ["POST", "PATCH", "PUT", "DELETE"].contains(method.uppercased())
             && (route == "/trades" || route.hasPrefix("/trades/")
                 || route == "/broker-accounts" || route.hasPrefix("/broker-accounts/")
-                || route.hasPrefix("/crypto-brokers/kraken/connections/"))
+                || route.hasPrefix("/crypto-brokers/kraken/connections/")
+                || (route.hasPrefix("/match-trader/readonly/intakes/")
+                    && (route.hasSuffix("/validate") || route.hasSuffix("/disconnect"))))
             && route != "/trades/open/marks"
             && !route.hasSuffix("/exit-preview")
     }

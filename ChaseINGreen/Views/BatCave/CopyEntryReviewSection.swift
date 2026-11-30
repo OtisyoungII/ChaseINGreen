@@ -16,6 +16,7 @@ struct CopyEntryReviewSection: View {
     @State private var message: String?
     @State private var operation: Task<Void, Never>?
     @State private var generation = UUID()
+    @State private var configurationGeneration = UUID()
     @State private var busy = false
     private var signature: String { [symbol,side,quantity,orderType,stop,target,activation,pendingID,drafts.sorted { $0.key.uuidString < $1.key.uuidString }.map { $0.key.uuidString + $0.value.signature }.joined(separator: ";"),selectedFollowers.sorted { $0.uuidString < $1.uuidString }.description].joined(separator: "|") }
     var body: some View {
@@ -73,8 +74,16 @@ struct CopyEntryReviewSection: View {
             }
         }
         .task(id: "\(session.sessionGeneration)|\(scope.accountID)|\(scope.connectionID)") { await loadConfiguration() }
+        .onReceive(NotificationCenter.default.publisher(for: .ledgerTruthDidChange)) { _ in
+            configurationGeneration = UUID()
+            invalidate(); selectedFollowers = []; followers = []; drafts = [:]
+            Task { await loadConfiguration() }
+        }
         .onChange(of: signature) { _, _ in invalidate() }
-        .onChange(of: phase) { _, value in if value != .active { invalidate() } }
+        .onChange(of: phase) { _, value in
+            if value != .active { configurationGeneration = UUID(); invalidate() }
+            else { Task { await loadConfiguration() } }
+        }
         .onDisappear { invalidate() }
     }
     private var combinedRisk: String {
@@ -102,24 +111,30 @@ struct CopyEntryReviewSection: View {
     private func invalidate() { operation?.cancel(); generation = UUID(); busy = false; results = [:]; errors = [:]; authorizations = [:] }
     @MainActor private func loadConfiguration() async {
         invalidate(); selectedFollowers = []; followers = []; drafts = [:]
-        let owner = session.sessionGeneration
+        let owner = session.sessionGeneration, loadGeneration = UUID()
+        configurationGeneration = loadGeneration
         let key = "chase.copy.inactiveDraft." + APIRefreshKey.ownerScope(accessToken: accessToken)
         guard let data = UserDefaults.standard.data(forKey: key), let draft = try? JSONDecoder().decode(InactiveCopyDraft.self, from: data), draft.master == scope.accountID else {
             message = "No saved follower configuration for this master. Configure accounts in the existing Copy Trader screen; ordinary manual entry remains separate."; return
         }
         do {
-            let rows = try await AppRefreshCoordinator.shared.brokerAccounts(accessToken: accessToken, force: false, includeInactive: true)
-            guard !Task.isCancelled, session.isCurrentSession(owner) else { return }
-            let eligible = rows.filter { $0.isEligibleManualOrBrokerAccount && $0.connectionMode == "official_trader_api" }
+            let rows = try await AppRefreshCoordinator.shared.brokerAccounts(accessToken: accessToken, force: true, includeInactive: true)
+            guard !Task.isCancelled, configurationGeneration == loadGeneration, session.isCurrentSession(owner) else { return }
+            let eligible = rows.filter { $0.isEligibleManualOrBrokerAccount && $0.connectionMode == "official_trader_api" && $0.connectionStatus == "connected" }
             let ids = Set([draft.master] + draft.followers)
-            let connections = Dictionary(uniqueKeysWithValues: eligible.filter { ids.contains($0.id) }.compactMap { a in a.brokerConnectionId.map { (a.id.uuidString,$0.lowercased()) } })
+            let connections = Dictionary(uniqueKeysWithValues: eligible.filter { ids.contains($0.id) }.compactMap { account in
+                InactiveCopyDraft.connectionFingerprint(connection: account.brokerConnectionId, revision: account.accountLifecycleRevision).map { (account.id.uuidString, $0) }
+            })
             guard draft.isEligible(roster: Set(eligible.map(\.id))), draft.matchesConnections(connections),
-                  connections[scope.accountID.uuidString] == scope.connectionID.uuidString.lowercased() else {
+                  eligible.first(where: { $0.id == scope.accountID })?.brokerConnectionId.flatMap(UUID.init(uuidString:)) == scope.connectionID else {
                 message = "Saved configuration no longer matches eligible account connections. Re-select in Copy Trader; no substitution was made."; return
             }
             followers = eligible.filter { draft.followers.contains($0.id) }
             message = "Saved configuration loaded. Explicitly select participating followers for this new trade. Live copying is OFF."
-        } catch { message = "Follower configuration could not be checked. Manual ticket remains independent." }
+        } catch {
+            guard !Task.isCancelled, configurationGeneration == loadGeneration, session.isCurrentSession(owner) else { return }
+            message = "Follower configuration could not be checked. Manual ticket remains independent."
+        }
     }
     private func review() {
         invalidate()

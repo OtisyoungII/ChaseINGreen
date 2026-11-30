@@ -154,6 +154,9 @@ struct BrokerRoomView: View {
                 await load()
             }
         }
+        .onReceive(NotificationCenter.default.publisher(for: .ledgerTruthDidChange)) { _ in
+            Task { await load(force: true) }
+        }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { Task { await load() } }
         }
@@ -348,7 +351,7 @@ struct BrokerRoomView: View {
     }
 
     private func accountNavigation(_ account: BrokerAccountResponse, item: RoomBroker) -> AnyView {
-        return AnyView(HStack {
+        return AnyView(LazyVGrid(columns: [GridItem(.adaptive(minimum: 110), spacing: 8)], spacing: 8) {
                 NavigationLink {
                     List { ForEach(accountPositions(account)) { position in positionRow(position) } }
                         .navigationTitle("Positions · \(account.accountId)")
@@ -363,7 +366,7 @@ struct BrokerRoomView: View {
                 NavigationLink {
                     TradingCalendarView(accessToken: accessToken, accountKey: account.id.uuidString)
                 } label: { Label("History", systemImage: "calendar") }
-        }.buttonStyle(.bordered))
+        }.buttonStyle(.bordered).lineLimit(1).minimumScaleFactor(0.85))
     }
 
     private var accountFilters: some View {
@@ -409,7 +412,12 @@ struct BrokerRoomView: View {
             if matching.isEmpty {
                 Text(!positionReadFailed && fresh(account) && account.brokerCurrentState?.currentHoldingCount == 0 ? "No holdings in the fresh account snapshot" : "Position evidence unavailable; not confirmed empty").font(.caption)
             }
-            ForEach(matching) { position in positionRow(position) }
+            ForEach(Array(matching.prefix(3))) { position in positionRow(position) }
+            if matching.count > 3 {
+                DisclosureGroup("Show \(matching.count - 3) more positions") {
+                    ForEach(Array(matching.dropFirst(3))) { position in positionRow(position) }
+                }
+            }
             NavigationLink { TradingCalendarView(accessToken: accessToken, accountKey: account.id.uuidString) }
                 label: { Label("Account journal & calendar", systemImage: "calendar") }
                 .buttonStyle(.bordered)
