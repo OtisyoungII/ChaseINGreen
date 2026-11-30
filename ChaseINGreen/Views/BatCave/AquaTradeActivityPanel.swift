@@ -2701,7 +2701,7 @@ private struct AquaPositionManagementSheet: View {
                         )
                     }
 
-                    if officialReview != nil { Text("Estimates use the historical broker P/L-to-price relationship; fees, gaps and slippage are not guaranteed. Missing evidence remains unavailable.").font(.caption) }
+                    if officialReview != nil { Text("Approximate gross estimates use the recorded broker P/L-to-price relationship. They are not verified contract-based net proceeds. Exit fees, financing changes, gaps and slippage are excluded; exact costs remain unavailable.").font(.caption) }
                     if let stopLoss = Double(stopLossText),
                        let estimate = estimatedPnL(at: stopLoss) {
                         LabeledContent(
@@ -2750,7 +2750,7 @@ private struct AquaPositionManagementSheet: View {
                         .foregroundStyle(.orange)
                     } else if protectionScope == .symbol {
                         Text(
-                            "The entered protection values apply to the listed \(position.symbol) positions. Official mode is restricted to this selected account; every position requires separate confirmation and readback."
+                            "The entered protection values apply to the listed \(position.symbol) positions in this selected account. Review every proposed change together; each broker amendment is independently checked."
                         )
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -2761,7 +2761,7 @@ private struct AquaPositionManagementSheet: View {
                             Text("Account \(target.accountId) · Position \(target.position.positionId ?? "unavailable")")
                                 .font(.caption.monospaced())
                         }
-                        Text("Review all listed positions only. No bulk submission; confirm each position separately after qualification.").font(.caption)
+                        Text("Only the listed positions are included. After your confirmation, qualified changes are submitted one at a time; an unverified result stops the remaining changes.").font(.caption)
                     }
                     Button(officialReview == nil ? "Apply Selected Protection" : "Review selected protection") {
                         dismissKeyboard()
@@ -2977,12 +2977,22 @@ private struct AquaPositionManagementSheet: View {
             do {
                 var outcomes: [String] = []
                 if protectionScope == .symbol && action == .modifyProtection {
-                    guard applyStopLoss != applyTakeProfit, let officialRelatedReview else {
-                        throw AquaActivityError.operationFailed("Choose exactly one protection field for this review.")
+                    guard applyStopLoss || applyTakeProfit, let officialRelatedReview else {
+                        throw AquaActivityError.operationFailed("Select stop loss or take profit to review.")
                     }
                     let ids = matchingTargets.filter { $0.accountId == accountId && $0.position.symbol == position.symbol }.compactMap { $0.position.positionId }
-                    guard !ids.isEmpty, Set(ids).count == ids.count else { throw AquaActivityError.operationFailed("Exact related positions unavailable") }
-                    let result = try await officialRelatedReview(ids, applyStopLoss ? .stop : .target, applyStopLoss ? stopLossText : takeProfitText)
+                    guard !ids.isEmpty, ids.count <= 10, Set(ids).count == ids.count else { throw AquaActivityError.operationFailed("Select up to ten unique positions in this account") }
+                    let selectedAction: ManualManagementAction
+                    let selectedValue: String
+                    if applyStopLoss && applyTakeProfit {
+                        selectedAction = .protection
+                        let data = try JSONSerialization.data(withJSONObject: ["stop": normalizedProtection(stopLossText), "take_profit": normalizedProtection(takeProfitText)], options: [.sortedKeys])
+                        selectedValue = String(decoding: data, as: UTF8.self)
+                    } else {
+                        selectedAction = applyStopLoss ? .stop : .target
+                        selectedValue = try normalizedProtection(applyStopLoss ? stopLossText : takeProfitText)
+                    }
+                    let result = try await officialRelatedReview(ids, selectedAction, selectedValue)
                     guard requestGeneration == reviewGeneration, editorScenePhase == .active else { return }
                     confirmationMessage = result
                     return
@@ -3347,9 +3357,9 @@ private struct AquaPositionManagementSheet: View {
                     LabeledContent(value.positionId ?? "Unknown position", value: estimates[index].map(money) ?? "Unavailable")
                 }
                 LabeledContent("Combined estimated P/L", value: total.map(money) ?? "Unavailable")
-                LabeledContent("Estimated profit protected", value: total.map { money(max(0,$0)) } ?? "Unavailable")
-                LabeledContent("Estimated giveback from current P/L", value: total.flatMap { proposed in current.map { money(max(0,$0-proposed)) } } ?? "Unavailable")
-                LabeledContent("Projected account equity (others unchanged)", value: AquaProtectionDraftPolicy.accountImpact(
+                LabeledContent("Approx. gross profit protected", value: total.map { money(max(0,$0)) } ?? "Unavailable")
+                LabeledContent("Approx. gross P/L giveback", value: total.flatMap { proposed in current.map { money(max(0,$0-proposed)) } } ?? "Unavailable")
+                LabeledContent("Approx. equity (no new costs; others unchanged)", value: AquaProtectionDraftPolicy.accountImpact(
                     equity: officialEquity, currentPL: current, proposedPL: total).map(money) ?? "Unavailable")
             }
         }
@@ -3515,7 +3525,7 @@ struct AquaOfficialPositionEditor: View {
     let connection: UUID
     let accessToken: String
     var initialContext: ManualManagementContext? = nil
-    let reviewBatch: ([String], String) async throws -> String
+    let reviewBatch: ([String], String, ManualManagementAction, String?) async throws -> String
     let review: (ManualBrokerTarget, ManualManagementAction, String?, Bool) async throws -> String
     @ObservedObject private var session = AuthSessionCoordinator.shared
     @Environment(\.scenePhase) private var phase
@@ -3554,13 +3564,7 @@ struct AquaOfficialPositionEditor: View {
                         guard fresh else { throw AquaActivityError.operationFailed("Fresh exact account required") }
                         let rows = (context?.positions ?? []).filter { ids.contains($0.id) && $0.symbol == target.symbol }
                         guard rows.count == ids.count else { throw AquaActivityError.operationFailed("Position selection changed") }
-                        if action == .close { return try await reviewBatch(ids, target.symbol) }
-                        var results: [String] = []
-                        for row in rows {
-                            do { results.append("\(row.id): " + (try await review(row, action, value, false))) }
-                            catch { results.append("\(row.id): review unavailable; no mutation submitted") }
-                        }
-                        return results.joined(separator: "\n")
+                        return try await reviewBatch(ids, target.symbol, action, value)
                     })
             }
             .task(id: "\(phase)|\(session.sessionGeneration)|\(account.id)|\(connection)") {

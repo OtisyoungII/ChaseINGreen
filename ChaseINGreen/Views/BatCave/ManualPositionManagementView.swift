@@ -223,27 +223,31 @@ struct ManualPositionManagementView: View {
         }
     }
 
-    @MainActor private func prepareBatch(_ ids: [String], _ symbol: String) async throws -> String {
+    @MainActor private func prepareBatch(_ ids: [String], _ symbol: String, _ action: ManualManagementAction, _ value: String?) async throws -> String {
         let g = generation, sessionID = session.sessionGeneration
         guard permitted else { throw CancellationError() }
-        let result = try await APIService.shared.prepareManualBatch(account: account.id, connection: connection, symbol: symbol, targets: ids, accessToken: accessToken)
-        guard current(g,sessionID), result.matches(account: account.id, connection: connection, targets: Set(ids)) else { throw CancellationError() }
+        let result = try await APIService.shared.prepareManualBatch(account: account.id, connection: connection, symbol: symbol, targets: ids, accessToken: accessToken, action: action, value: value)
+        guard current(g,sessionID), result.matches(account: account.id, connection: connection, targets: Set(ids), expectedAction: action.rawValue) else { throw CancellationError() }
         reviewedBatch = result; editorTarget = nil
-        return "Review these exact position closures. Nothing submitted."
+        return "Review these exact position actions. Nothing submitted."
     }
     private func batchConfirmation(_ item: ManualBatchClose) -> some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    Text("Confirm LIVE position closures").font(.headline)
+                    Text(item.isClosure ? "Confirm LIVE position closures" : "Confirm LIVE position protection").font(.headline)
                     Text("Aqua / MatchTrader · \(item.native_account_id) · \(item.symbol)")
                     ForEach(item.children) { child in
                         Text("\(child.target_id) · \(child.before.side) · \(child.before.volume.text)")
+                        if !item.isClosure {
+                            LabeledContent("Stop loss", value: child.changes["slPrice"]?.text ?? child.before.slPrice?.text ?? "Not set")
+                            LabeledContent("Take profit", value: child.changes["tpPrice"]?.text ?? child.before.tpPrice?.text ?? "Not set")
+                        }
                     }
-                    Text("Expires \(readable(item.expires_at)). Each position closes separately at broker execution prices. An unverified result stops the batch; it is never blindly retried.").font(.caption)
-                    if context?.actions["CLOSE_POSITION"] != true { Text("Manual close authorization is unavailable. No broker action can be submitted.").foregroundStyle(.orange) }
-                    Button("Confirm these exact live closures", role: .destructive) { batchPreview = nil; start { await submitBatch(item, reconcileOnly: false) } }
-                        .buttonStyle(.borderedProminent).disabled(busy || !permitted || submitted.contains(item.id) || context?.actions["CLOSE_POSITION"] != true)
+                    Text("Expires \(readable(item.expires_at)). Each position is handled separately. An unverified result stops the batch; completed actions are not automatically undone or retried.").font(.caption)
+                    if context?.actions[item.operation] != true { Text("This operation is not activated or authorized. No broker action can be submitted.").foregroundStyle(.orange) }
+                    Button(item.isClosure ? "Confirm these exact live closures" : "Confirm these exact protection changes", role: .destructive) { batchPreview = nil; start { await submitBatch(item, reconcileOnly: false) } }
+                        .buttonStyle(.borderedProminent).disabled(busy || !permitted || submitted.contains(item.id) || context?.actions[item.operation] != true)
                     Button("Cancel", role: .cancel) { batchPreview = nil }.buttonStyle(.bordered)
                 }.padding()
             }.navigationTitle("Review action").navigationBarTitleDisplayMode(.inline)
@@ -256,9 +260,9 @@ struct ManualPositionManagementView: View {
         defer { if current(g,sessionID) { busy = false } }
         do {
             let result = try await APIService.shared.confirmManualBatch(item, account: account.id, connection: connection, accessToken: accessToken, reconcileOnly: reconcileOnly)
-            guard current(g,sessionID), result.matches(account: account.id, connection: connection, targets: Set(item.children.map(\.target_id))) else { return }
+            guard current(g,sessionID), result.matches(account: account.id, connection: connection, targets: Set(item.children.map(\.target_id)), expectedAction: item.operation) else { return }
             unresolvedBatch = result.verified ? nil : result
-            message = result.verified ? "Every selected closure independently reconciled." : "Batch stopped or unresolved. Check broker results; do not resubmit."
+            message = result.verified ? "Every selected position action independently reconciled." : "Batch stopped or unresolved. Check broker results; do not resubmit."
             context = nil
         } catch { if current(g,sessionID) { message = "Batch response interrupted or blocked. Check broker results; never resend automatically." } }
     }

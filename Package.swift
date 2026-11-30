@@ -47,6 +47,7 @@ let package = Package(
                 "AquaHealthRequestCoalescer.swift",
                 "InternalWorkspaceAuthorization.swift",
                 "ManualPositionManagement.swift",
+                "ManualBatchClose.swift",
                 "ManualAuthorization.swift",
                 "KrakenConnectionSelectionPolicy.swift",
                 "KrakenConnectionSyncPolicy.swift",

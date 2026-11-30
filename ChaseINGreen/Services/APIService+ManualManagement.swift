@@ -163,17 +163,19 @@ extension APIService {
 }
 
 extension APIService {
-    func prepareManualBatch(account: UUID, connection: UUID, symbol: String, targets: [String], accessToken: String) async throws -> ManualBatchClose {
-        struct Payload: Encodable { let account_id, connection_id: UUID; let symbol: String; let position_ids: [String] }
-        let body = try JSONEncoder().encode(Payload(account_id: account, connection_id: connection, symbol: symbol, position_ids: targets))
-        let data = try await sendRequest(path: "/match-trader/manual-management/batches/close-preview", method: "POST", accessToken: accessToken, body: body, label: "manualBatchPreview")
+    func prepareManualBatch(account: UUID, connection: UUID, symbol: String, targets: [String], accessToken: String,
+                            action: ManualManagementAction = .close, value: String? = nil) async throws -> ManualBatchClose {
+        struct Payload: Encodable { let account_id, connection_id: UUID; let symbol: String; let position_ids: [String]; let action, value: String? }
+        let body = try JSONEncoder().encode(Payload(account_id: account, connection_id: connection, symbol: symbol, position_ids: targets,
+            action: action == .close ? nil : action.rawValue, value: value))
+        let data = try await sendRequest(path: "/match-trader/manual-management/batches/\(action == .close ? "close" : "protection")-preview", method: "POST", accessToken: accessToken, body: body, label: "manualBatchPreview")
         return try JSONDecoder().decode(ManualBatchClose.self, from: data)
     }
     func confirmManualBatch(_ batch: ManualBatchClose, account: UUID, connection: UUID, accessToken: String, reconcileOnly: Bool) async throws -> ManualBatchClose {
         var payload = ["account_id": account.uuidString, "connection_id": connection.uuidString]
         if !reconcileOnly {
             payload["evidence_hash"] = batch.evidence_hash
-            payload["confirmation"] = "CONFIRM EXACT LIVE POSITION CLOSURES"
+            payload["confirmation"] = batch.isClosure ? "CONFIRM EXACT LIVE POSITION CLOSURES" : "CONFIRM EXACT LIVE POSITION PROTECTION"
         }
         let data = try await sendRequest(path: "/match-trader/manual-management/batches/\(batch.id)/\(reconcileOnly ? "reconcile" : "confirm")", method: "POST", accessToken: accessToken, body: try JSONEncoder().encode(payload), label: "manualBatchResult", allowsAuthRefresh: reconcileOnly)
         return try JSONDecoder().decode(ManualBatchClose.self, from: data)
