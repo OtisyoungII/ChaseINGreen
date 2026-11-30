@@ -110,6 +110,12 @@ struct OfficialManualTicketPreview: Decodable {
     let can_submit: Bool
     let blockers: [String]
     let account_protection: ManualAccountProtection?
+    let confirmation_limits: ManualConfirmationLimits?
+}
+
+struct ManualConfirmationLimits: Decodable {
+    let minimum_price, maximum_price, maximum_loss, maximum_margin, maximum_combined_risk: String
+    let fill_price_guaranteed: Bool
 }
 
 struct ManualAccountProtection: Decodable {

@@ -104,15 +104,19 @@ extension APIService {
     }
     func prepareOfficialManualTicket(scope: OfficialManualTicketScope, symbol: String, side: String,
                                      quantity: String, orderType: String, stop: String, target: String?,
-                                     activation: String?, pendingID: String?, accessToken: String) async throws -> OfficialManualOrderIntent {
+                                     activation: String?, pendingID: String?, accessToken: String,
+                                     priceMove: String? = nil, maximumLoss: String? = nil,
+                                     maximumMargin: String? = nil) async throws -> OfficialManualOrderIntent {
         struct Payload: Encodable {
             let account_id, connection_id: UUID
             let symbol, side, quantity, order_type, stop: String
             let take_profit, activation_price, pending_id: String?
+            let price_move, maximum_loss, maximum_margin: String?
         }
         let body = try JSONEncoder().encode(Payload(account_id: scope.accountID, connection_id: scope.connectionID,
             symbol: symbol, side: side, quantity: quantity, order_type: orderType, stop: stop,
-            take_profit: target, activation_price: activation, pending_id: pendingID))
+            take_profit: target, activation_price: activation, pending_id: pendingID,
+            price_move: priceMove, maximum_loss: maximumLoss, maximum_margin: maximumMargin))
         let data = try await sendRequest(path: "/match-trader/manual-management/ticket-prepare", method: "POST",
             accessToken: accessToken, body: body, label: "officialManualTicketPreview")
         return try JSONDecoder().decode(OfficialManualOrderIntent.self, from: data)

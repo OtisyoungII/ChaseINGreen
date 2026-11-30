@@ -1661,6 +1661,9 @@ struct AquaMarketEntrySheet: View {
     @State private var officialOrderType = "MARKET"
     @State private var activationText = ""
     @State private var pendingID = ""
+    @State private var confirmationPriceMove = "0"
+    @State private var confirmationMaximumLoss = ""
+    @State private var confirmationMaximumMargin = ""
     @State private var officialPreview: OfficialManualTicketPreview?
     @State private var frozenOrder: OfficialManualOrderIntent?
     @State private var unresolvedOrders: [OfficialManualOrderIntent] = []
@@ -1754,6 +1757,14 @@ struct AquaMarketEntrySheet: View {
                     if let sizingMessage { Text(sizingMessage).font(.caption) }
                     Text("Uses verified account equity, protection, contract rules and remaining capacity. Calculation does not authorize execution.").font(.caption)
                 }
+                Section("Confirmation limits") {
+                    if officialOrderType == "MARKET" {
+                        TextField("Maximum price movement in quote currency", text: $confirmationPriceMove).keyboardType(.decimalPad)
+                    }
+                    TextField("Maximum modeled loss in account currency", text: $confirmationMaximumLoss).keyboardType(.decimalPad)
+                    TextField("Maximum required margin in account currency", text: $confirmationMaximumMargin).keyboardType(.decimalPad)
+                    Text("Blank loss or margin limits use the verified amount shown in the final review. Price movement defaults to zero. Fresh account risk checks still apply. These are checks before submission, not a broker-guaranteed fill price.").font(.caption)
+                }
                 Section("Order recovery") {
                     ForEach(unresolvedOrders) { intent in
                         Text("\(intent.ticket.symbol) · \(intent.state) · \(intent.intent_id)")
@@ -1817,7 +1828,10 @@ struct AquaMarketEntrySheet: View {
                                         symbol: symbol, side: side, quantity: volumeText, orderType: officialOrderType,
                                         stop: stopLossText, target: takeProfitText.isEmpty ? nil : takeProfitText,
                                         activation: officialOrderType == "MARKET" ? nil : activationText,
-                                        pendingID: pendingID.isEmpty ? nil : pendingID, accessToken: accessToken)
+                                        pendingID: pendingID.isEmpty ? nil : pendingID, accessToken: accessToken,
+                                        priceMove: officialOrderType == "MARKET" ? confirmationPriceMove : "0",
+                                        maximumLoss: confirmationMaximumLoss.isEmpty ? nil : confirmationMaximumLoss,
+                                        maximumMargin: confirmationMaximumMargin.isEmpty ? nil : confirmationMaximumMargin)
                                     guard !Task.isCancelled, g == ticketGeneration, manualSession.isCurrentSession(sessionID),
                                           UUID(uuidString: intent.account_id) == scope.accountID,
                                           UUID(uuidString: intent.connection_id) == scope.connectionID else { return }
@@ -1829,6 +1843,13 @@ struct AquaMarketEntrySheet: View {
                         if let intent = frozenOrder {
                             Text("Frozen \(intent.ticket.side) \(intent.ticket.quantity) \(intent.ticket.symbol) · account \(intent.native_account_id)")
                             Text("SL \(stopLossText) · TP \(takeProfitText.isEmpty ? "none" : takeProfitText) · expires \(intent.expires_at)")
+                            if let limits = intent.ticket.confirmation_limits {
+                                LabeledContent("Pre-submission price range", value: "\(limits.minimum_price)–\(limits.maximum_price)")
+                                LabeledContent("Maximum modeled loss", value: limits.maximum_loss)
+                                LabeledContent("Maximum combined risk", value: limits.maximum_combined_risk)
+                                LabeledContent("Maximum required margin", value: limits.maximum_margin)
+                                Text("Market execution can exceed the reviewed range. Broker results are independently checked; an unknown or out-of-bounds result is never automatically retried.").font(.caption)
+                            }
                             Button("Confirm exact live \(intent.ticket.side) order") { confirmOfficial = true }
                                 .buttonStyle(.borderedProminent)
                                 .disabled(!intent.can_confirm || isWorking || attemptedOrderIDs.contains(intent.id) || !unresolvedOrders.isEmpty)
@@ -1858,7 +1879,7 @@ struct AquaMarketEntrySheet: View {
                 } message: {
                     Text("\(side) \(volumeText) \(symbol) · account \(accountId) · SL \(stopLossText) · TP \(takeProfitText.isEmpty ? "none" : takeProfitText). See the frozen risk and margin above. Submission may create live exposure; ambiguous responses are never retried.")
                 }
-                .onChange(of: [side,volumeText,stopLossText,takeProfitText,officialOrderType,activationText,pendingID,sizingMode,sizingAmount]) { _, _ in
+                .onChange(of: [side,volumeText,stopLossText,takeProfitText,officialOrderType,activationText,pendingID,sizingMode,sizingAmount,confirmationPriceMove,confirmationMaximumLoss,confirmationMaximumMargin]) { _, _ in
                     ticketGeneration = UUID(); ticketTask?.cancel(); isWorking = false; officialPreview = nil; frozenOrder = nil; confirmOfficial = false
                 }
                 .onChange(of: manualSession.sessionGeneration) { _, _ in ticketGeneration = UUID(); ticketTask?.cancel(); officialPreview = nil; frozenOrder = nil; confirmOfficial = false; recoveryChecked = false; unresolvedOrders = []; isWorking = false }
