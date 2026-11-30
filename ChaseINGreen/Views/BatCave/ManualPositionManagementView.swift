@@ -171,7 +171,15 @@ struct ManualPositionManagementView: View {
         }
         .onDisappear { invalidate() }
         .onChange(of: session.sessionGeneration) { _, _ in invalidate(); context = nil; selectedTarget = nil; editorTarget = nil; unresolved = nil; unresolvedBatch = nil; submitted.removeAll() }
-        .onChange(of: scenePhase) { _, phase in if phase != .active { invalidate(); message = "Retained broker evidence; refresh before reviewing a live action." } }
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active {
+                invalidate(); message = "Retained broker evidence; refresh before reviewing a live action."
+            } else if permitted {
+                // Read the saved grant again after backgrounding; never issue a
+                // second grant or spend broker capacity just to restore permission.
+                start { await checkAuthorization() }
+            }
+        }
         .toolbar { ToolbarItemGroup(placement: .keyboard) { Spacer(); Button("Done") { UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil) } } }
     }
 

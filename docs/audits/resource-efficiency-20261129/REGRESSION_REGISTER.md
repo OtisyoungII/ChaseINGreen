@@ -280,3 +280,9 @@ Owner requires normal manual trading without repeated Codex conversations or per
 
 ## New Trade discoverability and copy ticket — November 29, 2026
 Owner failure: no visible entry ticket from Trade Home, Broker Room or chart. Implemented explicit New Trade routes to the existing ticket with exact account/instrument context and no substitution. Existing copy draft lifecycle is reused, not presented as enrollment; follower selection blocks master-only submission. Internal versus provider blockers documented, no gates relaxed. Physical acceptance OPEN; live manual entry/protection and full copied lifecycle remain NOT QUALIFIED. No broker submissions.
+
+
+## November 30 — account authorization display and independent follower ticket fields
+Existing ManualPositionManagementView clears transient permission display on background; local repair reloads the persisted account grant on foreground without issuing a new grant or polling broker state. Owner-reported “not allowed” remains recorded; production317962 ACCOUNT grant was subsequently confirmed saved05:05:23EST. Other grants unchanged. No claim this explains every historical409.
+Existing New Trade → CopyEntryReviewSection now supports independent follower direction, Market/Limit/Stop, quantity/ratio, entry price and SL/TP. Existing account-scoped backend review supplies eligibility/errors; mandatory stop is identified as Chase policy. Selection/owner/master changes cancel and discard stale results. No alternate editor, execution sender or copy activation added.
+Physical acceptance OPEN: verify foreground restores saved status, each follower draft remains independent, changed account invalidates reviews and partial eligibility never appears as submitted execution. Canonical Debug build passed;14 focused Swift tests passed. Not installed during this pass. Backend pending-fill correlation, economics and live copy recovery remain blockers. No broker operations performed.

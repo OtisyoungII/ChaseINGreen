@@ -33,3 +33,20 @@ enum CopyTicketQuantity {
         return NSDecimalNumber(decimal: result).stringValue
     }
 }
+
+/// Owner-entered account preferences, never broker evidence or execution authority.
+struct CopyAccountTicketDraft: Equatable {
+    var side: String
+    var orderType: String
+    var quantity: String
+    var stop: String
+    var target: String
+    var activation: String
+    var proportional = false
+
+    var signature: String { [side,orderType,quantity,stop,target,activation,String(proportional)].joined(separator: "|") }
+    func requestedQuantity(master: String) -> String? {
+        CopyTicketQuantity.requested(master: master, value: quantity, proportional: proportional)
+    }
+    var supportedChoice: Bool { ["BUY","SELL"].contains(side) && ["MARKET","LIMIT","STOP"].contains(orderType) }
+}
