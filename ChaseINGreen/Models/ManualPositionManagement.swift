@@ -184,3 +184,24 @@ struct OfficialManualSizeCalculation: Decodable {
     let execution_authorized: Bool
     let ticket: OfficialManualTicketPreview
 }
+
+/// Display presets are quantity-first. Authorization and executable constraints
+/// are independently revalidated by the server; these values are only drafts.
+enum ManualPartialCloseDraft {
+    static func quantity(total: Decimal, minimum: Decimal, step: Decimal, preset: Int) -> Decimal? {
+        guard total > 0, minimum > 0, step > 0, (1..<100).contains(preset) else { return nil }
+        var units = total * Decimal(preset) / 100 / step
+        var rounded = Decimal()
+        NSDecimalRound(&rounded, &units, 0, .plain)
+        let quantity = rounded * step, remaining = total - quantity
+        guard quantity >= minimum, quantity < total, remaining >= minimum else { return nil }
+        var remainingUnits = remaining / step, integral = Decimal()
+        NSDecimalRound(&integral, &remainingUnits, 0, .down)
+        guard integral == remainingUnits else { return nil }
+        return quantity
+    }
+    static func percent(quantity: Decimal, total: Decimal) -> Decimal? {
+        guard total > 0, quantity > 0, quantity < total else { return nil }
+        return quantity / total * 100
+    }
+}

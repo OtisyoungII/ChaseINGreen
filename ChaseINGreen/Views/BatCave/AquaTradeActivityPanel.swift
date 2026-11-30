@@ -2508,13 +2508,11 @@ private struct AquaPositionManagementSheet: View {
         var seenVolumes = Set<String>()
 
         return [25, 50, 75].compactMap { percent in
-            let requestedVolume = (
-                totalVolume * Double(percent) / 100
-            )
-            let stepUnits = (
-                requestedVolume / volumeStep
-            ).rounded()
-            let closeVolume = stepUnits * volumeStep
+            guard let total = Decimal(string: String(totalVolume)),
+                  let minimum = Decimal(string: String(minimumVolume)),
+                  let step = Decimal(string: String(volumeStep)),
+                  let quantity = ManualPartialCloseDraft.quantity(total: total, minimum: minimum, step: step, preset: percent) else { return nil }
+            let closeVolume = NSDecimalNumber(decimal: quantity).doubleValue
             let remainingVolume = totalVolume - closeVolume
             let identity = String(
                 format: "%.12f",
@@ -2777,12 +2775,15 @@ private struct AquaPositionManagementSheet: View {
                         Picker("Close", selection: $closePercent) {
                             ForEach(partialCloseChoices) { choice in
                                 Text(
-                                    "\(choice.percent)% (\(format(choice.volume)))"
+                                    "\(format(choice.volume / (position.volume ?? 1) * 100))% (\(format(choice.volume)))"
                                 )
                                 .tag(choice.percent)
                             }
                         }
                         .pickerStyle(.segmented)
+                        .onChange(of: closePercent) { _, selected in
+                            if officialReview != nil, let choice = partialCloseChoices.first(where: { $0.percent == selected }) { exactCloseQuantity = input(choice.volume) }
+                        }
 
                         Text(
                             partialCloseStepMessage
@@ -2797,7 +2798,7 @@ private struct AquaPositionManagementSheet: View {
                     }
                     .disabled(
                         (officialReview == nil ? partialCloseChoices.isEmpty : Decimal(string: exactCloseQuantity) == nil)
-                            || sessionOpen == false
+                            || (officialReview == nil && sessionOpen == false)
                     )
                 }
 
@@ -2809,7 +2810,7 @@ private struct AquaPositionManagementSheet: View {
                         dismissKeyboard()
                         pendingAction = .fullClose
                     }
-                    .disabled(sessionOpen == false)
+                    .disabled(officialReview == nil && sessionOpen == false)
 
                     if matchingTargets.count > 1 {
                         Button(
@@ -2819,7 +2820,7 @@ private struct AquaPositionManagementSheet: View {
                             dismissKeyboard()
                             pendingAction = .fullCloseAll
                         }
-                        .disabled(sessionOpen == false)
+                        .disabled(officialReview == nil && sessionOpen == false)
 
                         Text(
                             "This closes every broker-confirmed \(position.symbol) position shown in this selected Aqua account. Each account is submitted and verified separately."
@@ -2907,8 +2908,11 @@ private struct AquaPositionManagementSheet: View {
                     closePercent = first.percent
                 }
             }
+            .onChange(of: partialCloseChoices.map(\.volume), initial: true) { _, _ in
+                if officialReview != nil, exactCloseQuantity.isEmpty, let choice = partialCloseChoices.first(where: { $0.percent == closePercent }) ?? partialCloseChoices.first { exactCloseQuantity = input(choice.volume) }
+            }
             .confirmationDialog(
-                officialReview != nil ? "Qualify exact action — no broker submission" : (pendingAction?.title ?? "Confirm Aqua Action"),
+                officialReview != nil ? "Review operation — no broker submission" : (pendingAction?.title ?? "Confirm Aqua Action"),
                 isPresented: Binding(
                     get: { pendingAction != nil },
                     set: { if !$0 { pendingAction = nil } }
@@ -2917,7 +2921,7 @@ private struct AquaPositionManagementSheet: View {
             ) {
                 if let pendingAction {
                     Button(
-                        officialReview == nil ? pendingAction.confirmButtonTitle : "Check exact action",
+                        officialReview == nil ? pendingAction.confirmButtonTitle : "Continue to permission review",
                         role: pendingAction.isDestructive
                             ? .destructive
                             : nil
@@ -3481,6 +3485,7 @@ struct AquaOfficialPositionEditor: View {
     let account: BrokerAccountResponse
     let connection: UUID
     let accessToken: String
+    var initialContext: ManualManagementContext? = nil
     let reviewBatch: ([String], String) async throws -> String
     let review: (ManualBrokerTarget, ManualManagementAction, String?, Bool) async throws -> String
     @ObservedObject private var session = AuthSessionCoordinator.shared
@@ -3512,9 +3517,8 @@ struct AquaOfficialPositionEditor: View {
                     accountTitle: account.displayName ?? account.accountId, instrument: instrument,
                     sessionOpen: instrument?.sessionOpen, accessToken: "", onComplete: {},
                     officialReview: { action, value in
-                        guard fresh, let current else { throw AquaActivityError.operationFailed("Fresh exact position required") }
-                        return try await review(current, action, value, true)
-                    }, officialStatus: error ?? "\(fresh ? "Current broker read" : "Unavailable or stale") · \(context?.observed_at ?? "not observed")",
+                        return try await review(current ?? target, action, value, true)
+                    }, officialStatus: (error.map { $0 + " " } ?? "") + "\(fresh ? "Current broker read" : "Retained evidence — not current") · \(received?.formatted(date: .abbreviated, time: .standard) ?? "observation time unavailable")",
                     officialFresh: fresh, officialCurrency: context?.currency,
                     officialEquity: context?.summary?.equity.flatMap { Double($0.text) },
                     officialRelatedReview: { ids, action, value in
@@ -3533,29 +3537,37 @@ struct AquaOfficialPositionEditor: View {
             .task(id: "\(phase)|\(session.sessionGeneration)|\(account.id)|\(connection)") {
                 guard phase == .active else { return }
                 let generation = session.sessionGeneration
+                if context == nil, let initialContext, UUID(uuidString: initialContext.canonical_account) == account.id, UUID(uuidString: initialContext.connection) == connection {
+                    context = initialContext; received = AquaProtectionDraftPolicy.observationDate(initialContext.observed_at)
+                }
                 while !Task.isCancelled {
                     do {
-                        let result = try await APIService.shared.manualManagementContext(account: account.id, connection: connection, accessToken: accessToken)
+                        let result: ManualManagementContext
+                        if let retained = context, let received, Date().timeIntervalSince(received) < 10 { result = retained }
+                        else { result = try await APIService.shared.manualManagementContext(account: account.id, connection: connection, accessToken: accessToken) }
                         guard !Task.isCancelled, session.isCurrentSession(generation),
                             ManualPositionManagementPolicy.accepts(account: account.id, connection: connection, responseAccount: result.canonical_account,
                                 responseConnection: result.connection, generation: generation, currentGeneration: session.sessionGeneration),
                             result.native_account == account.accountId else { return }
                         context = result; received = AquaProtectionDraftPolicy.observationDate(result.observed_at); error = nil
-                        if instrument == nil {
-                            do {
+                        // Session state is live evidence, not lifetime instrument metadata.
+                        // Reuse the existing bounded refresh; do not create another timer.
+                        do {
                             let catalog = try await APIService.shared.fetchMatchTraderInstruments(accountId: account.accountId, accessToken: accessToken,
                                 canonicalAccountID: account.id, connectionID: connection.uuidString)
                             guard !Task.isCancelled, session.isCurrentSession(generation) else { return }
                             instrument = catalog.instruments?.first { $0.symbol == target.symbol }
-                            } catch {
-                                self.error = "Position read available; instrument constraints unavailable. Price calculations do not establish execution eligibility."
-                            }
+                        } catch {
+                            guard !Task.isCancelled, session.isCurrentSession(generation) else { return }
+                            self.error = "Position read available; current instrument session and constraints unavailable. Price calculations do not establish execution eligibility."
                         }
-                    } catch { received = nil; self.error = "Broker read unavailable; retained values are stale." }
-                    do { try await Task.sleep(for: .seconds(10)) } catch { return }
+                    } catch {
+                        guard !Task.isCancelled, session.isCurrentSession(generation) else { return }
+                        self.error = "Broker read unavailable; retained evidence is not current. " + ((error as NSError).domain == "APIService" ? error.localizedDescription : "Connection unavailable; retry later.") }
+                    do { try await Task.sleep(for: .seconds(30)) } catch { return }
                 }
             }
-            .onChange(of: phase) { _, value in if value != .active { received = nil } }
+            .onChange(of: session.sessionGeneration) { _, _ in context = nil; instrument = nil; received = nil }
         } else { ContentUnavailableView("Position evidence unavailable", systemImage: "exclamationmark.triangle") }
     }
 }

@@ -14,6 +14,7 @@ struct BrokerTradingSurface: View {
     @State private var status = "Scroll here to prepare this account’s instrument context."
     @State private var aquaTicketInstruments: [MatchTraderInstrument] = []
     @State private var showingManualTicket = false
+    @State private var manualTicketSide = "BUY"
     @State private var orders: [RHOrder]?
     @Binding var selected: String?
     @Binding var timeframe: String?
@@ -63,8 +64,12 @@ struct BrokerTradingSurface: View {
             if let chosen {
                 if provider == "matchtrader", ManualPositionManagementPolicy.permits(session.capabilityProfile),
                    let rawConnection = account.brokerConnectionId, UUID(uuidString: rawConnection) != nil {
-                    Button("Add Exposure — review order ticket", systemImage: "square.and.pencil") { showingManualTicket = true }
-                        .buttonStyle(.bordered)
+                    HStack {
+                        Button("BUY") { manualTicketSide = "BUY"; showingManualTicket = true }.buttonStyle(.borderedProminent)
+                        Button("SELL") { manualTicketSide = "SELL"; showingManualTicket = true }.buttonStyle(.bordered)
+                        Button("Add Position") { showingManualTicket = true }.buttonStyle(.bordered)
+                    }
+                    Text("Opens the existing order ticket for review. No order is submitted by selection.").font(.caption)
                 }
                 NavigationLink {
                     MarketDetailView(requestSymbol: chosen.symbol, displayName: chosen.label,
@@ -116,7 +121,7 @@ struct BrokerTradingSurface: View {
                     accountTitle: account.displayName ?? account.accountName ?? account.accountId,
                     instrument: instrument, balanceHealth: nil, analysisPositionSize: nil,
                     accessToken: accessToken, onComplete: {},
-                    officialScope: OfficialManualTicketScope(accountID: account.id, connectionID: connection))
+                    officialScope: OfficialManualTicketScope(accountID: account.id, connectionID: connection), initialManualValues: ["side": manualTicketSide])
                     .id("ticket|\(session.sessionGeneration)|\(account.id)|\(connection)")
             } else { Text("Select an exact account and supported instrument first.").padding() }
         }

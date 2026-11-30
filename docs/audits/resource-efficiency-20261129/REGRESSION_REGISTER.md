@@ -243,3 +243,33 @@ The previously globe-nested Copy Trader destination is now a direct labeled bord
 ### Scoped manual authorization — November 29, 2026
 
 Existing Broker Room → Aqua → selected position management now provides explicit Review authorization, Check manual authorization and Revoke controls. Exact account/connection/position/action, 15-minute scope, owner token-rights attestation, saved scope distinct from server activation; every trade still requires exact-action confirmation. Backend `/match-trader/manual-management/authorization/*` required; no new workspace, polling timer or research dependency. Two Swift isolation tests and canonical Debug build pass; App Intents metadata warning remains. Physical authorization/management acceptance remains pending; no installation or broker mutation in this change. Existing 317960 quantity/entry/current price/broker unrealized and net P/L physical PASS is preserved.
+
+
+## Manual operation review — November 29, 18:54 EST failure (OPEN)
+Physical acceptance failed: owner could not reach permission review; RATE_LIMITED,
+stale context, incorrect partial presets, gates OFF and scope NOT_GRANTED.
+Recovered Aqua editor and account data acceptance remain preserved, not revoked.
+
+Repair: existing editor selects exact account/position/action draft and returns to
+its integrated permission section; permission, exact order confirmation and broker
+result remain distinct. No automatic submission. Existing broker ticket exposes
+BUY/SELL/Add Position; closures stay exact-position operations, never opposite entries.
+Partial presets display actual executable quantity/percent (0.05: 0.01=20%,
+0.03=60%, 0.04=80%) and populate the quantity field. Account and connection IDs
+are collapsed in administrative details; exact target remains in confirmation.
+Retained evidence keeps original timestamps. Parent context seeds the editor;
+visible editor refresh interval is 30s, not 10s. No new background worker.
+
+Backend candidate coalesces only passive successful display snapshots (10s TTL,
+16 keys, 4MiB serialized total, 512KiB/entry); boundary rechecked on each request,
+authorization recomputed, no database persistence. Explicit execution checks and
+post-action reconciliation never use this cache. Expired entries evict on access.
+
+Evidence: 148 backend tests; 10 focused Swift tests; canonical iPhone Debug build
+passed (existing AppIntents metadata warning). Tests do not prove broker execution
+or physical acceptance. See backend docs/manual-execution-20261129/1854-workflow-repair.md.
+Physical status: FAILED original build; replacement acceptance PENDING. Required:
+select exact position → partial preset → review permission without submitting;
+verify actual quantity, scope and separate confirmation. Then explicit owner-approved
+activation and live exact-operation acceptance with independent broker readback.
+Copy Trader/Auto Trader OFF; no broker mutations performed.
