@@ -582,6 +582,7 @@ struct MatchTraderInstrument: Codable, Identifiable, Hashable {
     let minimumVolume: Double?
     let maximumVolume: Double?
     let volumeStep: Double?
+    var pricePrecision: Int? = nil
 
     var id: String {
         symbol.uppercased()
@@ -596,6 +597,7 @@ struct MatchTraderInstrument: Codable, Identifiable, Hashable {
         case minimumVolume = "minimum_volume"
         case maximumVolume = "maximum_volume"
         case volumeStep = "volume_step"
+        case pricePrecision = "price_precision"
     }
 }
 

@@ -39,6 +39,7 @@ struct ManualPositionManagementView: View {
         }
     }
     @State private var showRevokeAuthorization = false
+    @State private var reviewSelectedAfterDismiss = false
     @State private var protectionTarget: String?
     private var permitted: Bool { ManualPositionManagementPolicy.permits(session.capabilityProfile) }
 
@@ -121,13 +122,15 @@ struct ManualPositionManagementView: View {
                             }.buttonStyle(.bordered).disabled(busy || !tokenRightsConfirmed)
                             Text("Authorization is limited to this account, position and operation for 15 minutes. It does not activate the server or submit a trade.").font(.caption)
                             }
-                            if action.needsValue {
+                            if action == .protection {
+                                Text("Stop loss and take profit will be reviewed together at broker precision.")
+                            } else if action.needsValue {
                                 TextField(action == .partial ? "Exact quantity to close" : "Protection price", text: $value)
                                     .textFieldStyle(.roundedBorder).keyboardType(.decimalPad)
                             }
                             if action == .breakEven { Text("Stop at recorded entry price; fees, gaps and slippage can still produce a loss.").font(.caption) }
                             Button("2 · Review exact action", systemImage: "doc.text.magnifyingglass") { start { await prepare() } }
-                                .buttonStyle(.borderedProminent).disabled(busy || unresolved != nil || (action.needsValue && Decimal(string: value) == nil))
+                                .buttonStyle(.borderedProminent).disabled(busy || unresolved != nil || (action.needsValue && action != .protection && Decimal(string: value) == nil))
                             Button("Cancel selection", role: .cancel) { self.selectedTarget = nil; preview = nil; value = "" }.buttonStyle(.bordered)
                         }
                     }.padding()
@@ -146,6 +149,7 @@ struct ManualPositionManagementView: View {
         } message: { Text("This blocks future actions under the grant. It does not undo a broker action already sent; unresolved actions still require readback.") }
         .sheet(item: $batchPreview) { item in batchConfirmation(item) }
         .sheet(item: $editorTarget, onDismiss: {
+            if reviewSelectedAfterDismiss { reviewSelectedAfterDismiss = false; start { await prepare() } }
             if let reviewed = reviewedEditorAction { reviewedEditorAction = nil; preview = reviewed }
             if let reviewed = reviewedBatch { reviewedBatch = nil; batchPreview = reviewed }
         }) { target in
@@ -157,6 +161,7 @@ struct ManualPositionManagementView: View {
                 // independently refresh and validate this exact account and target.
                 selectedTarget = target; self.action = action; self.value = value ?? ""
                 preview = nil; authorizationPreview = nil; tokenRightsConfirmed = false
+                reviewSelectedAfterDismiss = true
                 editorTarget = nil
                 return "Review the selected transaction. Saved account permission is reused; nothing submitted."
             }

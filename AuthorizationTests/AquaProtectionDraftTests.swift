@@ -41,3 +41,13 @@ final class AquaProtectionDraftTests: XCTestCase {
         XCTAssertEqual(first, 2.5); XCTAssertEqual(second, 1.5); XCTAssertEqual(first + second, 4)
     }
 }
+
+final class AquaProtectionPricePrecisionTests: XCTestCase {
+    func testBrokerPrecisionAndDecimalInputs() {
+        XCTAssertEqual(AquaProtectionDraftPolicy.normalizedPrice("59393.03813", precision: 2), "59393.04")
+        XCTAssertEqual(AquaProtectionDraftPolicy.normalizedPrice("63045.0336", precision: 2), "63045.03")
+        XCTAssertNil(AquaProtectionDraftPolicy.normalizedPrice("59,393.03813", precision: 2))
+        XCTAssertNil(AquaProtectionDraftPolicy.normalizedPrice("59393", precision: nil))
+        XCTAssertNil(AquaProtectionDraftPolicy.normalizedPrice("-2", precision: 2))
+    }
+}

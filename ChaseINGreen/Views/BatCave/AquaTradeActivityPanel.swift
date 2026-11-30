@@ -2449,7 +2449,7 @@ private struct AquaProtectionOperationResult: Identifiable {
             ? "✓"
             : (state == .verificationPending ? "•" : "✗")
         let stop = requestedStop.map {
-            " stop \($0.formatted(.number.precision(.fractionLength(0...5))))"
+            " stop \($0.formatted(.number.grouping(.never).precision(.fractionLength(0...5))))"
         } ?? ""
         return "\(marker) \(symbol) • \(accountId) • \(positionId)\(stop)"
     }
@@ -2698,7 +2698,7 @@ private struct AquaPositionManagementSheet: View {
                     }
 
                     if officialReview != nil && estimatedPnL(at: Double(stopLossText) ?? .nan) == nil {
-                        Text("Estimated stop result unavailable until a fresh price, entry and broker gross P/L support the calculation.").font(.caption)
+                        Text("Estimated stop result unavailable: broker price, entry or gross P/L is missing. Retained estimates are not executable quotes.").font(.caption)
                     }
                     Button("Use entry price for break-even draft") {
                         if let entry = position.openPrice {
@@ -2968,11 +2968,12 @@ private struct AquaPositionManagementSheet: View {
                 }
                 switch action {
                 case .modifyProtection:
-                    guard applyStopLoss != applyTakeProfit else {
-                        throw NSError(domain: "Aqua", code: 2, userInfo: [NSLocalizedDescriptionKey: "Select one protection amendment per confirmation. The other broker protection field is preserved."])
-                    }
-                    if applyStopLoss { outcomes.append(try await officialReview(.stop, stopLossText)) }
-                    if applyTakeProfit { outcomes.append(try await officialReview(.target, takeProfitText)) }
+                    guard applyStopLoss || applyTakeProfit else { throw AquaActivityError.operationFailed("Select stop loss or take profit to review.") }
+                    if applyStopLoss && applyTakeProfit {
+                        let data = try JSONSerialization.data(withJSONObject: ["stop": normalizedProtection(stopLossText), "take_profit": normalizedProtection(takeProfitText)], options: [.sortedKeys])
+                        outcomes.append(try await officialReview(.protection, String(decoding: data, as: UTF8.self)))
+                    } else if applyStopLoss { outcomes.append(try await officialReview(.stop, normalizedProtection(stopLossText))) }
+                    else { outcomes.append(try await officialReview(.target, normalizedProtection(takeProfitText))) }
                 case .breakEven: outcomes.append(try await officialReview(.breakEven, nil))
                 case .partialClose: outcomes.append(try await officialReview(.partial, exactCloseQuantity))
                 case .fullClose: outcomes.append(try await officialReview(.close, nil))
@@ -3285,7 +3286,7 @@ private struct AquaPositionManagementSheet: View {
             return ""
         }
         return value.formatted(
-            .number.precision(.fractionLength(0...5))
+            .number.grouping(.never).precision(.fractionLength(0...5))
         )
     }
 
@@ -3315,7 +3316,7 @@ private struct AquaPositionManagementSheet: View {
             let estimates = scoped.map { value -> Double? in
                 guard let price else { return nil }
                 return AquaProtectionDraftPolicy.estimatedPL(current: value.currentPrice, entry: value.openPrice,
-                    profit: value.profit, proposed: price, fresh: officialReview == nil || (officialFresh && officialCurrency != nil))
+                    profit: value.profit, proposed: price, fresh: officialReview == nil || officialCurrency != nil)
             }
             let total = !estimates.isEmpty && estimates.allSatisfy { $0 != nil } ? estimates.compactMap { $0 }.reduce(0,+) : nil
             let current = scoped.allSatisfy { $0.profit != nil } ? scoped.compactMap(\.profit).reduce(0,+) : nil
@@ -3333,6 +3334,13 @@ private struct AquaPositionManagementSheet: View {
         }
     }
 
+    private func normalizedProtection(_ text: String) throws -> String {
+        guard let result = AquaProtectionDraftPolicy.normalizedPrice(text, precision: instrument?.pricePrecision) else {
+            throw AquaActivityError.operationFailed("A valid price and verified broker price precision are required.")
+        }
+        return result
+    }
+
     private func setProtectionPrice(
         percent: Double,
         isStop: Bool
@@ -3343,8 +3351,8 @@ private struct AquaPositionManagementSheet: View {
             errorMessage = "A fresh broker price and direction are required for percentage calculations."
             return
         }
-        if isStop { applyStopLoss = true; stopLossText = input(price) }
-        else { applyTakeProfit = true; takeProfitText = input(price) }
+        if isStop { applyStopLoss = true; stopLossText = (try? normalizedProtection(input(price))) ?? input(price) }
+        else { applyTakeProfit = true; takeProfitText = (try? normalizedProtection(input(price))) ?? input(price) }
         dismissKeyboard()
     }
 
@@ -3353,7 +3361,7 @@ private struct AquaPositionManagementSheet: View {
     ) -> Double? {
         AquaProtectionDraftPolicy.estimatedPL(current: position.currentPrice, entry: position.openPrice,
             profit: position.profit ?? (officialReview == nil ? position.netProfit : nil), proposed: targetPrice,
-            fresh: officialReview == nil || (officialFresh && officialCurrency != nil))
+            fresh: officialReview == nil || officialCurrency != nil)
     }
 
     private func money(_ value: Double) -> String {

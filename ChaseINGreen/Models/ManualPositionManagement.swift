@@ -30,11 +30,13 @@ enum ManualPositionManagementPolicy {
 }
 
 enum ManualManagementAction: String, CaseIterable, Identifiable {
+    case protection = "AMEND_PROTECTION"
     case stop = "STOP_LOSS", target = "TAKE_PROFIT", breakEven = "BREAK_EVEN"
     case partial = "PARTIAL_CLOSE", close = "CLOSE_POSITION", cancel = "CANCEL_PENDING"
     var id: String { rawValue }
     var label: String {
         switch self {
+        case .protection: "Manage Stop Loss and Take Profit"
         case .stop: "Manage Stop Loss"
         case .target: "Manage Take Profit"
         case .breakEven: "Move Stop to Break-Even"
@@ -43,7 +45,7 @@ enum ManualManagementAction: String, CaseIterable, Identifiable {
         case .cancel: "Cancel Pending Order"
         }
     }
-    var needsValue: Bool { [.stop, .target, .partial].contains(self) }
+    var needsValue: Bool { [.protection, .stop, .target, .partial].contains(self) }
 }
 
 struct ManagementNumber: Decodable {
@@ -131,6 +133,15 @@ struct ManualManagementQualification: Decodable {
 
 /// Historical percentage/P&L arithmetic with explicit evidence prerequisites.
 enum AquaProtectionDraftPolicy {
+    static func normalizedPrice(_ text: String, precision: Int?) -> String? {
+        guard let precision, (0...12).contains(precision),
+              !text.contains(","), let number = Decimal(string: text, locale: Locale(identifier: "en_US_POSIX")),
+              number > 0, !number.isNaN else { return nil }
+        var source = number, rounded = Decimal()
+        NSDecimalRound(&rounded, &source, precision, .plain)
+        guard rounded > 0 else { return nil }
+        return NSDecimalNumber(decimal: rounded).stringValue
+    }
     static func price(current: Double?, side: String?, percent: Double, stop: Bool, fresh: Bool) -> Double? {
         guard fresh, let current, current.isFinite, current > 0, percent.isFinite, percent > 0,
               let side, ["BUY", "SELL", "LONG", "SHORT"].contains(side.uppercased()) else { return nil }
