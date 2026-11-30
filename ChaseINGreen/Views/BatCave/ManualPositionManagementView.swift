@@ -209,14 +209,14 @@ struct ManualPositionManagementView: View {
                     ForEach(item.changes.keys.sorted(), id: \.self) { key in Text("\(key): \(item.changes[key]!.text)") }
                     Text("Expires \(readable(item.expires_at)). Broker state is reverified before sending. An acknowledgment is not confirmed success.").font(.caption)
                     Text("Partial/full closes realize exposure at broker execution prices; final P/L and costs are unknown until reconciliation.").font(.caption)
-                    if authorizationState?.management_enabled != true || authorizationState?.actions.contains(item.action) != true {
+                    if authorizationState?.management_enabled != true || authorizationState?.actions.contains(item.action) != true || context?.actions[item.action] != true {
                         Text((context?.action_blockers?[item.action] ?? [context?.disabled_reason ?? "Verify current broker state before confirmation."])
                             .map(ManualPositionManagementPolicy.blockerDescription).joined(separator: " "))
                             .foregroundStyle(.orange)
                     }
                     Button("Confirm this exact live action", role: .destructive) {
                         preview = nil; start { await submit(item, reconcileOnly: false) }
-                    }.buttonStyle(.borderedProminent).disabled(busy || submitted.contains(item.id) || !permitted || authorizationState?.management_enabled != true || authorizationState?.actions.contains(item.action) != true)
+                    }.buttonStyle(.borderedProminent).disabled(busy || submitted.contains(item.id) || !permitted || authorizationState?.management_enabled != true || authorizationState?.actions.contains(item.action) != true || context?.actions[item.action] != true)
                     Button("Cancel", role: .cancel) { preview = nil }.buttonStyle(.bordered)
                 }.padding()
             }.navigationTitle("Review action").navigationBarTitleDisplayMode(.inline)
