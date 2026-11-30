@@ -1658,6 +1658,7 @@ struct AquaMarketEntrySheet: View {
     @State private var sizingMessage: String?
     @ObservedObject private var manualSession = AuthSessionCoordinator.shared
     @Environment(\.scenePhase) private var manualScenePhase
+    @State private var selectedTicketFollowers = Set<UUID>()
     @State private var officialOrderType = "MARKET"
     @State private var activationText = ""
     @State private var pendingID = ""
@@ -1729,8 +1730,12 @@ struct AquaMarketEntrySheet: View {
                     LabeledContent("Account", value: accountTitle)
                     LabeledContent("Native account", value: accountId)
                     LabeledContent("Instrument", value: symbol)
-                    Text("Canonical \(scope.accountID) · Connection \(scope.connectionID)").font(.caption)
-                    Picker("Direction", selection: $side) { Text("BUY").tag("BUY"); Text("SELL").tag("SELL") }
+                    DisclosureGroup("Administrative details") { Text("Canonical \(scope.accountID) · Connection \(scope.connectionID)").font(.caption) }
+                    HStack {
+                        Button("BUY", systemImage: side == "BUY" ? "checkmark.circle.fill" : "circle") { side = "BUY" }
+                        Button("SELL", systemImage: side == "SELL" ? "checkmark.circle.fill" : "circle") { side = "SELL" }
+                    }.buttonStyle(.borderedProminent)
+                    Text("Direction selection only. Review and final confirmation are required.").font(.caption)
                     Picker("Order type", selection: $officialOrderType) {
                         Text("Market").tag("MARKET"); Text("Pending limit").tag("LIMIT"); Text("Pending stop").tag("STOP")
                     }
@@ -1740,10 +1745,13 @@ struct AquaMarketEntrySheet: View {
                         TextField("Existing pending order ID — only when amending", text: $pendingID)
                             .textInputAutocapitalization(.never).autocorrectionDisabled()
                     }
-                    TextField("Stop loss price (required)", text: $stopLossText).keyboardType(.decimalPad)
+                    TextField("Stop loss price (optional at broker)", text: $stopLossText).keyboardType(.decimalPad)
                     TextField("Take profit price (optional)", text: $takeProfitText).keyboardType(.decimalPad)
-                    Text("Volume must meet this account’s provider minimum and step. Dollar risk, costs and margin remain unavailable until qualified. Native trailing-stop execution is unavailable.").font(.caption)
+                    Text("Chase currently requires a stop to qualify bounded entry risk. Leaving it blank keeps the ticket editable but blocks submission; this is not a broker requirement. Quantity, margin, costs and account rules are checked independently.").font(.caption)
                 }
+                CopyEntryReviewSection(scope: scope, accessToken: accessToken, symbol: symbol, side: side,
+                    quantity: volumeText, orderType: officialOrderType, stop: stopLossText, target: takeProfitText,
+                    activation: activationText, pendingID: pendingID, selectedFollowers: $selectedTicketFollowers)
                 Section("Position size") {
                     Picker("Sizing method", selection: $sizingMode) {
                         Text("Fixed quantity").tag("FIXED")
@@ -1775,8 +1783,9 @@ struct AquaMarketEntrySheet: View {
                     if !recoveryChecked { Text("Checking unresolved orders before any new submission.") }
                 }
                 Section("Review without submitting") {
-                    Text("This existing order ticket is in official-API qualification mode. No order is submitted. Manual trading does not require ML, Observer or Auto Trader.")
-                    Button("Validate exact account order ticket") {
+                    Text("Prepare a manual order here. Review reads broker evidence without submitting. Entry is currently disabled until account-specific margin, costs and drawdown evidence are qualified; manual trading does not require automation.")
+                    if stopLossText.isEmpty { Text("Chase risk check: add a stop-loss price to calculate bounded entry risk.").foregroundStyle(.orange) }
+                    Button("Review \(side) order") {
                         officialPreview = nil; errorMessage = nil; isWorking = true
                         ticketTask?.cancel()
                         let g = ticketGeneration, sessionGeneration = manualSession.sessionGeneration
@@ -1793,7 +1802,7 @@ struct AquaMarketEntrySheet: View {
                                 officialPreview = result
                             } catch {
                                 if !Task.isCancelled, g == ticketGeneration {
-                                    errorMessage = "Ticket unavailable: verify account access, fresh provider data, quantity, prices and pending-order identity. Nothing submitted."
+                                    errorMessage = "Review blocked: \(error.localizedDescription). Nothing submitted."
                                 }
                             }
                         }
@@ -1836,10 +1845,10 @@ struct AquaMarketEntrySheet: View {
                                           UUID(uuidString: intent.account_id) == scope.accountID,
                                           UUID(uuidString: intent.connection_id) == scope.connectionID else { return }
                                     frozenOrder = intent
-                                } catch { if g == ticketGeneration { errorMessage = "Exact order review unavailable. No order submitted." } }
+                                } catch { if g == ticketGeneration { errorMessage = "Exact order review blocked: \(error.localizedDescription). No order submitted." } }
                             }
                         }.buttonStyle(.bordered)
-                            .disabled(isWorking || !recoveryChecked || !unresolvedOrders.isEmpty || p.account_protection?.result != "RISK_CHECK_PASSED")
+                            .disabled(isWorking || !selectedTicketFollowers.isEmpty || !recoveryChecked || !unresolvedOrders.isEmpty || p.account_protection?.result != "RISK_CHECK_PASSED")
                         if let intent = frozenOrder {
                             Text("Frozen \(intent.ticket.side) \(intent.ticket.quantity) \(intent.ticket.symbol) · account \(intent.native_account_id)")
                             Text("SL \(stopLossText) · TP \(takeProfitText.isEmpty ? "none" : takeProfitText) · expires \(intent.expires_at)")
@@ -1852,7 +1861,7 @@ struct AquaMarketEntrySheet: View {
                             }
                             Button("Confirm exact live \(intent.ticket.side) order") { confirmOfficial = true }
                                 .buttonStyle(.borderedProminent)
-                                .disabled(!intent.can_confirm || isWorking || attemptedOrderIDs.contains(intent.id) || !unresolvedOrders.isEmpty)
+                                .disabled(!intent.can_confirm || !selectedTicketFollowers.isEmpty || isWorking || attemptedOrderIDs.contains(intent.id) || !unresolvedOrders.isEmpty)
                             if !intent.can_confirm { Text("Live entry/action authorization is not active for this exact account.").font(.caption) }
                         }
                         ForEach(p.blockers, id: \.self) { Text($0).font(.caption) }
@@ -1882,6 +1891,7 @@ struct AquaMarketEntrySheet: View {
                 .onChange(of: [side,volumeText,stopLossText,takeProfitText,officialOrderType,activationText,pendingID,sizingMode,sizingAmount,confirmationPriceMove,confirmationMaximumLoss,confirmationMaximumMargin]) { _, _ in
                     ticketGeneration = UUID(); ticketTask?.cancel(); isWorking = false; officialPreview = nil; frozenOrder = nil; confirmOfficial = false
                 }
+                .onChange(of: selectedTicketFollowers) { _, _ in ticketGeneration = UUID(); ticketTask?.cancel(); isWorking = false; officialPreview = nil; frozenOrder = nil; confirmOfficial = false }
                 .onChange(of: manualSession.sessionGeneration) { _, _ in ticketGeneration = UUID(); ticketTask?.cancel(); officialPreview = nil; frozenOrder = nil; confirmOfficial = false; recoveryChecked = false; unresolvedOrders = []; isWorking = false }
                 .onChange(of: manualScenePhase) { _, phase in if phase != .active { ticketGeneration = UUID(); ticketTask?.cancel(); officialPreview = nil; frozenOrder = nil; confirmOfficial = false; isWorking = false } }
                 .onDisappear { ticketGeneration = UUID(); ticketTask?.cancel() }
@@ -1927,7 +1937,7 @@ struct AquaMarketEntrySheet: View {
             UUID(uuidString: intent.account_id) == scope.accountID, UUID(uuidString: intent.connection_id) == scope.connectionID,
             !isWorking else { return }
         if !reconcileOnly {
-            guard intent.can_confirm, recoveryChecked, unresolvedOrders.isEmpty, !attemptedOrderIDs.contains(intent.id),
+            guard selectedTicketFollowers.isEmpty, intent.can_confirm, recoveryChecked, unresolvedOrders.isEmpty, !attemptedOrderIDs.contains(intent.id),
                 manualScenePhase == .active, AquaProtectionDraftPolicy.observationDate(intent.expires_at).map({ $0 > Date() }) == true else { return }
             attemptedOrderIDs.insert(intent.id)
             unresolvedOrders = [intent] // Retain exact identity before network; never retry.

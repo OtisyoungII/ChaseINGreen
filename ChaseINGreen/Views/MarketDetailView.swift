@@ -123,6 +123,7 @@ struct MarketDetailView: View {
                     }
                     headerSection
                     quoteSection
+                    NewTradeButton(accessToken: accessToken, accountID: accountKey.flatMap(UUID.init(uuidString:)), symbol: tradeSymbol)
                     if canUseAILevels {
                         insightGateSection
                     }

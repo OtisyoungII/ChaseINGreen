@@ -424,3 +424,6 @@ select exact position → partial preset → review permission without submittin
 verify actual quantity, scope and separate confirmation. Then explicit owner-approved
 activation and live exact-operation acceptance with independent broker readback.
 Copy Trader/Auto Trader OFF; no broker mutations performed.
+
+## New Trade and copy entry integration — November 29, 2026
+NewTradeButton routes Trade Home, selected Aqua Broker Room and MarketDetailView to the existing AquaMarketEntrySheet. Exact account/instrument carry through; missing context requires explicit selection. Admin manual entitlement unchanged; account selection never grants execution. Existing Copy Trader provides a master New Trade route. CopyEntryReviewSection loads the existing owner-scoped inactive draft, checks connection/roster identity, allows explicit participation and fixed/proportional quantity preferences, and uses shared server sizing/risk previews. This is not server enrollment or live copying. Selection blocks accidental master-only submission. No timers or new persistence; cancel/invalidate on edits, background and disappearance. Tests/build are engineering evidence; physical navigation acceptance OPEN. Missing account economics/program terms and copy lifecycle/recovery qualification remain blockers, not claimed provider lack of market-order support.

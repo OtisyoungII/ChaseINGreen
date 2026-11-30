@@ -19,3 +19,17 @@ struct ManualBatchClose: Decodable, Identifiable {
             && (targets == nil || Set(children.map(\.target_id)) == targets)
     }
 }
+
+/// Quantity preference only; the shared server engine applies instrument steps and risk.
+enum CopyTicketQuantity {
+    static func requested(master: String, value: String, proportional: Bool) -> String? {
+        guard value.range(of: "^[0-9]+(?:\\.[0-9]+)?$", options: .regularExpression) != nil,
+              let amount = Decimal(string: value, locale: Locale(identifier: "en_US_POSIX")), !amount.isNaN, amount > 0 else { return nil }
+        if !proportional { return NSDecimalNumber(decimal: amount).stringValue }
+        guard master.range(of: "^[0-9]+(?:\\.[0-9]+)?$", options: .regularExpression) != nil,
+              let quantity = Decimal(string: master, locale: Locale(identifier: "en_US_POSIX")), !quantity.isNaN, quantity > 0 else { return nil }
+        let result = quantity * amount
+        guard !result.isNaN, result > 0 else { return nil }
+        return NSDecimalNumber(decimal: result).stringValue
+    }
+}

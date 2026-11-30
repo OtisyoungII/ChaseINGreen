@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Local configuration inspection only. No enrollment, background work or broker calls.
+/// Inactive owner-scoped draft and bounded authenticated verification; no copy activation.
 struct CopyTraderQualificationView: View {
     let accounts: [BrokerAccountResponse]
     let accessToken: String
@@ -11,6 +11,34 @@ struct CopyTraderQualificationView: View {
     @State private var results: [UUID: String] = [:]
     @State private var previews: [UUID: OfficialManualTicketPreview] = [:]
     @State private var busy = false
+    @State private var verifiedAccounts = Set<UUID>()
+    @State private var excludedMasterPositions: [String] = []
+    @State private var verifiedAt: Date?
+    @State private var savedAt: Date?
+    @State private var verificationFailed = false
+    @State private var progress = ""
+    @State private var restoredDraft = false
+    private var draftKey: String { "chase.copy.inactiveDraft." + APIRefreshKey.ownerScope(accessToken: accessToken) }
+    private func connections(for ids: Set<UUID>) -> [String: String] {
+        Dictionary(uniqueKeysWithValues: available.filter { ids.contains($0.id) }.compactMap { account in
+            account.brokerConnectionId.map { (account.id.uuidString, $0.lowercased()) }
+        })
+    }
+    private var matchingSavedDraft: InactiveCopyDraft? {
+        guard let data = UserDefaults.standard.data(forKey: draftKey),
+              let draft = try? JSONDecoder().decode(InactiveCopyDraft.self, from: data),
+              draft.master == master, Set(draft.followers) == followers, draft.mode == mode,
+              draft.quantity == quantity, draft.isEligible(roster: Set(available.map(\.id))),
+              draft.matchesConnections(connections(for: Set([draft.master] + draft.followers))) else { return nil }
+        return draft
+    }
+    private var lifecycle: String {
+        if busy { return "Verifying" }
+        if verificationFailed { return "Failed · see account results" }
+        if let savedAt = savedAt ?? matchingSavedDraft?.savedAt { return "Saved on this device · inactive · " + savedAt.formatted(date: .omitted, time: .standard) }
+        if let verifiedAt { return "Verified reads · " + verifiedAt.formatted(date: .omitted, time: .standard) }
+        return "Selected · unsaved configuration"
+    }
     @State private var requestGeneration = UUID()
     @State private var operation: Task<Void, Never>?
     @Environment(\.scenePhase) private var phase
@@ -26,7 +54,8 @@ struct CopyTraderQualificationView: View {
             if ManualPositionManagementPolicy.permits(session.capabilityProfile) {
                 Form {
                     Section("Copy Trader · local qualification") {
-                        Text("Not enrolled. Live copying is disabled. Selections below do not authorize trading or change any account.")
+                        LabeledContent("Configuration", value: lifecycle)
+                        Text("Server copying: OFF. No running service or activation is confirmed. Saving an inactive device draft does not enroll accounts or authorize trading.")
                         Picker("Operating mode", selection: $mode) {
                             Text("Direct Copy").tag("DIRECT")
                             Text("Intelligent Copy").tag("INTELLIGENT")
@@ -57,26 +86,24 @@ struct CopyTraderQualificationView: View {
                         Button("Verify selected accounts and BTCUSD limits", systemImage: "checkmark.shield") { beginPreview(includeTicket: false) }
                             .buttonStyle(.borderedProminent).disabled(busy || master == nil || followers.isEmpty)
                         Text("Reads account state and instrument minimum/step only. No order preview, enrollment or position changes.").font(.caption)
-                    }
-                    Section("New entry preview · owner request withdrawn") {
-                        Text("Existing master positions are excluded. This is a proposed new market entry, not a copy of retained exposure.")
-                        Picker("Direction", selection: $side) { Text("BUY").tag("BUY"); Text("SELL").tag("SELL") }
-                        TextField("Fixed quantity per account", text: $quantity).keyboardType(.decimalPad)
-                        Text("0.01 is an editable draft, not a verified broker minimum.").font(.caption)
-                        TextField("Stop-loss price (required)", text: $stop).keyboardType(.decimalPad)
-                        TextField("Take-profit price (optional)", text: $target).keyboardType(.decimalPad)
-                        Button("Verify accounts and preview new orders", systemImage: "doc.text.magnifyingglass") { beginPreview(includeTicket: true) }
-                            .buttonStyle(.borderedProminent)
-                            .disabled(true)
-                        if busy { ProgressView("Reading each selected account independently…") }
+                        if busy { ProgressView(progress) }
                         ForEach(available.filter { $0.id == master || followers.contains($0.id) }) { account in
-                            VStack(alignment: .leading) {
+                            VStack(alignment: .leading, spacing: 6) {
                                 Text(label(account)).font(.headline)
-                                Text(results[account.id] ?? "Not freshly verified")
+                                Text(results[account.id] ?? "Selected · awaiting verification")
                             }
                         }
-                        combinedPreview
-                        Text("Funds are not shared across accounts. Combined risk remains unavailable if any account lacks qualified evidence. No inferred prices, fills or copied positions.").font(.caption)
+                        Button("Save inactive configuration", systemImage: "square.and.arrow.down") { saveDraft() }
+                            .buttonStyle(.bordered)
+                            .disabled(busy || verifiedAt == nil || verifiedAccounts.count != followers.count + 1)
+                        if savedAt != nil || matchingSavedDraft != nil { Text("Saved only on this device. Fresh verification is required after reopening or changing accounts; live copying is unavailable.").font(.caption) }
+
+                    }
+                    Section("Master account manual entry") {
+                        if let master {
+                            NewTradeButton(accessToken: accessToken, accountID: master)
+                            Text("Uses the same manual ticket. Choose an instrument there; copying remains OFF.").font(.caption)
+                        } else { Text("Select a master account to open its existing order ticket.") }
                     }
                     Section("Protection & controls") {
                         LabeledContent("Copying", value: "OFF · not activated")
@@ -86,7 +113,7 @@ struct CopyTraderQualificationView: View {
                         Button("Stop Copying", systemImage: "stop.circle") {}.buttonStyle(.bordered).disabled(true)
                         Text("Start unavailable: live entry, event subscription and follower reconciliation are not qualified. Pause/Stop unavailable: no copy process is running.").font(.caption)
                         Text("Already inactive; there is no running copy process to pause. A future pause must not prevent safe position reduction or closure.").font(.caption)
-                        Button("Clear local proposal", role: .destructive) { master = nil; followers = [] }.buttonStyle(.bordered)
+                        Button("Clear saved draft and selection", role: .destructive) { UserDefaults.standard.removeObject(forKey: draftKey); savedAt = nil; master = nil; followers = [] }.buttonStyle(.bordered)
                     }
                     Section("Decision history") {
                         Text("No Copy Trader execution history is connected. Manual or simulated history is not presented as copied execution.")
@@ -98,6 +125,7 @@ struct CopyTraderQualificationView: View {
                 if let selected = master, !ids.contains(selected) { master = nil; followers = [] }
                 followers = followers.intersection(Set(ids))
             }
+            .task { restoreDraft() }
             .onChange(of: session.sessionGeneration) { _, _ in invalidate(); master = nil; followers = [] }
             .onChange(of: master) { _, _ in invalidate() }
             .onChange(of: followers) { _, _ in invalidate() }
@@ -120,7 +148,25 @@ struct CopyTraderQualificationView: View {
             LabeledContent("Combined modeled loss", value: combinedRisk)
         }
     }
-    private func invalidate() { operation?.cancel(); requestGeneration = UUID(); busy = false; results = [:]; previews = [:] }
+    private func invalidate() { operation?.cancel(); requestGeneration = UUID(); busy = false; results = [:]; previews = [:]; verifiedAt = nil; verifiedAccounts = []; verificationFailed = false; savedAt = nil }
+    private func saveDraft() {
+        guard let master, let verifiedAt, Date().timeIntervalSince(verifiedAt) < 120,
+              verifiedAccounts == followers.union([master]), !busy else { return }
+        let now = Date()
+        let draft = InactiveCopyDraft(master: master, followers: Array(followers), mode: mode, quantity: quantity, savedAt: now,
+            connections: connections(for: followers.union([master])), excludedMasterPositions: excludedMasterPositions)
+        guard let data = try? JSONEncoder().encode(draft) else { return }
+        UserDefaults.standard.set(data, forKey: draftKey); savedAt = now
+    }
+    private func restoreDraft() {
+        guard !restoredDraft else { return }; restoredDraft = true
+        guard let data = UserDefaults.standard.data(forKey: draftKey),
+              let draft = try? JSONDecoder().decode(InactiveCopyDraft.self, from: data),
+              draft.isEligible(roster: Set(available.map(\.id))),
+              draft.matchesConnections(connections(for: Set([draft.master] + draft.followers))) else { return }
+        master = draft.master; followers = Set(draft.followers); mode = draft.mode; quantity = draft.quantity
+        // Restored selections are deliberately unverified; never restore Active or an old verification receipt.
+    }
     private func beginPreview(includeTicket: Bool) {
         invalidate()
         guard ManualPositionManagementPolicy.permits(session.capabilityProfile), let master,
@@ -131,8 +177,16 @@ struct CopyTraderQualificationView: View {
         let fixedQuantity = quantity, direction = side, sl = stop, tp = target
         busy = true
         operation = Task { @MainActor in
-            defer { if generation == requestGeneration { busy = false } }
-            for account in selected {
+            defer {
+                if generation == requestGeneration {
+                    busy = false
+                    if verifiedAccounts.count == selected.count { verifiedAt = Date() }
+                    else { verificationFailed = true }
+                }
+            }
+            for (index, account) in selected.enumerated() {
+                progress = "Verifying \(index + 1) of \(selected.count) · \(label(account))"
+                results[account.id] = "Verifying authenticated account and BTCUSD limits…"
                 guard !Task.isCancelled, generation == requestGeneration, session.isCurrentSession(ownerSession),
                       let raw = account.brokerConnectionId, let connection = UUID(uuidString: raw) else { return }
                 do {
@@ -141,15 +195,21 @@ struct CopyTraderQualificationView: View {
                         ManualPositionManagementPolicy.accepts(account: account.id, connection: connection, responseAccount: context.canonical_account,
                             responseConnection: context.connection, generation: ownerSession, currentGeneration: session.sessionGeneration),
                         context.native_account == account.accountId else { return }
+                    guard CopyReadVerificationPolicy.isFresh(context.observed_at), context.summary?.balance != nil,
+                          context.summary?.equity != nil, context.summary?.freeFunds != nil else {
+                        results[account.id] = "Failed · fresh complete account balances unavailable"; continue
+                    }
+                    if account.id == master { excludedMasterPositions = context.positions.map(\.id) }
                     results[account.id] = "Read authenticated · \(context.observed_at)\nBalance \(context.summary?.balance?.text ?? "unavailable") · Equity \(context.summary?.equity?.text ?? "unavailable") · Free funds \(context.summary?.freeFunds?.text ?? "unavailable")\nExisting positions: \(context.positions.count) — excluded from copying."
                     let catalog = try await APIService.shared.fetchMatchTraderInstruments(accountId: account.accountId, accessToken: accessToken,
                         forceRefresh: true, canonicalAccountID: account.id, connectionID: raw)
                     guard !Task.isCancelled, generation == requestGeneration, session.isCurrentSession(ownerSession) else { return }
                     guard let instrument = catalog.instruments?.first(where: { $0.symbol == "BTCUSD" }),
-                          let minimum = instrument.minimumVolume, let step = instrument.volumeStep else {
+                          let minimum = instrument.minimumVolume, let step = instrument.volumeStep, minimum > 0, step > 0 else {
                         results[account.id, default: ""] += "\nBTCUSD minimum/step unavailable; preview blocked."; continue
                     }
-                    results[account.id, default: ""] += "\nBroker minimum \(minimum), step \(step)."
+                    results[account.id, default: ""] += "\nBroker minimum \(minimum), step \(step). Verified at \(Date().formatted(date: .omitted, time: .standard)). Read verification only; token trading grants and prop risk are not established."
+                    verifiedAccounts.insert(account.id)
                     guard includeTicket else { continue }
                     let preview = try await APIService.shared.previewOfficialManualTicket(scope: OfficialManualTicketScope(accountID: account.id, connectionID: connection),
                         symbol: "BTCUSD", side: direction, quantity: fixedQuantity, orderType: "MARKET", stop: sl,

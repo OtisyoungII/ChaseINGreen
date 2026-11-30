@@ -19,10 +19,10 @@ final class ManualPositionManagementTests: XCTestCase {
         XCTAssertFalse(ManualPositionManagementPolicy.accepts(account: account, connection: connection, responseAccount: account.uuidString, responseConnection: connection.uuidString, generation: 1, currentGeneration: 2))
     }
     func testNoExposureOrTrailingActionInEmergencySubset() {
-        XCTAssertEqual(ManualManagementAction.allCases.count, 6)
+        XCTAssertEqual(Set(ManualManagementAction.allCases.map(\.rawValue)), ["AMEND_PROTECTION", "STOP_LOSS", "TAKE_PROFIT", "BREAK_EVEN", "PARTIAL_CLOSE", "CLOSE_POSITION", "CANCEL_PENDING"])
         XCTAssertNil(ManualManagementAction(rawValue: "OPEN"))
         XCTAssertNil(ManualManagementAction(rawValue: "TRAILING_STOP"))
-        XCTAssertEqual(ManualManagementAction.allCases.map(\.label).count, 6)
+        XCTAssertEqual(Set(ManualManagementAction.allCases.map(\.label)).count, 7)
     }
     func testExactNumbersDecodeStringsAndNumbers() throws {
         let numbers = try JSONDecoder().decode([ManagementNumber].self, from: Data("[\"0.00000123\",0.1]".utf8))
@@ -52,6 +52,27 @@ final class ManualPositionManagementTests: XCTestCase {
         XCTAssertEqual(decoded.quantity, decoded.ticket.quantity)
         XCTAssertFalse(decoded.execution_authorized)
         XCTAssertFalse(decoded.ticket.can_submit)
+    }
+
+    func testInactiveCopyDraftNeverAdoptsMissingOrDuplicateAccounts() throws {
+        let master = UUID(), follower = UUID()
+        let draft = InactiveCopyDraft(master: master, followers: [follower], mode: "DIRECT", quantity: "0.01", savedAt: Date())
+        let restored = try JSONDecoder().decode(InactiveCopyDraft.self, from: JSONEncoder().encode(draft))
+        XCTAssertTrue(restored.isEligible(roster: [master, follower]))
+        XCTAssertFalse(restored.matchesConnections([master.uuidString: UUID().uuidString]))
+        let scoped = InactiveCopyDraft(master: master, followers: [follower], mode: "DIRECT", quantity: "0.01", savedAt: Date(), connections: [master.uuidString:"connection-a", follower.uuidString:"connection-b"])
+        XCTAssertTrue(scoped.matchesConnections(scoped.connections))
+        XCTAssertFalse(scoped.matchesConnections([master.uuidString:"replacement", follower.uuidString:"connection-b"]))
+        XCTAssertFalse(restored.isEligible(roster: [master]))
+        XCTAssertFalse(InactiveCopyDraft(master: master, followers: [master], mode: "DIRECT", quantity: "0.01", savedAt: Date()).isEligible(roster: [master]))
+        XCTAssertFalse(InactiveCopyDraft(master: master, followers: [follower, follower], mode: "DIRECT", quantity: "0.01", savedAt: Date()).isEligible(roster: [master, follower]))
+    }
+    func testCopyVerificationRejectsStaleFutureAndInvalidReceipts() {
+        let now = Date(timeIntervalSince1970: 1000), formatter = ISO8601DateFormatter()
+        XCTAssertTrue(CopyReadVerificationPolicy.isFresh(formatter.string(from: now.addingTimeInterval(-1)), now: now))
+        XCTAssertFalse(CopyReadVerificationPolicy.isFresh(formatter.string(from: now.addingTimeInterval(-20)), now: now))
+        XCTAssertFalse(CopyReadVerificationPolicy.isFresh(formatter.string(from: now.addingTimeInterval(1)), now: now))
+        XCTAssertFalse(CopyReadVerificationPolicy.isFresh("unknown", now: now))
     }
 
 }

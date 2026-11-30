@@ -909,6 +909,9 @@ struct DashboardView: View {
         let dashboard: DashboardView
         @ViewBuilder var body: some View {
         if BrokerRoomAccessPolicy.permits(session.capabilityProfile) {
+            NewTradeButton(accessToken: dashboard.accessToken,
+                accountID: dashboard.activeAccountKeyForWorkspace.flatMap(UUID.init(uuidString:)),
+                symbol: dashboard.selectedSymbol.tradeSymbol)
             Menu {
                 NavigationLink {
                     MarketDetailView(requestSymbol: dashboard.selectedSymbol.requestSymbol, displayName: dashboard.selectedSymbol.displayName,

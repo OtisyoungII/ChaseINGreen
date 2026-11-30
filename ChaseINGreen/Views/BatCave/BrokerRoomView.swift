@@ -295,6 +295,9 @@ struct BrokerRoomView: View {
             }.tint(broker.accent)
         }
         if let account = list.first(where: { $0.id == selectedAccounts[item.rawValue] }) {
+            if item == .aqua {
+                NewTradeButton(accessToken: accessToken, accountID: account.id, symbol: selectedInstruments[account.id])
+            }
             BrokerRoomContent { accountNavigation(account, item: item) }
             accountDetails(account)
             if item == .aqua, eligible(account, provider: item.rawValue),

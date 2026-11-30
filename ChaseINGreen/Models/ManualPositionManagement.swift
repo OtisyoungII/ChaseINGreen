@@ -202,6 +202,36 @@ struct OfficialManualSizeCalculation: Decodable {
     let ticket: OfficialManualTicketPreview
 }
 
+/// Saved owner-scoped selection only; no credentials, risk evidence or activation state.
+struct InactiveCopyDraft: Codable {
+    let master: UUID
+    let followers: [UUID]
+    let mode, quantity: String
+    let savedAt: Date
+    var connections: [String: String] = [:]
+    var excludedMasterPositions: [String] = []
+    func isEligible(roster: Set<UUID>) -> Bool {
+        !followers.isEmpty && Set(followers).count == followers.count && !followers.contains(master)
+            && roster.contains(master) && Set(followers).isSubset(of: roster)
+            && ["DIRECT", "INTELLIGENT"].contains(mode)
+    }
+    func matchesConnections(_ current: [String: String]) -> Bool {
+        let ids = Set(([master] + followers).map { $0.uuidString })
+        return !connections.isEmpty && Set(connections.keys) == ids && connections == current
+    }
+}
+
+enum CopyReadVerificationPolicy {
+    static func isFresh(_ text: String, now: Date = Date()) -> Bool {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let fractional = formatter.date(from: text)
+        formatter.formatOptions = [.withInternetDateTime]
+        guard let date = fractional ?? formatter.date(from: text) else { return false }
+        return (0..<20).contains(now.timeIntervalSince(date))
+    }
+}
+
 /// Display presets are quantity-first. Authorization and executable constraints
 /// are independently revalidated by the server; these values are only drafts.
 enum ManualPartialCloseDraft {
