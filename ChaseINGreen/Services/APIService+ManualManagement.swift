@@ -49,6 +49,12 @@ extension APIService {
 }
 
 extension APIService {
+    func manualManagementIntentStatus(_ intent: String, account: UUID, connection: UUID,
+                                      accessToken: String) async throws -> ManualManagementIntentStatus {
+        let data = try await sendRequest(path: "/match-trader/manual-management/intents/\(intent)/status?account_id=\(account)&connection_id=\(connection)",
+            method: "GET", accessToken: accessToken, label: "manualManagementIntentStatus")
+        return try JSONDecoder().decode(ManualManagementIntentStatus.self, from: data)
+    }
     func manualManagementContext(account: UUID, connection: UUID, accessToken: String, verifySymbol: String? = nil, interactive: Bool = false) async throws -> ManualManagementContext {
         let symbolQuery = verifySymbol.map { "&verify_symbol=" + ($0.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "") } ?? ""
         let data = try await sendRequest(path: "/match-trader/manual-management/context?account_id=\(account)&connection_id=\(connection)\(symbolQuery)&interactive=\(interactive ? "true" : "false")",

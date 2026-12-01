@@ -930,6 +930,13 @@ extension APIService {
         _ payload: MatchTraderSyncRequest,
         accessToken: String
     ) async throws -> BrokerSyncResponse {
+        try await AppRefreshCoordinator.shared.syncAquaAccount(payload, accessToken: accessToken)
+    }
+
+    func performFullSyncMatchTrader(
+        _ payload: MatchTraderSyncRequest,
+        accessToken: String
+    ) async throws -> BrokerSyncResponse {
         let body = try encode(
             payload,
             label: "fullSyncMatchTrader"

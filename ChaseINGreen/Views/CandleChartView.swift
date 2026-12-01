@@ -30,10 +30,7 @@ struct CandleChartView: View {
     @Binding var viewport: ChartViewport
     @State private var dragStartViewport: ChartViewport?
     @State private var zoomStartViewport: ChartViewport?
-    @State private var indicatorSnapshot = QuantIndicatorSnapshot(
-        ema20: [], bollingerUpper: [], bollingerMiddle: [], bollingerLower: [],
-        rsi14: nil, macd: nil, macdSignal: nil, macdHistogram: nil, vwap: []
-    )
+    private let indicatorSnapshot: QuantIndicatorSnapshot
 
     init(
         candles: [MarketCandle],
@@ -51,6 +48,7 @@ struct CandleChartView: View {
         emaPeriods: Set<Int> = []
     ) {
         self.candles = candles
+        self.indicatorSnapshot = QuantIndicatorEngine.calculate(candles)
         self.currentPrice = currentPrice
         self.showAILevels = showAILevels
         self.context = context
@@ -93,27 +91,12 @@ struct CandleChartView: View {
             var next = viewport
             next.normalize(loadedCount: candles.count)
             viewport = next
-            indicatorSnapshot = QuantIndicatorEngine.calculate(candles)
         }
         .onChange(of: candles.count) { previousCount, loadedCount in
             var next = viewport
             next.reconcileLoadedCount(from: previousCount, to: loadedCount)
             viewport = next
-            indicatorSnapshot = QuantIndicatorEngine.calculate(candles)
         }
-        .onChange(of: indicatorInputVersion) { _, _ in
-            indicatorSnapshot = QuantIndicatorEngine.calculate(candles)
-        }
-    }
-
-    private var indicatorInputVersion: String {
-        guard let last = candles.last else { return "empty" }
-        return [
-            String(candles.count), last.id,
-            String(last.open.bitPattern), String(last.high.bitPattern),
-            String(last.low.bitPattern), String(last.close.bitPattern),
-            String(last.volume?.bitPattern ?? 0)
-        ].joined(separator: "|")
     }
 
     private var emptyChart: some View {
@@ -286,7 +269,7 @@ struct CandleChartView: View {
         values.append(contentsOf: replayOverlay?.levels.values.map { $0 } ?? [])
         for period in emaPeriods {
             let series = QuantIndicatorEngine.emaSeries(candles.map(\.close), period: period)
-            values.append(contentsOf: range.compactMap { series[$0] })
+            values.append(contentsOf: QuantIndicatorEngine.visibleValues(series, in: range))
         }
         if let currentPrice {
             values.append(currentPrice)
@@ -311,18 +294,17 @@ struct CandleChartView: View {
             values.append(contentsOf: [annotation.price, annotation.priceLow, annotation.priceHigh].compactMap { $0 })
         }
         if enabledIndicators.contains(.ema) {
-            values.append(contentsOf: range.compactMap { snapshot.ema20[$0] })
+            values.append(contentsOf: QuantIndicatorEngine.visibleValues(snapshot.ema20, in: range))
         }
         if enabledIndicators.contains(.bollinger) {
-            values.append(contentsOf: range.flatMap {
-                [snapshot.bollingerUpper[$0], snapshot.bollingerLower[$0]].compactMap { $0 }
-            })
+            values.append(contentsOf: QuantIndicatorEngine.visibleValues(snapshot.bollingerUpper, in: range)
+                + QuantIndicatorEngine.visibleValues(snapshot.bollingerLower, in: range))
         }
         if enabledIndicators.contains(.vwap) {
-            values.append(contentsOf: range.compactMap { snapshot.vwap[$0] })
+            values.append(contentsOf: QuantIndicatorEngine.visibleValues(snapshot.vwap, in: range))
         }
 
-        return values
+        return values.filter(\.isFinite)
     }
 
     private func patternRegions(

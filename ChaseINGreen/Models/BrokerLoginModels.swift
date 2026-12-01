@@ -508,6 +508,7 @@ struct MatchTraderInstrumentsResponse: Codable {
     let instruments: [MatchTraderInstrument]?
     let headline: String?
     let summary: String?
+    var observedAt: String? = nil
 
     enum CodingKeys: String, CodingKey {
         case success
@@ -518,6 +519,7 @@ struct MatchTraderInstrumentsResponse: Codable {
         case instruments
         case headline
         case summary
+        case observedAt = "observed_at"
     }
 }
 

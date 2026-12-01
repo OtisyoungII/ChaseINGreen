@@ -183,7 +183,7 @@ struct BrokerTradingSurface: View {
                         mechanics: "\($0.group ?? "Class unavailable") · minimum volume \($0.minimumVolume.map(String.init(describing:)) ?? "unavailable") · step \($0.volumeStep.map(String.init(describing:)) ?? "unavailable"). Volume must not be treated as futures contracts; contract economics require qualified metadata.",
                         capability: "Tradable: \($0.tradable.map(String.init) ?? "unknown"); session open: \($0.sessionOpen.map(String.init) ?? "unknown"). Snapshot metadata, not execution authority.")
                 }
-                message = "Account-specific Aqua catalog from existing adapter/cache. Catalog age is not supplied; current tradability requires fresh qualification."
+                message = "Account catalog observed \(MarketNumberFormat.timestamp(response.observedAt)). Session metadata is a snapshot; execution requires fresh verification."
             } else if provider == "robinhood", let cid = account.brokerConnectionId, UUID(uuidString: cid) != nil {
                 let data = try await APIService.shared.sendRequest(path: "/crypto-brokers/robinhood/connections/\(cid)/truth", method: "GET", accessToken: accessToken, label: "BrokerRoom retained Robinhood truth")
                 let response = try JSONDecoder().decode(RHTruth.self, from: data)
@@ -204,7 +204,7 @@ struct BrokerTradingSurface: View {
                         mechanics: "Observed account instrument only. Quantity convention, increments and contract economics unavailable.",
                         capability: "Position visibility established by retained row; tradable universe/execution unproven.")
                 }
-                message = "Only instruments in this account’s retained positions are shown. No complete account instrument-discovery contract is available. IBKR remains information/monitoring only."
+                message = "Only instruments in this account’s retained positions are shown. Full provider discovery is unavailable for this account binding. Execution eligibility is separate."
             }
             guard !Task.isCancelled, session.isCurrentSession(generation) else { return }
             var ids = Set<String>()

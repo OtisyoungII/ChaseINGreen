@@ -444,3 +444,10 @@ Owner verified317960 balance9900.69/equity9901.95/free5457.55/unrealized1.26 and
 
 ## Manage-after-Sync admission correction — November 30
 Production07:16:03 Sync returned200;07:16:18 and07:16:22 management/context returned409 while authorization/status returned200. Reproduced local cause: owner Sync spends five reads; default passive context permits at most four total rolling reads and is denied. Explicit editor open/Verify now passes interactive=true through the existing endpoint. Timed historical-editor refresh defaults false; no polling or limits increased. Shared bounded context cache still suppresses duplicate reads; current grants are rechecked and execution confirmation/reconciliation remain independent. 85 backend regressions and canonical iPhone build passed. NOT yet deployed/installed/physically accepted. This fixes editor admission after Sync, not the separate whole-sequence twenty-read contention limit. No grants/gates/broker changes.
+
+
+## OPS-20261201 — Owner physical reliability failures
+
+All owner-reported failures remain open: rejected partial-close false unresolved state; selected-account adaptive sync and capacity; Aqua Analyze rate limit; Kraken Purse stale; Kraken Business missing fields/isolation; Robinhood Sync/holdings and wrong broker text; IBKR timestamps; indicator/timeframe crashes; complete manual lifecycle/economics; Copy Trader lifecycle/mapping; RSS attribution; staged portfolio capacity; twelve-step physical acceptance. No build or synthetic test closes physical acceptance. See docs/operational-reliability-20261201/REGISTER.md and OWNER_REQUIREMENTS.md for individual requirements, evidence and affected components. No deployment, installation or live execution authorized.
+
+Final staged1/2/5synthetic results and unresolved physical/provider gates: [operational summary](docs/operational-reliability-20261201/SUMMARY.md). No deployment or installation; physical acceptance OPEN.

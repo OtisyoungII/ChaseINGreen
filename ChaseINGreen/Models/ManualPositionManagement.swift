@@ -105,6 +105,18 @@ struct ManualManagementPreview: Decodable, Identifiable {
     let verified: Bool
 }
 
+struct ManualManagementIntentStatus: Decodable {
+    let intent: ManualManagementPreview
+    let submission_attempted: Bool
+    let confirmation_expired: Bool
+    let can_review_new: Bool
+
+    var safelyUnsubmitted: Bool {
+        can_review_new && confirmation_expired && !submission_attempted
+            && ["previewed", "expired"].contains(intent.state)
+    }
+}
+
 struct OfficialManualTicketScope {
     let accountID: UUID
     let connectionID: UUID

@@ -109,4 +109,16 @@ final class ProviderRefreshPolicyTests: XCTestCase {
             .coalesced
         )
     }
+    func testFailedSelectedAccountRetriesAfterCooldownWithoutForce() {
+        let failed = Date(timeIntervalSince1970: 1000)
+        for (elapsed, expected): (TimeInterval, ProviderRefreshDecision) in [
+            (30, .failureCooldown), (119, .failureCooldown), (121, .start)
+        ] {
+            XCTAssertEqual(ProviderRefreshPolicy.decision(provider: "aqua",
+                scope: .provider("aqua"), isInFlight: false, lastSuccess: nil,
+                lastFailure: failed, now: failed.addingTimeInterval(elapsed),
+                maximumAge: 90, failureCooldown: 120, force: false), expected)
+        }
+    }
+
 }

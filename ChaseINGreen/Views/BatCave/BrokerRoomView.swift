@@ -13,6 +13,7 @@ struct BrokerRoomView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var selected = 0
     @State private var expanded = false
+    @State private var roomVisible = false
     @State private var accounts: [BrokerAccountResponse] = []
     @State private var positions: [LoggedTradeResponse] = []
     @State private var selectedAccounts: [String: UUID] = [:]
@@ -137,7 +138,9 @@ struct BrokerRoomView: View {
                 MarketDetailView(requestSymbol: symbol, displayName: symbol, tradeSymbol: symbol, accessToken: accessToken)
             }
         }
-        .task(id: "\(session.sessionGeneration):\(scenePhase)") {
+        .onAppear { roomVisible = true }
+        .onDisappear { roomVisible = false }
+        .task(id: "\(session.sessionGeneration):\(scenePhase):\(roomVisible):\(expanded):\(broker.rawValue):\(selectedAccounts[broker.rawValue]?.uuidString ?? "none")") {
             if loadedSessionGeneration != session.sessionGeneration {
                 accounts = []; positions = []; selectedAccounts = [:]
                 groups = WorkspaceAccountGroups.read(owner: ownerScope); selectedGroup = "All groups"; accountFilter = .active
@@ -146,19 +149,18 @@ struct BrokerRoomView: View {
                 lastRead = nil; loaded = false; positionsLoaded = false; error = nil
                 loadedSessionGeneration = session.sessionGeneration
             }
-            guard scenePhase == .active else { return }
+            guard scenePhase == .active, roomVisible else { return }
             await load()
-            while !Task.isCancelled && scenePhase == .active {
+            await refreshSelectedAccount()
+            while !Task.isCancelled && scenePhase == .active && roomVisible {
                 do { try await Task.sleep(for: .seconds(30)) } catch { return }
                 guard !Task.isCancelled, scenePhase == .active else { return }
                 await load()
+                await refreshSelectedAccount()
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: .ledgerTruthDidChange)) { _ in
             Task { await load(force: true) }
-        }
-        .onChange(of: scenePhase) { _, phase in
-            if phase == .active { Task { await load() } }
         }
         .onChange(of: session.capabilityProfile) { _, _ in
             if !permitted { accounts = []; positions = []; loaded = false; expanded = false; showingUniversal = false; showingWatchlist = false; showingMarket = false; watchSymbol = nil }
@@ -303,18 +305,18 @@ struct BrokerRoomView: View {
             }
             BrokerRoomContent { accountNavigation(account, item: item) }
             accountDetails(account)
-            if item == .aqua, eligible(account, provider: item.rawValue),
+            if eligible(account, provider: item.rawValue),
                account.brokerConnectionId != nil {
                 Button {
                     Task { await syncAccount(account, provider: item.rawValue) }
                 } label: {
-                    Label(syncingAccountID == account.id ? "Synchronizing account…" : "Sync this Aqua account",
+                    Label(syncingAccountID == account.id ? "Synchronizing account…" : (item == .ibkr ? "Refresh uploaded IBKR account" : "Sync this \(item.title) account"),
                           systemImage: "arrow.clockwise")
                 }
                 .buttonStyle(.borderedProminent)
                 .disabled(syncingAccountID != nil)
                 .accessibilityIdentifier("broker-account-provider-sync")
-                Text("Read balances, positions and recent history from this account. No trades are submitted.")
+                Text(item == .ibkr ? "Reads the latest uploaded account evidence; does not restart or contact your Gateway." : "Read this account from its provider. Retained values keep their source timestamps; no trades are submitted.")
                     .font(.caption).foregroundStyle(.secondary)
                 if let message = syncMessages[account.id] { Text(message).font(.caption) }
             }
@@ -599,33 +601,62 @@ struct BrokerRoomView: View {
         .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { showingUniversal = false } } }
     }
 
-    @MainActor private func syncAccount(_ account: BrokerAccountResponse, provider: String) async {
+    @MainActor private func refreshSelectedAccount() async {
+        guard expanded, roomVisible, scenePhase == .active, !Task.isCancelled,
+              let id = selectedAccounts[broker.rawValue],
+              let account = accounts.first(where: { $0.id == id }) else { return }
+        await syncAccount(account, provider: broker.rawValue, automatic: true)
+    }
+
+    @MainActor private func syncAccount(_ account: BrokerAccountResponse, provider: String, automatic: Bool = false) async {
         guard syncingAccountID == nil, permitted, eligible(account, provider: provider),
               selectedAccounts[provider] == account.id,
               let connectionID = account.brokerConnectionId else { return }
+        let coordinator = AppRefreshCoordinator.shared
+        // A shared owner/account admission gate covers navigation and explicit taps.
+        // Explicit taps still respect the cooldown; no provider limit is increased.
+        let scopeKey = "\(connectionID):\(account.id)"
+        guard coordinator.beginProviderRefresh(provider: provider, connectionID: scopeKey,
+            accessToken: accessToken, maximumAge: automatic ? 90 : 60, failureCooldown: 120,
+            owner: "BrokerRoom", reason: automatic ? "selected-account" : "owner-sync",
+            scope: .provider(provider), force: false) else {
+            if !automatic { syncMessages[account.id] = "A refresh is already running or cooling down. Retained timestamps remain unchanged." }
+            return
+        }
         let generation = session.sessionGeneration
         syncingAccountID = account.id
-        defer { syncingAccountID = nil }
-        syncMessages[account.id] = "Reading this account from Aqua…"
+        var success = false
+        defer {
+            syncingAccountID = nil
+            coordinator.finishProviderRefresh(provider: provider, connectionID: scopeKey, accessToken: accessToken,
+                success: success, owner: "BrokerRoom", reason: "account-sync")
+        }
+        syncMessages[account.id] = "Reading selected account…"
         do {
-            // Canonical UUID resolves the owned binding server-side; never a portfolio fallback.
-            let result = try await APIService.shared.fullSyncMatchTrader(
-                MatchTraderSyncRequest(broker: "Aqua Funding", accountId: account.id.uuidString, symbols: []),
-                accessToken: accessToken)
-            guard session.isCurrentSession(generation), permitted,
+            switch provider {
+            case "aqua":
+                let result = try await APIService.shared.fullSyncMatchTrader(
+                    MatchTraderSyncRequest(broker: "Aqua Funding", accountId: account.id.uuidString, symbols: []), accessToken: accessToken)
+                guard result.success == true else { throw URLError(.badServerResponse) }
+            case "kraken":
+                let result = try await APIService.shared.syncKrakenConnection(connectionId: connectionID, accessToken: accessToken)
+                guard result.success else { throw URLError(.badServerResponse) }
+            case "robinhood":
+                _ = try await APIService.shared.sendRequest(path: "/crypto-brokers/robinhood/connections/\(connectionID)/refresh", method: "POST", accessToken: accessToken, label: "Selected Robinhood account sync")
+            case "ibkr": break // Existing external uploader owns provider ingestion.
+            default: return
+            }
+            success = true
+            guard !Task.isCancelled, session.isCurrentSession(generation), permitted,
                   selectedAccounts[provider] == account.id,
                   accounts.contains(where: { $0.id == account.id && $0.brokerConnectionId == connectionID }) else { return }
-            guard result.success == true else {
-                syncMessages[account.id] = result.summary ?? "Account sync did not complete. Retained data may be stale."
-                return
-            }
-            syncMessages[account.id] = "Account synchronized. Refreshing recorded balances and positions…"
+            coordinator.invalidateLedgerTruth()
             await load(force: true)
-            guard session.isCurrentSession(generation), selectedAccounts[provider] == account.id else { return }
-            syncMessages[account.id] = "Account sync completed. Check the source time shown above."
+            guard !Task.isCancelled, session.isCurrentSession(generation), selectedAccounts[provider] == account.id else { return }
+            syncMessages[account.id] = provider == "ibkr" ? "Latest uploaded evidence retrieved. Check its source timestamp." : "Account synchronized. Check the source timestamp; this is not a streaming quote."
         } catch {
-            guard session.isCurrentSession(generation), selectedAccounts[provider] == account.id else { return }
-            syncMessages[account.id] = "Account sync unavailable. Retained data is unchanged; try again later."
+            guard !Task.isCancelled, session.isCurrentSession(generation), selectedAccounts[provider] == account.id else { return }
+            syncMessages[account.id] = "Account refresh unavailable. " + ((error as NSError).domain == "APIService" ? error.localizedDescription : "Connection interrupted; retained data preserved.")
         }
     }
 

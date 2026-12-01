@@ -1,0 +1,57 @@
+[
+  {
+    "path": "/tmp/chase-ops-independent-unit.log",
+    "size": 179,
+    "sha256": "b26634ce5dfdf07e87cbcf1c3226f22bc03300c300cf3b127d46fe4242f913e7"
+  },
+  {
+    "path": "/tmp/chase-ops-independent-pg.log",
+    "size": 439,
+    "sha256": "52a41fded2670ac1a50a1b50e07286940d16dfc1c05809ac234519769bd94c71"
+  },
+  {
+    "path": "/tmp/chase-ops-independent-swift.log",
+    "size": 149366,
+    "sha256": "4efc8e87c8f9ae706262a9254d43a244a14490ad199da721c6121a0bc2f10b82"
+  },
+  {
+    "path": "/tmp/chase-ops-independent-debug-20261201.log",
+    "size": 390124,
+    "sha256": "3d2db623105a37bbdde911507c91c28752a2976a62852e72a334aaccb6a4eab3"
+  },
+  {
+    "path": "/tmp/chase-ops-provider-regressions-20261201.log",
+    "size": 193,
+    "sha256": "b36c26d14c39de2e64160e51d1606e7f61096a75a9acca32143e0a05f1fe18f9"
+  },
+  {
+    "path": "/tmp/chase-ops-swift-all-20261201.log",
+    "size": 160824,
+    "sha256": "32765d4106c0a819ff2d40902cf1d33e15104e8c8dd18906095b0300dfdf00e8"
+  },
+  {
+    "path": "/tmp/chase-ops-final-independent-pg.log",
+    "size": 439,
+    "sha256": "d0ae48dcf3f0732cb2b0e7956af8ae56a846c565820658c6ef9b9d57f4d52769"
+  },
+  {
+    "path": "/tmp/chase-ops-final-routing.log",
+    "size": 179,
+    "sha256": "d6f69fc81a973d3081aa56f41ba6c77869c9dab867252b1a8314252c3ea303d0"
+  },
+  {
+    "path": "/tmp/chase-ops-entry-copy-regressions.log",
+    "size": 260,
+    "sha256": "c8c6c2c8138274ed7ca3b386040819dec69e8c739a6db0f66e67ee695921fc5c"
+  },
+  {
+    "path": "/tmp/chase-ops-transaction-wait-tests.log",
+    "size": 98,
+    "sha256": "c47a098e67ae53ea586bfc4ad14832207502a74e46df880347b5163b6e1560ef"
+  },
+  {
+    "path": "/tmp/chase-ops-display-wait-tests.log",
+    "size": 98,
+    "sha256": "bc94bd6b555b597548a2dae04cfdd590e55c589939018bcbb93d86b58274b104"
+  }
+]

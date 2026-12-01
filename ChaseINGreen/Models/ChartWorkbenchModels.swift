@@ -321,6 +321,14 @@ struct QuantIndicatorSnapshot: Equatable {
 }
 
 enum QuantIndicatorEngine {
+    /// Bounds and validity checks also protect warm-up/empty series during replacement.
+    static func visibleValues(_ series: [Double?], in range: Range<Int>) -> [Double] {
+        range.compactMap { index in
+            guard series.indices.contains(index), let value = series[index], value.isFinite else { return nil }
+            return value
+        }
+    }
+
     static func calculate(_ candles: [MarketCandle]) -> QuantIndicatorSnapshot {
         let closes = candles.map(\.close)
         let ema20 = emaSeries(closes, period: 20)

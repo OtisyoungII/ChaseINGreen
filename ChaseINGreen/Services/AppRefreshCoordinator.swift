@@ -388,6 +388,27 @@ final class AppRefreshCoordinator {
         }
     }
 
+    private var fullAquaSyncTasks: [String: Task<BrokerSyncResponse, Error>] = [:]
+    private var fullAquaSyncGeneration: UInt64 = 0
+
+    func syncAquaAccount(_ payload: MatchTraderSyncRequest, accessToken: String) async throws -> BrokerSyncResponse {
+        let owner = APIRefreshKey.ownerScope(accessToken: accessToken)
+        let key = "\(owner):\(payload.accountId?.lowercased() ?? "unscoped"):\(payload.broker):\(payload.symbols.sorted().joined(separator: ",")):\(payload.includeEmptyAccounts)"
+        let generation = fullAquaSyncGeneration
+        if let running = fullAquaSyncTasks[key] {
+            let value = try await running.value
+            guard generation == fullAquaSyncGeneration else { throw CancellationError() }
+            return value
+        }
+        guard fullAquaSyncTasks.count < 8 else { throw URLError(.resourceUnavailable) }
+        let task = Task { try await APIService.shared.performFullSyncMatchTrader(payload, accessToken: accessToken) }
+        fullAquaSyncTasks[key] = task
+        defer { if generation == fullAquaSyncGeneration { fullAquaSyncTasks.removeValue(forKey: key) } }
+        let value = try await task.value
+        guard generation == fullAquaSyncGeneration else { throw CancellationError() }
+        return value
+    }
+
     func syncAquaPositions(
         _ payload: MatchTraderSyncRequest,
         accessToken: String
@@ -632,6 +653,9 @@ final class AppRefreshCoordinator {
     }
 
     func clear() {
+        fullAquaSyncGeneration &+= 1
+        fullAquaSyncTasks.values.forEach { $0.cancel() }
+        fullAquaSyncTasks.removeAll()
         RetainedAccountSnapshot.clear()
         ibkrHealthTask?.task.cancel()
         ibkrHealthTask = nil
