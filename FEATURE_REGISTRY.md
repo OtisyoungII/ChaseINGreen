@@ -455,3 +455,6 @@ Final staged1/2/5synthetic results and unresolved physical/provider gates: [oper
 ### December 1 07:39 physical evidence correction
 
 Broker Room foreground snapshots and XAUUSD MarketDetail: physical FAIL, recovery pending. Existing controls/components retained. Scoped admission accounting, visible refresh eligibility, explicit unavailable chart/analysis and adaptive badges under local qualification; no new worker or account enrollment. Full-account refresh remains bounded at 90 seconds and is not continuous exposure monitoring. See docs/operational-reliability-20261201/PHYSICAL_FAILURE_0739.md. Crash acceptance remains OPEN.
+
+### Compatible reliability qualification (December 1)
+Explicit market-evidence response contract and one bounded foreground chart recovery prepared. Physical acceptance FAILED/OPEN. Long-run Sync starvation and cold multi-timeframe admission remain blocking; see COMPATIBLE_RELEASE.md. No execution or automation policy change.

@@ -1,0 +1,11 @@
+{
+  "path": "/tmp/chase-0739-qualified-derived/Build/Products/Debug-iphoneos/ChaseINGreen.app",
+  "version": "1.1",
+  "build": "15",
+  "bundle": "com.APLDEVO.ChaseINGreen",
+  "sha256": {
+    "ChaseINGreen": "d7eaaf63c3dd713a9dbf10a2754f11819fce633bcf68d0997fbc90fecc8397f2",
+    "ChaseINGreen.debug.dylib": "ccbcc78c29df410358efd2fe270d63260799d430f73786099a32b1adeba760bc"
+  },
+  "installed": false
+}

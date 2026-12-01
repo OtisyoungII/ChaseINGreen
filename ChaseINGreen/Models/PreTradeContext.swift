@@ -93,9 +93,11 @@ struct PreTradeContextResponse: Codable, Identifiable {
     let displaySymbol: String?
 
     let canEnter: Bool
+    let marketEvidenceAvailable: Bool?
     let entryGrade: Int?
     var hasUsableMarketEvidence: Bool {
         guard entryGrade != nil else { return false }
+        if let marketEvidenceAvailable { return marketEvidenceAvailable }
         if let evidence = marketSemantics?.evidence {
             return evidence.status == "available" && evidence.confirmed == true
         }
@@ -146,6 +148,7 @@ struct PreTradeContextResponse: Codable, Identifiable {
         case displaySymbol = "display_symbol"
 
         case canEnter = "can_enter"
+        case marketEvidenceAvailable = "market_evidence_available"
         case entryGrade = "entry_grade"
         case setupBias = "setup_bias"
         case setupQuality = "setup_quality"

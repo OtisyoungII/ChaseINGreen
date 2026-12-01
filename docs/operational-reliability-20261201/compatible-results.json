@@ -1,0 +1,416 @@
+[
+  {
+    "run": "one",
+    "result": "FAIL",
+    "sha256": "18255d3cec0a2e900af3923e27c4569568550e43766d8e726a308a0755c4791d",
+    "startup_rss": 207.58,
+    "peak_rss": 247.91,
+    "retained_rss": 247.91,
+    "final_stage": "periodic",
+    "pool_peak": 7,
+    "database_start": 10188479,
+    "database_end": 12850879,
+    "unresolved_at_last_sample": 0,
+    "verified": 3,
+    "synthetic_submissions": 3,
+    "duplicate_identities": null,
+    "sync_recoveries": [],
+    "chart_recoveries": 0,
+    "p95_ms": 393.76,
+    "p99_ms": 690.38,
+    "manual_p95_ms": 274.56,
+    "manual_p99_ms": 274.56,
+    "classification": {
+      "read_result:candles:RATE_LIMITED:MANUAL_CAPACITY_RESERVED": 3,
+      "admission_exception:LockNotAvailable:55P03": 5,
+      "read_result:symbols:RATE_LIMITED:MANUAL_CAPACITY_RESERVED": 3,
+      "read_result:quotes:RATE_LIMITED:MANUAL_CAPACITY_RESERVED": 3,
+      "read_result:pending-orders:RATE_LIMITED:LOCAL_ACCOUNT_BUDGET": 2
+    },
+    "stage_memory": [
+      {
+        "stage": "startup",
+        "at": "2026-12-01T13:18:38.130387+00:00",
+        "rss_mib": 207.58,
+        "sql_compiled_cache_entries": 14,
+        "manual_display_encoded_bytes": 0,
+        "python_threads": 2,
+        "database_connections": 2
+      },
+      {
+        "stage": "concurrent_sync_0",
+        "at": "2026-12-01T13:19:44.192930+00:00",
+        "rss_mib": 241.09,
+        "sql_compiled_cache_entries": 144,
+        "manual_display_encoded_bytes": 9093,
+        "python_threads": 9,
+        "database_connections": 5
+      },
+      {
+        "stage": "concurrent_sync_1",
+        "at": "2026-12-01T13:20:46.319180+00:00",
+        "rss_mib": 247.06,
+        "sql_compiled_cache_entries": 145,
+        "manual_display_encoded_bytes": 9094,
+        "python_threads": 9,
+        "database_connections": 5
+      },
+      {
+        "stage": "concurrent_sync_2",
+        "at": "2026-12-01T13:21:48.298909+00:00",
+        "rss_mib": 247.9,
+        "sql_compiled_cache_entries": 145,
+        "manual_display_encoded_bytes": 8831,
+        "python_threads": 9,
+        "database_connections": 5
+      }
+    ],
+    "failure": "Traceback (most recent call last):\n  File \"/work/qualification/scalability/authenticated_portfolio.py\", line 426, in <module>\n    try:asyncio.run(restart_recovery() if resume else main_run())\n        ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.13/asyncio/runners.py\", line 196, in run\n    return runner.run(main)\n           ~~~~~~~~~~^^^^^^\n  File \"/usr/local/lib/python3.13/asyncio/runners.py\", line 119, in run\n    return self._loop.run_until_complete(task)\n           ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^\n  File \"/usr/local/lib/python3.13/asyncio/base_events.py\", line 726, in run_until_complete\n    return future.result()\n           ~~~~~~~~~~~~~^^\n  File \"/work/qualification/scalability/authenticated_portfolio.py\", line 369, in main_run\n    assert not [r for r in responses if r['path'].startswith('/market/candles/') and r.get('status',0)>=400],'Chart availability failed under concurrent load'\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nAssertionError: Chart availability failed under concurrent load\n"
+  },
+  {
+    "run": "two",
+    "result": "FAIL",
+    "sha256": "d4c2b893afcd3e20e5791d5880ef91fba1c87ed4e33b64998403a79dca64ecb9",
+    "startup_rss": 207.73,
+    "peak_rss": 260.57,
+    "retained_rss": 260.57,
+    "final_stage": "periodic",
+    "pool_peak": 11,
+    "database_start": 10188479,
+    "database_end": 14565903,
+    "unresolved_at_last_sample": 0,
+    "verified": 6,
+    "synthetic_submissions": 6,
+    "duplicate_identities": null,
+    "sync_recoveries": [],
+    "chart_recoveries": 0,
+    "p95_ms": 743.31,
+    "p99_ms": 1016.43,
+    "manual_p95_ms": 416.19,
+    "manual_p99_ms": 468.04,
+    "classification": {
+      "admission_exception:LockNotAvailable:55P03": 5,
+      "read_result:candles:RATE_LIMITED:MANUAL_CAPACITY_RESERVED": 6,
+      "read_result:symbols:RATE_LIMITED:MANUAL_CAPACITY_RESERVED": 6,
+      "read_result:quotes:RATE_LIMITED:MANUAL_CAPACITY_RESERVED": 6,
+      "read_result:pending-orders:RATE_LIMITED:LOCAL_ACCOUNT_BUDGET": 4
+    },
+    "stage_memory": [
+      {
+        "stage": "startup",
+        "at": "2026-12-01T13:20:00.521866+00:00",
+        "rss_mib": 207.73,
+        "sql_compiled_cache_entries": 14,
+        "manual_display_encoded_bytes": 0,
+        "python_threads": 2,
+        "database_connections": 2
+      },
+      {
+        "stage": "concurrent_sync_0",
+        "at": "2026-12-01T13:21:11.676769+00:00",
+        "rss_mib": 251.9,
+        "sql_compiled_cache_entries": 144,
+        "manual_display_encoded_bytes": 18186,
+        "python_threads": 15,
+        "database_connections": 5
+      },
+      {
+        "stage": "concurrent_sync_1",
+        "at": "2026-12-01T13:22:14.903479+00:00",
+        "rss_mib": 256.63,
+        "sql_compiled_cache_entries": 145,
+        "manual_display_encoded_bytes": 18188,
+        "python_threads": 14,
+        "database_connections": 5
+      },
+      {
+        "stage": "concurrent_sync_2",
+        "at": "2026-12-01T13:23:17.565525+00:00",
+        "rss_mib": 260.57,
+        "sql_compiled_cache_entries": 145,
+        "manual_display_encoded_bytes": 17662,
+        "python_threads": 14,
+        "database_connections": 5
+      }
+    ],
+    "failure": "Traceback (most recent call last):\n  File \"/work/qualification/scalability/authenticated_portfolio.py\", line 426, in <module>\n    try:asyncio.run(restart_recovery() if resume else main_run())\n        ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.13/asyncio/runners.py\", line 196, in run\n    return runner.run(main)\n           ~~~~~~~~~~^^^^^^\n  File \"/usr/local/lib/python3.13/asyncio/runners.py\", line 119, in run\n    return self._loop.run_until_complete(task)\n           ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^\n  File \"/usr/local/lib/python3.13/asyncio/base_events.py\", line 726, in run_until_complete\n    return future.result()\n           ~~~~~~~~~~~~~^^\n  File \"/work/qualification/scalability/authenticated_portfolio.py\", line 369, in main_run\n    assert not [r for r in responses if r['path'].startswith('/market/candles/') and r.get('status',0)>=400],'Chart availability failed under concurrent load'\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nAssertionError: Chart availability failed under concurrent load\n"
+  },
+  {
+    "run": "one-recovery",
+    "result": "PASS bounded recovery; immediate availability not passed",
+    "sha256": "17515aa7f1770da876434c1358039dfaa1576447f8828a9830c137236421e314",
+    "startup_rss": 207.79,
+    "peak_rss": 252.83,
+    "retained_rss": 252.83,
+    "final_stage": "shutdown",
+    "pool_peak": 7,
+    "database_start": 10188479,
+    "database_end": 13014719,
+    "unresolved_at_last_sample": 0,
+    "verified": 3,
+    "synthetic_submissions": 3,
+    "duplicate_identities": 0,
+    "sync_recoveries": [
+      {
+        "owner": 0,
+        "account": "be95a0f6-37ae-55e9-9163-cb36fada05c2",
+        "connection": "d8fc96af-c394-57f4-bec1-ed41c87f6568",
+        "seconds": 244.60483915399993,
+        "attempts": 2,
+        "cause": "LOCAL_ACCOUNT_BUDGET",
+        "result": "fresh_sync_success"
+      }
+    ],
+    "chart_recoveries": 1,
+    "p95_ms": 610.86,
+    "p99_ms": 737.03,
+    "manual_p95_ms": 216.02,
+    "manual_p99_ms": 216.02,
+    "classification": {
+      "read_result:candles:RATE_LIMITED:MANUAL_CAPACITY_RESERVED": 3,
+      "read_result:symbols:RATE_LIMITED:MANUAL_CAPACITY_RESERVED": 3,
+      "read_result:quotes:RATE_LIMITED:MANUAL_CAPACITY_RESERVED": 3,
+      "read_result:pending-orders:RATE_LIMITED:LOCAL_ACCOUNT_BUDGET": 2,
+      "admission_exception:LockNotAvailable:55P03": 2
+    },
+    "stage_memory": [
+      {
+        "stage": "startup",
+        "at": "2026-12-01T13:23:40.086846+00:00",
+        "rss_mib": 207.79,
+        "sql_compiled_cache_entries": 14,
+        "manual_display_encoded_bytes": 0,
+        "python_threads": 2,
+        "database_connections": 2
+      },
+      {
+        "stage": "concurrent_sync_0",
+        "at": "2026-12-01T13:24:45.976715+00:00",
+        "rss_mib": 243.0,
+        "sql_compiled_cache_entries": 144,
+        "manual_display_encoded_bytes": 9093,
+        "python_threads": 9,
+        "database_connections": 5
+      },
+      {
+        "stage": "concurrent_sync_1",
+        "at": "2026-12-01T13:25:47.879289+00:00",
+        "rss_mib": 248.37,
+        "sql_compiled_cache_entries": 145,
+        "manual_display_encoded_bytes": 9094,
+        "python_threads": 9,
+        "database_connections": 5
+      },
+      {
+        "stage": "concurrent_sync_2",
+        "at": "2026-12-01T13:26:49.925168+00:00",
+        "rss_mib": 252.79,
+        "sql_compiled_cache_entries": 145,
+        "manual_display_encoded_bytes": 8831,
+        "python_threads": 9,
+        "database_connections": 5
+      },
+      {
+        "stage": "idle",
+        "at": "2026-12-01T13:29:51.801089+00:00",
+        "rss_mib": 252.74,
+        "sql_compiled_cache_entries": 147,
+        "manual_display_encoded_bytes": 8021,
+        "python_threads": 6,
+        "database_connections": 5
+      },
+      {
+        "stage": "shutdown",
+        "at": "2026-12-01T13:29:51.809218+00:00",
+        "rss_mib": 252.83,
+        "sql_compiled_cache_entries": 147,
+        "manual_display_encoded_bytes": 8021,
+        "python_threads": 5,
+        "database_connections": 5
+      }
+    ],
+    "failure": null
+  },
+  {
+    "run": "two-recovery",
+    "result": "PASS bounded recovery; immediate availability not passed",
+    "sha256": "a9e0b13d941f60295e1dcfdb7d069819e04e764e6d31d7b4bbd0b8dec43eb7d6",
+    "startup_rss": 207.79,
+    "peak_rss": 258.81,
+    "retained_rss": 252.54,
+    "final_stage": "shutdown",
+    "pool_peak": 12,
+    "database_start": 10188479,
+    "database_end": 15029951,
+    "unresolved_at_last_sample": 0,
+    "verified": 6,
+    "synthetic_submissions": 6,
+    "duplicate_identities": 0,
+    "sync_recoveries": [
+      {
+        "owner": 1,
+        "account": "ec9b95bc-c392-5340-bcc5-7a5d4cca6334",
+        "connection": "1e05c677-6147-5bde-9156-f254380233d7",
+        "seconds": 246.72280208400002,
+        "attempts": 2,
+        "cause": "LOCAL_ACCOUNT_BUDGET",
+        "result": "fresh_sync_success"
+      },
+      {
+        "owner": 0,
+        "account": "be95a0f6-37ae-55e9-9163-cb36fada05c2",
+        "connection": "d8fc96af-c394-57f4-bec1-ed41c87f6568",
+        "seconds": 247.26804160300003,
+        "attempts": 2,
+        "cause": "LOCAL_ACCOUNT_BUDGET",
+        "result": "fresh_sync_success"
+      }
+    ],
+    "chart_recoveries": 2,
+    "p95_ms": 700.66,
+    "p99_ms": 916.43,
+    "manual_p95_ms": 495.86,
+    "manual_p99_ms": 496.99,
+    "classification": {
+      "read_result:candles:RATE_LIMITED:MANUAL_CAPACITY_RESERVED": 6,
+      "read_result:symbols:RATE_LIMITED:MANUAL_CAPACITY_RESERVED": 6,
+      "read_result:quotes:RATE_LIMITED:MANUAL_CAPACITY_RESERVED": 6,
+      "admission_exception:LockNotAvailable:55P03": 5,
+      "read_result:pending-orders:RATE_LIMITED:LOCAL_ACCOUNT_BUDGET": 4
+    },
+    "stage_memory": [
+      {
+        "stage": "startup",
+        "at": "2026-12-01T13:25:02.197257+00:00",
+        "rss_mib": 207.79,
+        "sql_compiled_cache_entries": 14,
+        "manual_display_encoded_bytes": 0,
+        "python_threads": 2,
+        "database_connections": 2
+      },
+      {
+        "stage": "concurrent_sync_0",
+        "at": "2026-12-01T13:26:12.585942+00:00",
+        "rss_mib": 250.21,
+        "sql_compiled_cache_entries": 144,
+        "manual_display_encoded_bytes": 18186,
+        "python_threads": 13,
+        "database_connections": 5
+      },
+      {
+        "stage": "concurrent_sync_1",
+        "at": "2026-12-01T13:27:15.686106+00:00",
+        "rss_mib": 258.8,
+        "sql_compiled_cache_entries": 145,
+        "manual_display_encoded_bytes": 18188,
+        "python_threads": 13,
+        "database_connections": 5
+      },
+      {
+        "stage": "concurrent_sync_2",
+        "at": "2026-12-01T13:28:18.578075+00:00",
+        "rss_mib": 256.12,
+        "sql_compiled_cache_entries": 145,
+        "manual_display_encoded_bytes": 17662,
+        "python_threads": 14,
+        "database_connections": 5
+      },
+      {
+        "stage": "idle",
+        "at": "2026-12-01T13:31:22.798221+00:00",
+        "rss_mib": 252.46,
+        "sql_compiled_cache_entries": 147,
+        "manual_display_encoded_bytes": 16042,
+        "python_threads": 7,
+        "database_connections": 5
+      },
+      {
+        "stage": "shutdown",
+        "at": "2026-12-01T13:31:22.806032+00:00",
+        "rss_mib": 252.54,
+        "sql_compiled_cache_entries": 147,
+        "manual_display_encoded_bytes": 16042,
+        "python_threads": 6,
+        "database_connections": 5
+      }
+    ],
+    "failure": null
+  },
+  {
+    "run": "sustained",
+    "result": "FAIL",
+    "sha256": "14d32c90af09a7e22dad19c9372cb85985da0f8d07664ed37271846ebb1dc6f2",
+    "startup_rss": 207.78,
+    "peak_rss": 252.8,
+    "retained_rss": 252.8,
+    "final_stage": "owner0_robinhood_sync",
+    "pool_peak": 7,
+    "database_start": 10188479,
+    "database_end": 12900031,
+    "unresolved_at_last_sample": 0,
+    "verified": 4,
+    "synthetic_submissions": 4,
+    "duplicate_identities": null,
+    "sync_recoveries": [],
+    "chart_recoveries": 0,
+    "p95_ms": 335.13,
+    "p99_ms": 695.31,
+    "manual_p95_ms": 296.45,
+    "manual_p99_ms": 419.16,
+    "classification": {
+      "read_result:candles:RATE_LIMITED:MANUAL_CAPACITY_RESERVED": 5,
+      "admission_exception:LockNotAvailable:55P03": 5,
+      "read_result:symbols:RATE_LIMITED:MANUAL_CAPACITY_RESERVED": 5,
+      "read_result:quotes:RATE_LIMITED:MANUAL_CAPACITY_RESERVED": 5,
+      "read_result:pending-orders:RATE_LIMITED:LOCAL_ACCOUNT_BUDGET": 3
+    },
+    "stage_memory": [
+      {
+        "stage": "startup",
+        "at": "2026-12-01T13:31:50.611392+00:00",
+        "rss_mib": 207.78,
+        "sql_compiled_cache_entries": 14,
+        "manual_display_encoded_bytes": 0,
+        "python_threads": 2,
+        "database_connections": 2
+      },
+      {
+        "stage": "concurrent_sync_0",
+        "at": "2026-12-01T13:32:56.831258+00:00",
+        "rss_mib": 242.43,
+        "sql_compiled_cache_entries": 144,
+        "manual_display_encoded_bytes": 9093,
+        "python_threads": 8,
+        "database_connections": 5
+      },
+      {
+        "stage": "concurrent_sync_1",
+        "at": "2026-12-01T13:33:58.852288+00:00",
+        "rss_mib": 248.13,
+        "sql_compiled_cache_entries": 145,
+        "manual_display_encoded_bytes": 9094,
+        "python_threads": 9,
+        "database_connections": 5
+      },
+      {
+        "stage": "concurrent_sync_2",
+        "at": "2026-12-01T13:35:00.906564+00:00",
+        "rss_mib": 248.59,
+        "sql_compiled_cache_entries": 145,
+        "manual_display_encoded_bytes": 8831,
+        "python_threads": 9,
+        "database_connections": 5
+      },
+      {
+        "stage": "concurrent_sync_3",
+        "at": "2026-12-01T13:36:03.011861+00:00",
+        "rss_mib": 249.28,
+        "sql_compiled_cache_entries": 145,
+        "manual_display_encoded_bytes": 8831,
+        "python_threads": 8,
+        "database_connections": 5
+      }
+    ],
+    "failure": "Traceback (most recent call last):\n  File \"/work/qualification/scalability/authenticated_portfolio.py\", line 440, in <module>\n    try:asyncio.run(restart_recovery() if resume else main_run())\n        ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.13/asyncio/runners.py\", line 196, in run\n    return runner.run(main)\n           ~~~~~~~~~~^^^^^^\n  File \"/usr/local/lib/python3.13/asyncio/runners.py\", line 119, in run\n    return self._loop.run_until_complete(task)\n           ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^\n  File \"/usr/local/lib/python3.13/asyncio/base_events.py\", line 726, in run_until_complete\n    return future.result()\n           ~~~~~~~~~~~~~^^\n  File \"/work/qualification/scalability/authenticated_portfolio.py\", line 354, in main_run\n    await asyncio.gather(*(sync(c,i,p) for i,p in enumerate(portfolios)),*(foreground(c,i,p,n) for i,p in enumerate(portfolios) if os.environ.get('CIG_RESTART')!='1' or i==0),*((physical_charts(c,i,p) if os.environ.get('CIG_PHYSICAL_WORKLOAD')=='1' else charts(c,i,p)) for i,p in enumerate(portfolios)))\n  File \"/work/qualification/scalability/authenticated_portfolio.py\", line 249, in sync\n    await sync_aqua(client,i,a)\n  File \"/work/qualification/scalability/authenticated_portfolio.py\", line 228, in sync_aqua\n    assert attempts<=2,'Background synchronization exceeded bounded recovery attempts'\n           ^^^^^^^^^^^\nAssertionError: Background synchronization exceeded bounded recovery attempts\n"
+  }
+]

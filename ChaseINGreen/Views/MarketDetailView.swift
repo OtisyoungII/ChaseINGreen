@@ -63,6 +63,7 @@ struct MarketDetailView: View {
     @State private var lastLoadAttempt: Date?
     @State private var candleLoadFailed = false
     @State private var nextMarketReadAt: Date?
+    @State private var automaticRecoveryAttempts = 0
     @State private var quote: QuoteResponse?
     @State private var preTradeContext: PreTradeContextResponse?
     @State private var isLoading = false
@@ -169,6 +170,15 @@ struct MarketDetailView: View {
         .productAnalytics("chart_workspace_viewed", accessToken: accessToken)
         .task {
             await loadMarketDetail()
+        }
+        .task(id: "market-recovery-\(nextMarketReadAt?.timeIntervalSince1970 ?? 0)-\(scenePhase)") {
+            guard scenePhase == .active, let deadline = nextMarketReadAt,
+                  MarketReadRecoveryPolicy.permits(active: scenePhase == .active, failed: candleLoadFailed, attempts: automaticRecoveryAttempts) else { return }
+            do { try await Task.sleep(for: .seconds(max(0, deadline.timeIntervalSinceNow))) }
+            catch { return }
+            guard !Task.isCancelled, scenePhase == .active, candleLoadFailed else { return }
+            automaticRecoveryAttempts += 1
+            await loadMarketDetail(timeframe: selectedTimeframe)
         }
         .onChange(of: selectedTimeframe) { _, value in
             onTimeframeSelection?(value)
@@ -957,6 +967,8 @@ struct MarketDetailView: View {
                       selectedTimeframe == requestedTimeframe else { return }
                 activeLoadTimeframe = nil
                 candles = loadedCandles
+                automaticRecoveryAttempts = 0
+                nextMarketReadAt = nil
                 candlesReceivedFor = requestID
                 isLoading = false
                 await loadVerifiedContext(requestID: requestID, requestedTimeframe: requestedTimeframe)
@@ -1004,7 +1016,8 @@ struct MarketDetailView: View {
                       selectedTimeframe == requestedTimeframe else { return }
                 activeLoadTimeframe = nil
                 candleLoadFailed = true
-                nextMarketReadAt = Date().addingTimeInterval(60)
+                let providerDelay = (error as NSError).userInfo["retry_after_seconds"] as? Double ?? 0
+                nextMarketReadAt = Date().addingTimeInterval(MarketReadRecoveryPolicy.delay(providerDelay: providerDelay))
                 isLoading = false
                 if candles.isEmpty {
                     let detail = "Chart unavailable: \(error.localizedDescription)"
