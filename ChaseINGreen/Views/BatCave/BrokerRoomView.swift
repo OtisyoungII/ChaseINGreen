@@ -396,6 +396,13 @@ struct BrokerRoomView: View {
                 Text("\(manual(account) ? "Manually updated" : fresh(account) ? "Account observed" : "Last known / freshness unverified") · \(readable(observationTime(account)))")
                     .font(.caption).foregroundStyle(fresh(account) ? broker.accent : .orange)
             }
+            if let connectionID = account.brokerConnectionId {
+                TimelineView(.periodic(from: .now, by: 5)) { _ in
+                    Text(AppRefreshCoordinator.shared.providerRefreshStatus(provider: broker.rawValue,
+                        connectionID: "\(connectionID):\(account.id)", accessToken: accessToken))
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
             let metrics: [(String, Double?)] = [("Balance", account.balance), ("Equity", account.equity),
                 ("Available funds", account.availableFunds), ("Cash", account.cashBalance),
                 ("Buying power", account.buyingPower), ("Reported unrealized P/L", account.unrealizedPnl),
@@ -617,10 +624,10 @@ struct BrokerRoomView: View {
         // Explicit taps still respect the cooldown; no provider limit is increased.
         let scopeKey = "\(connectionID):\(account.id)"
         guard coordinator.beginProviderRefresh(provider: provider, connectionID: scopeKey,
-            accessToken: accessToken, maximumAge: automatic ? 90 : 60, failureCooldown: 120,
+            accessToken: accessToken, maximumAge: 90, failureCooldown: 120,
             owner: "BrokerRoom", reason: automatic ? "selected-account" : "owner-sync",
             scope: .provider(provider), force: false) else {
-            if !automatic { syncMessages[account.id] = "A refresh is already running or cooling down. Retained timestamps remain unchanged." }
+            if !automatic { syncMessages[account.id] = coordinator.providerRefreshStatus(provider: provider, connectionID: scopeKey, accessToken: accessToken) }
             return
         }
         let generation = session.sessionGeneration

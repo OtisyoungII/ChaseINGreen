@@ -451,7 +451,7 @@ struct TradeEntrySheet: View {
 
                 if let context = aquaContext {
                     Text(
-                        "\(context.directionSignal.uppercased()) • \(context.setupQuality) • grade \(context.entryGrade)"
+                        "\(context.directionSignal.uppercased()) • \(context.setupQuality) • grade \(context.gradeDisplay)"
                     )
                     .font(.system(size: 14, weight: .bold))
                     .foregroundStyle(

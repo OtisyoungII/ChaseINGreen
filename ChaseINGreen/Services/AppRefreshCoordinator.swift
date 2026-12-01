@@ -492,6 +492,19 @@ final class AppRefreshCoordinator {
         }
     }
 
+    func providerRefreshStatus(provider: String, connectionID: String, accessToken: String,
+                               maximumAge: TimeInterval = 90, failureCooldown: TimeInterval = 120) -> String {
+        let key = providerRefreshKey(provider: provider, connectionID: connectionID, accessToken: accessToken)
+        let success = providerRefreshCompletedAt[key]
+        let last = success.map { "Last completed refresh " + $0.formatted(date: .omitted, time: .standard) + ". " } ?? "No completed refresh in this app session. "
+        if providerRefreshInFlight.contains(key) { return "Refreshing this account… " + last }
+        let next = [success?.addingTimeInterval(maximumAge), providerRefreshFailedAt[key]?.addingTimeInterval(failureCooldown)].compactMap { $0 }.max()
+        if let next, next > Date() {
+            return last + "Next automatic refresh eligible at " + next.formatted(date: .omitted, time: .standard) + ". Provider observation time is shown above."
+        }
+        return last + "Ready for refresh. Provider observation time is shown above."
+    }
+
     func beginProviderRefresh(
         provider: String,
         connectionID: String,

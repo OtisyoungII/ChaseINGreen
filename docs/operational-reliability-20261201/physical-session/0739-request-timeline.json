@@ -1,0 +1,406 @@
+{
+  "source": "Read-only Render request logs",
+  "windowUTC": "2026-12-01T12:37:00Z–12:40:00Z",
+  "records": [
+    {
+      "timestamp": "2026-12-01T12:37:07.622988119Z",
+      "method": "POST",
+      "path": "/ibkr/agent/{identity}/snapshots",
+      "status": "200",
+      "requestID": "ae25f212-136c-47b4",
+      "durationMS": 348
+    },
+    {
+      "timestamp": "2026-12-01T12:37:28.085731823Z",
+      "method": "POST",
+      "path": "/ibkr/agent/{identity}/snapshots",
+      "status": "200",
+      "requestID": "8dd1b8ce-e588-4bf1",
+      "durationMS": 24
+    },
+    {
+      "timestamp": "2026-12-01T12:37:55.496230166Z",
+      "method": "GET",
+      "path": "/health",
+      "status": "200",
+      "requestID": "1f62ac86-5e91-483c",
+      "durationMS": 12
+    },
+    {
+      "timestamp": "2026-12-01T12:37:55.515573805Z",
+      "method": "GET",
+      "path": "/me",
+      "status": "200",
+      "requestID": "9d4ed3e8-b968-457a",
+      "durationMS": 31
+    },
+    {
+      "timestamp": "2026-12-01T12:37:55.606440224Z",
+      "method": "POST",
+      "path": "/admin/dashboard/events",
+      "status": "202",
+      "requestID": "975fdb31-2a5b-463a",
+      "durationMS": 125
+    },
+    {
+      "timestamp": "2026-12-01T12:37:55.843553052Z",
+      "method": "GET",
+      "path": "/quotes/RIG?freshness=active",
+      "status": "200",
+      "requestID": "ab776c67-6048-4797",
+      "durationMS": 361
+    },
+    {
+      "timestamp": "2026-12-01T12:37:55.924842851Z",
+      "method": "GET",
+      "path": "/watchlists",
+      "status": "200",
+      "requestID": "483acc62-a1a4-4bf0",
+      "durationMS": 436
+    },
+    {
+      "timestamp": "2026-12-01T12:38:00.015713833Z",
+      "method": "POST",
+      "path": "/pre-trade/context",
+      "status": "200",
+      "requestID": "71192eed-351d-4ec1",
+      "durationMS": 4530
+    },
+    {
+      "timestamp": "2026-12-01T12:38:00.019254435Z",
+      "method": "POST",
+      "path": "/trade-opportunities/analyze",
+      "status": "200",
+      "requestID": "2dda4654-0618-4062",
+      "durationMS": 4538
+    },
+    {
+      "timestamp": "2026-12-01T12:38:00.022118623Z",
+      "method": "GET",
+      "path": "/broker-accounts?include_inactive=false",
+      "status": "200",
+      "requestID": "0ef65af7-98b6-42d9",
+      "durationMS": 4533
+    },
+    {
+      "timestamp": "2026-12-01T12:38:00.023338101Z",
+      "method": "GET",
+      "path": "/trades/open",
+      "status": "200",
+      "requestID": "10a480fa-1a92-4eea",
+      "durationMS": 4536
+    },
+    {
+      "timestamp": "2026-12-01T12:38:00.534528193Z",
+      "method": "POST",
+      "path": "/trades/open/marks",
+      "status": "200",
+      "requestID": "1157fc65-3db5-40bf",
+      "durationMS": 179
+    },
+    {
+      "timestamp": "2026-12-01T12:38:00.926456721Z",
+      "method": "GET",
+      "path": "/trades/open",
+      "status": "200",
+      "requestID": "f51f8d34-0440-47d2",
+      "durationMS": 265
+    },
+    {
+      "timestamp": "2026-12-01T12:38:01.538385592Z",
+      "method": "GET",
+      "path": "/trade-stats/summary",
+      "status": "200",
+      "requestID": "201f4c7f-6ec8-4005",
+      "durationMS": 418
+    },
+    {
+      "timestamp": "2026-12-01T12:38:01.856907375Z",
+      "method": "POST",
+      "path": "/trade-alerts/",
+      "status": "409",
+      "requestID": "234d74c7-e129-4c2f",
+      "durationMS": 33
+    },
+    {
+      "timestamp": "2026-12-01T12:38:02.635487615Z",
+      "method": "GET",
+      "path": "/broker-accounts?include_inactive=true",
+      "status": "200",
+      "requestID": "23af6b92-22b4-409c",
+      "durationMS": 809
+    },
+    {
+      "timestamp": "2026-12-01T12:38:03.815776254Z",
+      "method": "GET",
+      "path": "/broker-accounts?include_inactive=true",
+      "status": "200",
+      "requestID": "4c5c7d8f-bff6-46f2",
+      "durationMS": 767
+    },
+    {
+      "timestamp": "2026-12-01T12:38:08.124724704Z",
+      "method": "GET",
+      "path": "/broker-accounts?include_inactive=true",
+      "status": "200",
+      "requestID": "665ded6e-0cf9-4b38",
+      "durationMS": 770
+    },
+    {
+      "timestamp": "2026-12-01T12:38:10.222714606Z",
+      "method": "POST",
+      "path": "/ibkr/agent/{identity}/snapshots",
+      "status": "200",
+      "requestID": "b23e6c3f-2d9d-46df",
+      "durationMS": 765
+    },
+    {
+      "timestamp": "2026-12-01T12:38:11.304783485Z",
+      "method": "POST",
+      "path": "/match-trader/sync",
+      "status": "200",
+      "requestID": "691ffff1-6329-496b",
+      "durationMS": 3034
+    },
+    {
+      "timestamp": "2026-12-01T12:38:12.336787478Z",
+      "method": "GET",
+      "path": "/broker-accounts?include_inactive=true",
+      "status": "200",
+      "requestID": "fdc21fa9-8041-47e3",
+      "durationMS": 915
+    },
+    {
+      "timestamp": "2026-12-01T12:38:12.834222655Z",
+      "method": "GET",
+      "path": "/trades/open",
+      "status": "200",
+      "requestID": "3775c3e2-1fc7-4671",
+      "durationMS": 355
+    },
+    {
+      "timestamp": "2026-12-01T12:38:29.058349443Z",
+      "method": "POST",
+      "path": "/ibkr/agent/{identity}/snapshots",
+      "status": "200",
+      "requestID": "e5290a8e-3737-4420",
+      "durationMS": 30
+    },
+    {
+      "timestamp": "2026-12-01T12:38:31.129240131Z",
+      "method": "GET",
+      "path": "/me",
+      "status": "200",
+      "requestID": "e6f24921-8633-4c8e",
+      "durationMS": 11
+    },
+    {
+      "timestamp": "2026-12-01T12:38:42.728969313Z",
+      "method": "GET",
+      "path": "/match-trader/manual-management/authorization/status?account_id=DE2E3420-A3C2-5253-AA05-51B3EAF4A94A&connection_id=B79F2A4D-34DC-5475-A32A-6F4EEE5D07C4",
+      "status": "200",
+      "requestID": "ac8f5920-e7aa-4f90",
+      "durationMS": 22
+    },
+    {
+      "timestamp": "2026-12-01T12:38:43.679522539Z",
+      "method": "GET",
+      "path": "/match-trader/manual-management/context?account_id=DE2E3420-A3C2-5253-AA05-51B3EAF4A94A&connection_id=B79F2A4D-34DC-5475-A32A-6F4EEE5D07C4&interactive=true",
+      "status": "200",
+      "requestID": "214424a1-a157-4b1c",
+      "durationMS": 852
+    },
+    {
+      "timestamp": "2026-12-01T12:38:48.322192166Z",
+      "method": "GET",
+      "path": "/broker-accounts?include_inactive=true",
+      "status": "200",
+      "requestID": "261613ac-4194-427a",
+      "durationMS": 753
+    },
+    {
+      "timestamp": "2026-12-01T12:38:48.852322262Z",
+      "method": "GET",
+      "path": "/trades/open",
+      "status": "200",
+      "requestID": "214d6569-fefe-411d",
+      "durationMS": 328
+    },
+    {
+      "timestamp": "2026-12-01T12:38:53.618506547Z",
+      "method": "GET",
+      "path": "/quotes/XAUUSD?instrument_id=XAUUSD&provider=match_trader&account_id={identity}&freshness=active",
+      "status": "200",
+      "requestID": "fd5bdb70-7961-4536",
+      "durationMS": 507
+    },
+    {
+      "timestamp": "2026-12-01T12:38:53.619869815Z",
+      "method": "POST",
+      "path": "/admin/dashboard/events",
+      "status": "202",
+      "requestID": "9702a0cf-e987-4966",
+      "durationMS": 508
+    },
+    {
+      "timestamp": "2026-12-01T12:38:53.621514897Z",
+      "method": "GET",
+      "path": "/market/candles/XAUUSD?timeframe=15m&instrument_id=XAUUSD&provider=match_trader&account_id={identity}",
+      "status": "429",
+      "requestID": "254a096a-991e-4a6d",
+      "durationMS": 508
+    },
+    {
+      "timestamp": "2026-12-01T12:38:53.712379604Z",
+      "method": "POST",
+      "path": "/pre-trade/context",
+      "status": "200",
+      "requestID": "121b7a5f-799d-4c6d",
+      "durationMS": 601
+    },
+    {
+      "timestamp": "2026-12-01T12:39:00.135304469Z",
+      "method": "POST",
+      "path": "/pre-trade/context",
+      "status": "200",
+      "requestID": "472a05c9-3c15-4633",
+      "durationMS": 838
+    },
+    {
+      "timestamp": "2026-12-01T12:39:00.217722662Z",
+      "method": "GET",
+      "path": "/market/candles/XAUUSD?timeframe=15m&instrument_id=XAUUSD&provider=match_trader&account_id={identity}",
+      "status": "429",
+      "requestID": "992d3063-6b16-46e6",
+      "durationMS": 915
+    },
+    {
+      "timestamp": "2026-12-01T12:39:00.221466938Z",
+      "method": "GET",
+      "path": "/quotes/XAUUSD?instrument_id=XAUUSD&provider=match_trader&account_id={identity}&freshness=active",
+      "status": "200",
+      "requestID": "2a82de43-ce86-41d3",
+      "durationMS": 915
+    },
+    {
+      "timestamp": "2026-12-01T12:39:03.714687257Z",
+      "method": "POST",
+      "path": "/pre-trade/context",
+      "status": "200",
+      "requestID": "adfc22cc-89bc-4082",
+      "durationMS": 256
+    },
+    {
+      "timestamp": "2026-12-01T12:39:03.735302609Z",
+      "method": "GET",
+      "path": "/market/candles/XAUUSD?timeframe=1h&instrument_id=XAUUSD&provider=match_trader&account_id={identity}",
+      "status": "429",
+      "requestID": "d2cf5d1d-b238-4561",
+      "durationMS": 274
+    },
+    {
+      "timestamp": "2026-12-01T12:39:10.200777914Z",
+      "method": "GET",
+      "path": "/me",
+      "status": "200",
+      "requestID": "dba3ae8e-526c-4e64",
+      "durationMS": 201
+    },
+    {
+      "timestamp": "2026-12-01T12:39:10.512556636Z",
+      "method": "GET",
+      "path": "/market/candles/XAUUSD?timeframe=1h&instrument_id=XAUUSD&provider=match_trader&account_id={identity}",
+      "status": "429",
+      "requestID": "0c20e7de-016d-4865",
+      "durationMS": 508
+    },
+    {
+      "timestamp": "2026-12-01T12:39:10.514600722Z",
+      "method": "GET",
+      "path": "/quotes/XAUUSD?instrument_id=XAUUSD&provider=match_trader&account_id={identity}&freshness=active",
+      "status": "200",
+      "requestID": "184c99a5-ff66-46d3",
+      "durationMS": 508
+    },
+    {
+      "timestamp": "2026-12-01T12:39:10.539041367Z",
+      "method": "POST",
+      "path": "/pre-trade/context",
+      "status": "200",
+      "requestID": "9d63b36a-dd88-4833",
+      "durationMS": 538
+    },
+    {
+      "timestamp": "2026-12-01T12:39:12.725025131Z",
+      "method": "POST",
+      "path": "/ibkr/agent/{identity}/snapshots",
+      "status": "200",
+      "requestID": "e5be45a9-1fdb-40ff",
+      "durationMS": 422
+    },
+    {
+      "timestamp": "2026-12-01T12:39:17.302095743Z",
+      "method": "GET",
+      "path": "/quotes/XAUUSD?instrument_id=XAUUSD&provider=match_trader&account_id={identity}&freshness=active",
+      "status": "200",
+      "requestID": "81246818-0971-4e48",
+      "durationMS": 456
+    },
+    {
+      "timestamp": "2026-12-01T12:39:17.303779372Z",
+      "method": "GET",
+      "path": "/market/candles/XAUUSD?timeframe=1h&instrument_id=XAUUSD&provider=match_trader&account_id={identity}",
+      "status": "429",
+      "requestID": "d8e8f626-c6b7-4299",
+      "durationMS": 456
+    },
+    {
+      "timestamp": "2026-12-01T12:39:17.326559992Z",
+      "method": "POST",
+      "path": "/pre-trade/context",
+      "status": "200",
+      "requestID": "12431abb-77e4-431c",
+      "durationMS": 475
+    },
+    {
+      "timestamp": "2026-12-01T12:39:23.290716411Z",
+      "method": "GET",
+      "path": "/market/candles/XAUUSD?timeframe=1h&instrument_id=XAUUSD&provider=match_trader&account_id={identity}",
+      "status": "499",
+      "requestID": "ee88757b-6b7c-4506",
+      "durationMS": 96
+    },
+    {
+      "timestamp": "2026-12-01T12:39:23.295581486Z",
+      "method": "POST",
+      "path": "/pre-trade/context",
+      "status": "499",
+      "requestID": "ace3f01a-d78a-4ebf",
+      "durationMS": 101
+    },
+    {
+      "timestamp": "2026-12-01T12:39:23.703184029Z",
+      "method": "GET",
+      "path": "/quotes/XAUUSD?instrument_id=XAUUSD&provider=match_trader&account_id={identity}&freshness=active",
+      "status": "200",
+      "requestID": "ac9bf487-f4d8-4a6f",
+      "durationMS": 508
+    },
+    {
+      "timestamp": "2026-12-01T12:39:30.391261853Z",
+      "method": "POST",
+      "path": "/ibkr/agent/{identity}/snapshots",
+      "status": "200",
+      "requestID": "0b4918b2-c819-43b2",
+      "durationMS": 22
+    },
+    {
+      "timestamp": "2026-12-01T12:40:14.042100568Z",
+      "method": "POST",
+      "path": "/ibkr/agent/{identity}/snapshots",
+      "status": "200",
+      "requestID": "07ccaf8d-148f-4c6d",
+      "durationMS": 366
+    }
+  ]
+}

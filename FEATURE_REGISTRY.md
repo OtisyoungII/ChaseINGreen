@@ -451,3 +451,7 @@ Production07:16:03 Sync returned200;07:16:18 and07:16:22 management/context retu
 All owner-reported failures remain open: rejected partial-close false unresolved state; selected-account adaptive sync and capacity; Aqua Analyze rate limit; Kraken Purse stale; Kraken Business missing fields/isolation; Robinhood Sync/holdings and wrong broker text; IBKR timestamps; indicator/timeframe crashes; complete manual lifecycle/economics; Copy Trader lifecycle/mapping; RSS attribution; staged portfolio capacity; twelve-step physical acceptance. No build or synthetic test closes physical acceptance. See docs/operational-reliability-20261201/REGISTER.md and OWNER_REQUIREMENTS.md for individual requirements, evidence and affected components. No deployment, installation or live execution authorized.
 
 Final staged1/2/5synthetic results and unresolved physical/provider gates: [operational summary](docs/operational-reliability-20261201/SUMMARY.md). No deployment or installation; physical acceptance OPEN.
+
+### December 1 07:39 physical evidence correction
+
+Broker Room foreground snapshots and XAUUSD MarketDetail: physical FAIL, recovery pending. Existing controls/components retained. Scoped admission accounting, visible refresh eligibility, explicit unavailable chart/analysis and adaptive badges under local qualification; no new worker or account enrollment. Full-account refresh remains bounded at 90 seconds and is not continuous exposure monitoring. See docs/operational-reliability-20261201/PHYSICAL_FAILURE_0739.md. Crash acceptance remains OPEN.
