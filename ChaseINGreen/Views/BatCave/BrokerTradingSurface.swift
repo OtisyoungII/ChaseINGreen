@@ -6,7 +6,9 @@ struct BrokerTradingSurface: View {
     let account: BrokerAccountResponse
     let positions: [LoggedTradeResponse]
     @ObservedObject private var session = AuthSessionCoordinator.shared
+    @Environment(\.scenePhase) private var scenePhase
     @State private var visible = false
+    @State private var reloadRevision = 0
     @State private var prepared = false
     @State private var loading = false
     @State private var intent = BrokerWorkspaceIntent()
@@ -32,7 +34,7 @@ struct BrokerTradingSurface: View {
     private var manual: Bool { account.sourceMode == "manual" || (account.sourceMode == nil && account.lastManualUpdateAt != nil) }
     private var chosen: Instrument? { instruments.first { $0.id == selected } }
     private var chartKey: String? {
-        guard let selected, let timeframe else { return nil }
+        guard visible, scenePhase == .active, prepared, let selected, let timeframe else { return nil }
         return "\(account.id)|\(selected)|\(timeframe)"
     }
 
@@ -44,7 +46,7 @@ struct BrokerTradingSurface: View {
             Text(status).font(.caption).foregroundStyle(.secondary)
             if loading { ProgressView("Preparing selected account…") }
             Button("Reload account instruments", systemImage: "arrow.clockwise") {
-                Task { await prepare() }
+                prepared = false; reloadRevision &+= 1
             }
             .buttonStyle(.bordered)
             .disabled(loading)
@@ -125,9 +127,10 @@ struct BrokerTradingSurface: View {
                     .id("ticket|\(session.sessionGeneration)|\(account.id)|\(connection)")
             } else { Text("Select an exact account and supported instrument first.").padding() }
         }
-        .onScrollVisibilityChange(threshold: 0.1) { value in if value { visible = true } }
-        .task(id: visible) {
-            guard visible, !prepared, BrokerRoomAccessPolicy.permits(session.capabilityProfile) else { return }
+        .onScrollVisibilityChange(threshold: 0.1) { visible = $0 }
+        .onDisappear { visible = false }
+        .task(id: "\(visible):\(scenePhase):\(reloadRevision)") {
+            guard visible, scenePhase == .active, !prepared, !Task.isCancelled, BrokerRoomAccessPolicy.permits(session.capabilityProfile) else { return }
             _ = intent.entered(account: account.id.uuidString)
             guard intent.workspaceVisible() == .instruments else { return }
             await prepare()
@@ -153,6 +156,7 @@ struct BrokerTradingSurface: View {
     }
 
     @MainActor private func prepare() async {
+        guard visible, scenePhase == .active, !loading, !Task.isCancelled else { return }
         loading = true
         defer { loading = false }
         let generation = session.sessionGeneration
@@ -163,6 +167,7 @@ struct BrokerTradingSurface: View {
             var result: [Instrument] = []
             var message: String
             var retainedOrders: [RHOrder]?
+            var ticketInstruments: [MatchTraderInstrument] = []
             if manual {
                 message = "Manual records: no provider universe, live synchronization or API execution."
             } else if provider == "kraken" {
@@ -177,7 +182,7 @@ struct BrokerTradingSurface: View {
             } else if provider == "matchtrader" {
                 let response = try await APIService.shared.fetchMatchTraderInstruments(accountId: account.accountId, accessToken: accessToken, canonicalAccountID: account.id, connectionID: account.brokerConnectionId)
                 guard response.success != false, response.accountId == account.accountId else { throw CancellationError() }
-                aquaTicketInstruments = response.instruments ?? []
+                ticketInstruments = response.instruments ?? []
                 result = (response.instruments ?? []).map {
                     Instrument(id: $0.symbol, label: $0.displayName ?? $0.symbol, symbol: $0.symbol,
                         mechanics: "\($0.group ?? "Class unavailable") · minimum volume \($0.minimumVolume.map(String.init(describing:)) ?? "unavailable") · step \($0.volumeStep.map(String.init(describing:)) ?? "unavailable"). Volume must not be treated as futures contracts; contract economics require qualified metadata.",
@@ -206,16 +211,15 @@ struct BrokerTradingSurface: View {
                 }
                 message = "Only instruments in this account’s retained positions are shown. Full provider discovery is unavailable for this account binding. Execution eligibility is separate."
             }
-            guard !Task.isCancelled, session.isCurrentSession(generation) else { return }
+            guard !Task.isCancelled, visible, scenePhase == .active, session.isCurrentSession(generation) else { return }
             var ids = Set<String>()
             instruments = result.filter { ids.insert($0.id).inserted }.sorted { $0.label < $1.label }
-            orders = retainedOrders; status = message; prepared = true
+            orders = retainedOrders; aquaTicketInstruments = ticketInstruments; status = message; prepared = true
             if let selected, !instruments.contains(where: { $0.id == selected }) { self.selected = nil; timeframe = nil }
             if let selected { _ = intent.selectInstrument(selected) }
             if let timeframe { _ = intent.selectTimeframe(timeframe) }
-            await loadChart()
         } catch {
-            guard !Task.isCancelled, session.isCurrentSession(generation) else { return }
+            guard !Task.isCancelled, visible, scenePhase == .active, session.isCurrentSession(generation) else { return }
             status = "Instrument preparation unavailable for this exact account. No login/reconnect or fallback account was attempted."
             prepared = true
         }

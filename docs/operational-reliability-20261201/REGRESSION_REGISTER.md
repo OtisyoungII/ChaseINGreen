@@ -6,3 +6,8 @@ December 1 screenshots: Aqua Sync running/cooldown, repeated manual freshness de
 
 ## COMPAT-01 / REL-SUSTAINED-01 / ANALYSIS-COLD-01 — OPEN
 Legacy integer-grade compatibility repaired locally; no physical acceptance. Six-phase concurrent run exceeds two-attempt Sync recovery bound after four verified synthetic operations. Real PostgreSQL cold Pre-Trade path exhausts passive quota before required H4/H1/M15 evidence. Do not mark unavailable AI as operational. See COMPATIBLE_RELEASE.md and compatible-results.json.
+
+
+## December 1 — IBKR reload / blank positions / provider presentation
+
+Owner requirement: reliable account-specific positions, history and meaningful refresh; no blank lists or Aqua instructions in IBKR. Confirmed creator-cancellation cache loss and account-selection task cancellation; corrected in shared coordinator/room/surface. Generic account schema lost snapshot provenance; optional response fields restored. 20-cycle synthetic requests 40→20, zero outstanding; backend 77 passed/1 skipped; Swift 465 executed/1 skipped/0 failed. Canonical and recovery exact-iPhone Debug builds passed. PHYSICAL OPEN: twenty real navigation cycles, memory/task instrumentation, live persisted serialization, Company worker and live execution-history parity. Mac agent history collection is disabled, unchanged. Full evidence, source and follow-up: [report](../ibkr-functional-recovery-20261201/REPORT.md). No prior physical failures closed.

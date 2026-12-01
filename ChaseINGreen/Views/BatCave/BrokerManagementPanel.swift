@@ -101,7 +101,7 @@ struct BrokerManagementPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             header
-            if canUseOfficialAqua {
+            if canUseOfficialAqua && selectedLane == .aqua {
                 NavigationLink("Aqua official API key — read-only") { AquaAPIIntakeView() }
             }
             lanePicker
@@ -1257,10 +1257,25 @@ struct BrokerManagementPanel: View {
                 message: "Personal and OES Gateways run independently. Keep each local agent running; authenticate in the Gateway browser on that machine when required."
             )
 
-            ibkrEnrollmentControls
+            if canEnrollIBKR {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Existing enrolled machines").font(.headline)
+                    ForEach(ibkrKnownConnections, id: \.connection_id) { item in
+                        VStack(alignment: .leading) {
+                            Text("\(item.label) · \(item.ownership_type ?? "Unspecified")")
+                            Text("\(item.agent_label ?? "Machine unspecified") · \(item.active ? "Enrolled" : "Inactive")")
+                                .font(.caption)
+                            Text(item.native_accounts.joined(separator: ", ")).font(.caption)
+                        }
+                    }
+                    Text("Enrollment is not proof of a fresh brokerage session. Check each account's observation time in Broker Room.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                DisclosureGroup("Enroll a new machine") { ibkrEnrollmentControls }
+            }
 
             HStack(spacing: 10) {
-                brokerButton("Check IBKR") {
+                brokerButton("Check uploaded Gateway status") {
                     let health = try await AppRefreshCoordinator.shared.ibkrHealth(
                         accessToken: accessToken
                     )
@@ -1269,21 +1284,35 @@ struct BrokerManagementPanel: View {
                         ?? "IBKR connection status checked."
                 }
 
-                brokerButton("Refresh Snapshot") {
+                brokerButton("Read latest uploaded snapshot") {
                     let result = try await APIService.shared.fullSyncIBKR(
                         accessToken: accessToken
                     )
 
                     statusMessage = result.summary
                         ?? result.headline
-                        ?? "IBKR sync attempted."
+                        ?? "Uploaded snapshot retrieved; no new Gateway collection was requested."
 
                     await onSyncComplete()
                 }
             }
         }
         // Attach authorization to the visible IBKR card, not its initially empty controls.
-        .task { canEnrollIBKR = await APIService.shared.canApproveIBKREnrollment() }
+         .task {
+            let allowed = await APIService.shared.canApproveIBKREnrollment()
+            guard !Task.isCancelled else { return }
+            canEnrollIBKR = allowed
+            if allowed {
+                do {
+                    let inventory = try await APIService.shared.ibkrOwnerConnectionInventory()
+                    guard !Task.isCancelled else { return }
+                    ibkrKnownConnections = inventory
+                } catch {
+                    guard !Task.isCancelled else { return }
+                    statusMessage = "Existing machine inventory unavailable; enrollment is unchanged."
+                }
+            }
+        }
     }
 
     // MARK: - Kraken

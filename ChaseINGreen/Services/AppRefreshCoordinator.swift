@@ -24,15 +24,7 @@ final class AppRefreshCoordinator {
     private var lastForegroundCompletion: Date?
     private var runtimeEntered = false
     private var backgroundedAt: Date?
-    private var openTradesCache: (
-        owner: String,
-        value: [LoggedTradeResponse],
-        savedAt: Date
-    )?
-    private var openTradesTask: (
-        owner: String,
-        task: Task<[LoggedTradeResponse], Error>
-    )?
+    private let openTradeSnapshots = RetainedSnapshotStore<[LoggedTradeResponse]>()
     private let accountSnapshots = RetainedSnapshotStore<[BrokerAccountResponse]>()
     private var aquaHistoryTask: (
         owner: String,
@@ -68,32 +60,12 @@ final class AppRefreshCoordinator {
         savedAt: Date
     )?
     private var krakenInstrumentTask: Task<KrakenInstrumentUniverseResponse, Error>?
-    private var ibkrHealthCache: (owner: String, value: IBKRHealthResponse, savedAt: Date)?
-    private var ibkrHealthTask: (owner: String, task: Task<IBKRHealthResponse, Error>)?
+    private let ibkrHealthSnapshots = RetainedSnapshotStore<IBKRHealthResponse>()
 
     func ibkrHealth(accessToken: String, force: Bool = false) async throws -> IBKRHealthResponse {
         let owner = APIRefreshKey.ownerScope(accessToken: accessToken)
-        if let running = ibkrHealthTask, running.owner == owner {
-            return try await running.task.value
-        }
-        if !force, let cached = ibkrHealthCache, cached.owner == owner,
-           Date().timeIntervalSince(cached.savedAt) < 30 {
-            return cached.value
-        }
-        ibkrHealthTask?.task.cancel()
-        let task = Task { try await APIService.shared.fetchIBKRHealth(accessToken: accessToken) }
-        ibkrHealthTask = (owner, task)
-        do {
-            let result = try await task.value
-            try Task.checkCancellation()
-            if ibkrHealthTask?.owner == owner {
-                ibkrHealthCache = (owner, result, Date())
-                ibkrHealthTask = nil
-            }
-            return result
-        } catch {
-            if ibkrHealthTask?.owner == owner { ibkrHealthTask = nil }
-            throw error
+        return try await ibkrHealthSnapshots.load(owner, force: force, maxAge: 30, allowRetainedOnFailure: false) {
+            try await APIService.shared.fetchIBKRHealth(accessToken: accessToken)
         }
     }
 
@@ -104,7 +76,7 @@ final class AppRefreshCoordinator {
 
     func invalidateLedgerTruth() {
         RetainedAccountSnapshot.clear()
-        openTradesTask?.task.cancel(); openTradesTask = nil; openTradesCache = nil
+        openTradeSnapshots.clear()
         accountSnapshots.clear()
         portfolioMarksTask?.task.cancel(); portfolioMarksTask = nil; portfolioMarksCache = nil
     }
@@ -121,12 +93,12 @@ final class AppRefreshCoordinator {
     func diagnosticActiveWorkSummary() -> String {
         let owners = [
             profileTask != nil ? "profile" : nil,
-            openTradesTask != nil ? "open_trades" : nil,
+            openTradeSnapshots.activeRequestCount > 0 ? "open_trades" : nil,
             aquaHistoryTask != nil ? "aqua_history" : nil,
             watchlistsTask != nil ? "watchlists" : nil,
             portfolioMarksTask != nil ? "portfolio_marks" : nil,
             krakenInstrumentTask != nil ? "kraken_instruments" : nil,
-            ibkrHealthTask != nil ? "ibkr_health" : nil,
+            ibkrHealthSnapshots.activeRequestCount > 0 ? "ibkr_health" : nil,
         ].compactMap { $0 }
         let providerOwners = providerRefreshInFlight.isEmpty
             ? [] : ["provider_refreshes=\(providerRefreshInFlight.count)"]
@@ -244,47 +216,16 @@ final class AppRefreshCoordinator {
         return profile
     }
 
-    func openTrades(
-        accessToken: String,
-        force: Bool = false
-    ) async throws -> [LoggedTradeResponse] {
+    func openTrades(accessToken: String, force: Bool = false) async throws -> [LoggedTradeResponse] {
         let revision = LedgerTruthRevision.current
         let generation = valuationGeneration
         let owner = APIRefreshKey.ownerScope(accessToken: accessToken)
-        if !force,
-           let cached = openTradesCache,
-           cached.owner == owner,
-           Date().timeIntervalSince(cached.savedAt) < portfolioFreshness {
-            return cached.value
-        }
-        if let inFlight = openTradesTask,
-           inFlight.owner == owner {
-            let value = try await inFlight.task.value
-            try Task.checkCancellation()
-            guard revision == LedgerTruthRevision.current, generation == valuationGeneration else { throw CancellationError() }
-            return value
-        }
-        openTradesTask?.task.cancel()
-        let task = Task {
+        let value = try await openTradeSnapshots.load(owner, force: force, maxAge: portfolioFreshness, allowRetainedOnFailure: false) {
             try await APIService.shared.fetchOpenTrades(accessToken: accessToken)
         }
-        openTradesTask = (owner, task)
-        do {
-            let value = try await task.value
-            try Task.checkCancellation()
-            guard revision == LedgerTruthRevision.current, generation == valuationGeneration else { throw CancellationError() }
-            if openTradesTask?.owner == owner {
-                openTradesTask = nil
-            }
-            openTradesCache = (owner, value, Date())
-            return value
-        } catch {
-            guard revision == LedgerTruthRevision.current, generation == valuationGeneration else { throw CancellationError() }
-            if openTradesTask?.owner == owner {
-                openTradesTask = nil
-            }
-            throw error
-        }
+        try Task.checkCancellation()
+        guard revision == LedgerTruthRevision.current, generation == valuationGeneration else { throw CancellationError() }
+        return value
     }
 
     func cachedBrokerAccounts(accessToken: String, includeInactive: Bool = false) -> [BrokerAccountResponse]? {
@@ -478,9 +419,7 @@ final class AppRefreshCoordinator {
                 portfolioMarksTask = nil
             }
             valuationGeneration += 1
-            openTradesTask?.task.cancel()
-            openTradesTask = nil
-            openTradesCache = nil
+            openTradeSnapshots.clear()
             portfolioMarksCache = (owner, value, Date())
             return value
         } catch {
@@ -631,19 +570,18 @@ final class AppRefreshCoordinator {
     /// last-known-good caches and broker state for a controlled resume.
     /// Explicit broker synchronization is not started or reconfigured here.
     private func suspendUIWorkForBackground() {
+        accountSnapshots.cancelPending()
         profileTask?.cancel()
         profileTask = nil
         profileTaskGeneration = nil
-        openTradesTask?.task.cancel()
-        openTradesTask = nil
+        openTradeSnapshots.cancelPending()
         watchlistsTask?.task.cancel()
         watchlistsTask = nil
         portfolioMarksTask?.task.cancel()
         portfolioMarksTask = nil
         krakenInstrumentTask?.cancel()
         krakenInstrumentTask = nil
-        ibkrHealthTask?.task.cancel()
-        ibkrHealthTask = nil
+        ibkrHealthSnapshots.cancelPending()
         valuationGeneration += 1
         print("[RefreshCoordinator] event=background action=cancel-ui-work")
     }
@@ -670,26 +608,22 @@ final class AppRefreshCoordinator {
         fullAquaSyncTasks.values.forEach { $0.cancel() }
         fullAquaSyncTasks.removeAll()
         RetainedAccountSnapshot.clear()
-        ibkrHealthTask?.task.cancel()
-        ibkrHealthTask = nil
-        ibkrHealthCache = nil
+        ibkrHealthSnapshots.clear()
         profileTask?.cancel()
         profileTask = nil
         persistedProfile = nil
         lastForegroundCompletion = nil
-        openTradesTask?.task.cancel()
+        openTradeSnapshots.clear()
         aquaHistoryTask?.task.cancel()
         watchlistsTask?.task.cancel()
         portfolioMarksTask?.task.cancel()
         krakenInstrumentTask?.cancel()
         for task in aquaPositionSyncTasks.values { task.cancel() }
-        openTradesTask = nil
         aquaHistoryTask = nil
         watchlistsTask = nil
         portfolioMarksTask = nil
         krakenInstrumentTask = nil
         krakenInstrumentCache = nil
-        openTradesCache = nil
         accountSnapshots.clear()
         aquaHistoryRetryAfter.removeAll()
         watchlistsCache = nil

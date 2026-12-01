@@ -14,6 +14,7 @@ struct BrokerRoomView: View {
     @State private var selected = 0
     @State private var expanded = false
     @State private var roomVisible = false
+    @State private var reloadRevision = 0
     @State private var accounts: [BrokerAccountResponse] = []
     @State private var positions: [LoggedTradeResponse] = []
     @State private var selectedAccounts: [String: UUID] = [:]
@@ -96,7 +97,7 @@ struct BrokerRoomView: View {
                                 Label("People, Research & Learning", systemImage: "person.2")
                             }
                         }
-                        Button("Refresh retained truth", systemImage: "arrow.clockwise") { Task { await load(force: true) } }.disabled(loading)
+                        Button("Refresh retained truth", systemImage: "arrow.clockwise") { lastRead = nil; reloadRevision &+= 1 }.disabled(loading)
                     } label: { Label("Tools", systemImage: "globe").labelStyle(.titleAndIcon).accessibilityLabel("Workstation destinations") }
                 }
             }
@@ -140,7 +141,7 @@ struct BrokerRoomView: View {
         }
         .onAppear { roomVisible = true }
         .onDisappear { roomVisible = false }
-        .task(id: "\(session.sessionGeneration):\(scenePhase):\(roomVisible):\(expanded):\(broker.rawValue):\(selectedAccounts[broker.rawValue]?.uuidString ?? "none")") {
+        .task(id: "\(session.sessionGeneration):\(scenePhase):\(roomVisible):\(expanded):\(broker.rawValue):\(selectedAccounts[broker.rawValue]?.uuidString ?? "none"):\(reloadRevision)") {
             if loadedSessionGeneration != session.sessionGeneration {
                 accounts = []; positions = []; selectedAccounts = [:]
                 groups = WorkspaceAccountGroups.read(owner: ownerScope); selectedGroup = "All groups"; accountFilter = .active
@@ -160,7 +161,9 @@ struct BrokerRoomView: View {
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: .ledgerTruthDidChange)) { _ in
-            Task { await load(force: true) }
+            guard roomVisible, scenePhase == .active else { return }
+            lastRead = nil
+            reloadRevision &+= 1
         }
         .onChange(of: session.capabilityProfile) { _, _ in
             if !permitted { accounts = []; positions = []; loaded = false; expanded = false; showingUniversal = false; showingWatchlist = false; showingMarket = false; watchSymbol = nil }
@@ -343,7 +346,7 @@ struct BrokerRoomView: View {
                     selectedSymbol: "", accessToken: accessToken,
                     focusedProvider: item.rawValue, focusedAccountID: nil,
                     onProviderSelected: { _ in }, onAccountSelected: { _, _, _ in },
-                    onConnectionDisconnected: { _, _ in }, onSyncComplete: { await load(force: true) }
+                    onConnectionDisconnected: { _, _ in }, onSyncComplete: { lastRead = nil; reloadRevision &+= 1 }
                 ).padding()
             }.navigationTitle("Broker Management").navigationBarTitleDisplayMode(.inline)
         } label: { Label("Connect / manage broker", systemImage: "link") }
@@ -355,7 +358,18 @@ struct BrokerRoomView: View {
     private func accountNavigation(_ account: BrokerAccountResponse, item: RoomBroker) -> AnyView {
         return AnyView(LazyVGrid(columns: [GridItem(.adaptive(minimum: 110), spacing: 8)], spacing: 8) {
                 NavigationLink {
-                    List { ForEach(accountPositions(account)) { position in positionRow(position) } }
+                    List {
+                        if loading && !positionsLoaded { ProgressView("Loading account positions…") }
+                        if positionReadFailed { Text("Position request failed. Retained information may be stale.").foregroundStyle(.orange) }
+                        if accountPositions(account).isEmpty && !loading {
+                            Text(!positionReadFailed && positionsLoaded && fresh(account) && account.brokerCurrentState?.currentHoldingCount == 0
+                                 ? "No holdings in the broker-confirmed fresh account snapshot."
+                                 : "Position evidence unavailable or stale; an empty list is not proof of no exposure.")
+                        }
+                        Text("Provider observed: \(readable(observationTime(account)))").font(.caption)
+                        Text("Backend received: \(readable(account.snapshotReceivedAt ?? account.brokerCurrentState?.snapshotReceivedAt))").font(.caption)
+                        ForEach(accountPositions(account)) { position in positionRow(position) }
+                    }
                         .navigationTitle("Positions · \(account.accountId)")
                 } label: { Label("Positions", systemImage: "chart.bar") }
                 if item == .aqua, ManualPositionManagementPolicy.permits(session.capabilityProfile),
@@ -368,6 +382,10 @@ struct BrokerRoomView: View {
                 NavigationLink {
                     TradingCalendarView(accessToken: accessToken, accountKey: account.id.uuidString)
                 } label: { Label("History", systemImage: "calendar") }
+                if item == .ibkr, account.historyStatus == "not_requested" {
+                    Text("Execution history is not collected by this agent. Retained history remains available.")
+                        .font(.caption).foregroundStyle(.secondary).gridCellColumns(2)
+                }
         }.buttonStyle(.bordered).lineLimit(1).minimumScaleFactor(0.85))
     }
 
@@ -412,7 +430,7 @@ struct BrokerRoomView: View {
                 if let value = metrics[index].1 { valueRow(metrics[index].0, MarketNumberFormat.currency(value, code: account.currency)) }
             }
             if metrics.allSatisfy({ $0.1 == nil }) {
-                Text("Account values have not been supplied. A verified API key alone does not establish account observation.").font(.caption)
+                Text("Account values have not been supplied. Connection status alone does not establish fresh account information.").font(.caption)
             }
             Text("Currency: \(account.currency ?? "Unavailable") · \(manual(account) ? "manual values" : "reported values, not live quotes")").font(.caption).foregroundStyle(.secondary)
             let matching = accountPositions(account)
@@ -527,7 +545,7 @@ struct BrokerRoomView: View {
         account.sourceMode == "manual" || (account.sourceMode == nil && account.lastManualUpdateAt != nil)
     }
     private func observationTime(_ account: BrokerAccountResponse) -> String? {
-        manual(account) ? account.lastManualUpdateAt : (account.lastSuccessfulSync ?? account.brokerCurrentState?.snapshotReceivedAt)
+        manual(account) ? account.lastManualUpdateAt : (account.snapshotObservedAt ?? account.lastSuccessfulSync)
     }
     private func fresh(_ account: BrokerAccountResponse) -> Bool {
         !manual(account) && BrokerRoomEvidencePolicy.isFresh(observedAt: observationTime(account), maxAge: account.brokerCurrentState?.snapshotMaxAgeSeconds, providerFresh: account.brokerCurrentState?.snapshotFresh, stale: account.stale)
@@ -577,7 +595,7 @@ struct BrokerRoomView: View {
                 Text("Total equity / exposure: unavailable. Mixed currencies, coverage and timestamps are not summed.")
                 if let error { Text(error).foregroundStyle(.orange) }
                 if positionReadFailed { Text("Latest position read failed. Retained rows are not current confirmation.").foregroundStyle(.orange) }
-                Button("Refresh retained truth", systemImage: "arrow.clockwise") { Task { await load(force: true) } }.disabled(loading)
+                Button("Refresh retained truth", systemImage: "arrow.clockwise") { lastRead = nil; reloadRevision &+= 1 }.disabled(loading)
             }
             Section { accountFilters }
             Section("Accounts") {
@@ -668,7 +686,7 @@ struct BrokerRoomView: View {
     }
 
     @MainActor private func load(force: Bool = false) async {
-        guard permitted, !loading else { return }
+        guard permitted, roomVisible, scenePhase == .active, !Task.isCancelled, !loading else { return }
         if !force, let lastRead, Date().timeIntervalSince(lastRead) < 30 { return }
         if accounts.isEmpty, let cached = AppRefreshCoordinator.shared.cachedBrokerAccounts(accessToken: accessToken, includeInactive: true) {
             accounts = cached; loaded = true
@@ -679,7 +697,14 @@ struct BrokerRoomView: View {
         // Existing customer GET paths only. No provider synchronization or polling loop.
         do {
             let result = try await AppRefreshCoordinator.shared.brokerAccounts(accessToken: accessToken, force: force, includeInactive: true)
-            guard session.isCurrentSession(generation), permitted else { return }
+            guard !Task.isCancelled, roomVisible, session.isCurrentSession(generation), permitted else { return }
+            var nextPositions: [LoggedTradeResponse]?
+            do { nextPositions = try await AppRefreshCoordinator.shared.openTrades(accessToken: accessToken, force: force) }
+            catch { if Task.isCancelled { return } }
+            guard !Task.isCancelled, roomVisible, session.isCurrentSession(generation), permitted else { return }
+            if let nextPositions {
+                positions = nextPositions; positionReadFailed = false; positionsLoaded = true
+            } else { positionReadFailed = true }
             accounts = result; loaded = true; error = nil; lastRead = Date()
             if !appliedInitialHint {
                 appliedInitialHint = true
@@ -700,18 +725,11 @@ struct BrokerRoomView: View {
                     requiresChoice: requiresAccountChoice.contains(item.rawValue))
             }
         } catch {
-            guard session.isCurrentSession(generation), permitted else { return }
+            guard !Task.isCancelled, roomVisible, session.isCurrentSession(generation), permitted else { return }
             self.error = "Account read failed. Retained evidence may be stale; connections are unchanged."
             loaded = true
         }
-        do {
-            let result = try await AppRefreshCoordinator.shared.openTrades(accessToken: accessToken, force: force)
-            guard session.isCurrentSession(generation), permitted else { return }
-            positions = result; positionReadFailed = false; positionsLoaded = true
-        } catch {
-            guard session.isCurrentSession(generation), permitted else { return }
-            positionReadFailed = true
-        }
+
     }
 
 }

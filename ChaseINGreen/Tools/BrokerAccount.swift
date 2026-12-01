@@ -39,6 +39,11 @@ struct BrokerCurrentState: Codable, Hashable {
 }
 
 struct BrokerAccountResponse: Codable, Identifiable, Hashable {
+    var snapshotObservedAt: String? = nil
+    var snapshotReceivedAt: String? = nil
+    var snapshotGeneration: String? = nil
+    var historyStatus: String? = nil
+    var historyObservedAt: String? = nil
     var accountLifecycleRevision: Int? = nil
     var workspaceState: String? = nil
     var workspaceReason: String? = nil
@@ -126,6 +131,11 @@ struct BrokerAccountResponse: Codable, Identifiable, Hashable {
     let updatedAt: String?
 
     enum CodingKeys: String, CodingKey {
+        case snapshotObservedAt = "snapshot_observed_at"
+        case snapshotReceivedAt = "snapshot_received_at"
+        case snapshotGeneration = "snapshot_generation"
+        case historyStatus = "history_status"
+        case historyObservedAt = "history_observed_at"
         case accountLifecycleRevision = "account_lifecycle_revision"
         case workspaceState = "workspace_state", workspaceReason = "workspace_reason"
         case verifiedIdentityKey = "verified_identity_key"

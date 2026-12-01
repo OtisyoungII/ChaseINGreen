@@ -76,48 +76,92 @@ final class RetainedSnapshotStore<Value> {
         let value: Value
         init(_ value: Value) { self.value = value }
     }
-    private struct Flight { let id: UUID; let task: Task<Snapshot, Error> }
+    private final class Flight {
+        let id = UUID()
+        var task: Task<Void, Never>?
+        var waiters: [UUID: CheckedContinuation<Snapshot, Error>] = [:]
+    }
     private var entries: [String: Entry] = [:]
     private var flights: [String: Flight] = [:]
     private var generation = UUID()
+    var activeRequestCount: Int { flights.count }
+    var waitingConsumerCount: Int { flights.values.reduce(0) { $0 + $1.waiters.count } }
 
     func cached(_ key: String) -> Value? { entries[key]?.value }
 
-    func clear() {
+    func cancelPending() {
         generation = UUID()
-        flights.values.forEach { $0.task.cancel() }
+        let pending = Array(flights.values)
         flights.removeAll()
-        entries.removeAll()
+        for flight in pending {
+            flight.task?.cancel()
+            for waiter in flight.waiters.values { waiter.resume(throwing: CancellationError()) }
+            flight.waiters.removeAll()
+        }
+    }
+
+    func clear() { cancelPending(); entries.removeAll() }
+
+    private func cancelWaiter(_ id: UUID, key: String, epoch: UUID) {
+        guard epoch == generation, let flight = flights[key],
+              let waiter = flight.waiters.removeValue(forKey: id) else { return }
+        waiter.resume(throwing: CancellationError())
+        if flight.waiters.isEmpty {
+            flights[key] = nil
+            flight.task?.cancel()
+        }
+    }
+
+    private func finish(_ key: String, id: UUID, epoch: UUID, result: Result<Snapshot, Error>) {
+        guard epoch == generation, let flight = flights[key], flight.id == id else { return }
+        flights[key] = nil
+        if case .success(let snapshot) = result {
+            entries[key] = Entry(value: snapshot.value, receivedAt: Date())
+            if entries.count > 8, let oldest = entries.min(by: { $0.value.receivedAt < $1.value.receivedAt })?.key {
+                entries[oldest] = nil
+            }
+        }
+        for waiter in flight.waiters.values { waiter.resume(with: result) }
+        flight.waiters.removeAll()
     }
 
     func load(_ key: String, force: Bool = false, maxAge: TimeInterval = 15,
               allowRetainedOnFailure: Bool = true,
               now: Date = Date(), fetch: @escaping @MainActor () async throws -> Value) async throws -> Value {
+        try Task.checkCancellation()
         let epoch = generation
-        if let running = flights[key] {
-            let value = try await running.task.value.value
-            guard epoch == generation else { throw CancellationError() }
-            return value
-        }
-        if !force, let entry = entries[key], now.timeIntervalSince(entry.receivedAt) < maxAge {
+        if flights[key] == nil, !force, let entry = entries[key], now.timeIntervalSince(entry.receivedAt) < maxAge {
             return entry.value
         }
-        let id = UUID()
-        let task = Task { Snapshot(try await fetch()) }
-        flights[key] = Flight(id: id, task: task)
+        let waiterID = UUID()
         do {
-            let value = try await task.value.value
+            let snapshot: Snapshot = try await withTaskCancellationHandler {
+                try await withCheckedThrowingContinuation { continuation in
+                    guard !Task.isCancelled else { continuation.resume(throwing: CancellationError()); return }
+                    if let flight = flights[key] { flight.waiters[waiterID] = continuation; return }
+                    let flight = Flight()
+                    flight.waiters[waiterID] = continuation
+                    flights[key] = flight
+                    let id = flight.id
+                    flight.task = Task { [weak self] in
+                        do {
+                            let value = try await fetch()
+                            try Task.checkCancellation()
+                            self?.finish(key, id: id, epoch: epoch, result: .success(Snapshot(value)))
+                        } catch {
+                            self?.finish(key, id: id, epoch: epoch, result: .failure(error))
+                        }
+                    }
+                }
+            } onCancel: {
+                Task { @MainActor [weak self] in self?.cancelWaiter(waiterID, key: key, epoch: epoch) }
+            }
             try Task.checkCancellation()
             guard epoch == generation else { throw CancellationError() }
-            if flights[key]?.id == id { flights[key] = nil }
-            entries[key] = Entry(value: value, receivedAt: Date())
-            if entries.count > 8, let oldest = entries.min(by: { $0.value.receivedAt < $1.value.receivedAt })?.key {
-                entries[oldest] = nil
-            }
-            return value
+            return snapshot.value
         } catch {
+            try Task.checkCancellation()
             guard epoch == generation else { throw CancellationError() }
-            if flights[key]?.id == id { flights[key] = nil }
             if allowRetainedOnFailure, !(error is CancellationError), let retained = entries[key] { return retained.value }
             throw error
         }
