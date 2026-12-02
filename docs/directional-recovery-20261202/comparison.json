@@ -1,0 +1,733 @@
+{
+  "kind": "synthetic_exhaustive_contract_comparison_not_historical_market_validation",
+  "production": "c51f06d9066bf1ceb129e1d334f080919c7f6c2c",
+  "original": "8731cc2^:_score_structure",
+  "instruments": {
+    "BTCUSD": {
+      "counts": {
+        "original_session_score": {
+          "up": 9,
+          "down": 9,
+          "sideways": 9
+        },
+        "production_direction": {
+          "up": 2,
+          "wait": 23,
+          "down": 2
+        },
+        "corrected_direction": {
+          "up": 12,
+          "down": 12,
+          "sideways": 3
+        },
+        "entry_alignment": {
+          "eligible": 4,
+          "blocked": 23
+        }
+      },
+      "cases": [
+        {
+          "closed_structure": "GGG",
+          "original_session_score": "up",
+          "production": "up",
+          "corrected": "up",
+          "entry_alignment": true,
+          "strength": "strong"
+        },
+        {
+          "closed_structure": "GGR",
+          "original_session_score": "up",
+          "production": "wait",
+          "corrected": "up",
+          "entry_alignment": false,
+          "strength": "moderate"
+        },
+        {
+          "closed_structure": "GGY",
+          "original_session_score": "up",
+          "production": "wait",
+          "corrected": "up",
+          "entry_alignment": false,
+          "strength": "moderate"
+        },
+        {
+          "closed_structure": "GRG",
+          "original_session_score": "up",
+          "production": "wait",
+          "corrected": "up",
+          "entry_alignment": false,
+          "strength": "weak"
+        },
+        {
+          "closed_structure": "GRR",
+          "original_session_score": "up",
+          "production": "wait",
+          "corrected": "up",
+          "entry_alignment": false,
+          "strength": "weak"
+        },
+        {
+          "closed_structure": "GRY",
+          "original_session_score": "up",
+          "production": "wait",
+          "corrected": "up",
+          "entry_alignment": false,
+          "strength": "weak"
+        },
+        {
+          "closed_structure": "GYG",
+          "original_session_score": "up",
+          "production": "wait",
+          "corrected": "up",
+          "entry_alignment": false,
+          "strength": "weak"
+        },
+        {
+          "closed_structure": "GYR",
+          "original_session_score": "up",
+          "production": "wait",
+          "corrected": "up",
+          "entry_alignment": false,
+          "strength": "weak"
+        },
+        {
+          "closed_structure": "GYY",
+          "original_session_score": "up",
+          "production": "wait",
+          "corrected": "up",
+          "entry_alignment": false,
+          "strength": "weak"
+        },
+        {
+          "closed_structure": "RGG",
+          "original_session_score": "down",
+          "production": "wait",
+          "corrected": "down",
+          "entry_alignment": false,
+          "strength": "weak"
+        },
+        {
+          "closed_structure": "RGR",
+          "original_session_score": "down",
+          "production": "wait",
+          "corrected": "down",
+          "entry_alignment": false,
+          "strength": "weak"
+        },
+        {
+          "closed_structure": "RGY",
+          "original_session_score": "down",
+          "production": "wait",
+          "corrected": "down",
+          "entry_alignment": false,
+          "strength": "weak"
+        },
+        {
+          "closed_structure": "RRG",
+          "original_session_score": "down",
+          "production": "wait",
+          "corrected": "down",
+          "entry_alignment": false,
+          "strength": "moderate"
+        },
+        {
+          "closed_structure": "RRR",
+          "original_session_score": "down",
+          "production": "down",
+          "corrected": "down",
+          "entry_alignment": true,
+          "strength": "strong"
+        },
+        {
+          "closed_structure": "RRY",
+          "original_session_score": "down",
+          "production": "wait",
+          "corrected": "down",
+          "entry_alignment": false,
+          "strength": "moderate"
+        },
+        {
+          "closed_structure": "RYG",
+          "original_session_score": "down",
+          "production": "wait",
+          "corrected": "down",
+          "entry_alignment": false,
+          "strength": "weak"
+        },
+        {
+          "closed_structure": "RYR",
+          "original_session_score": "down",
+          "production": "wait",
+          "corrected": "down",
+          "entry_alignment": false,
+          "strength": "weak"
+        },
+        {
+          "closed_structure": "RYY",
+          "original_session_score": "down",
+          "production": "wait",
+          "corrected": "down",
+          "entry_alignment": false,
+          "strength": "weak"
+        },
+        {
+          "closed_structure": "YGG",
+          "original_session_score": "sideways",
+          "production": "up",
+          "corrected": "up",
+          "entry_alignment": true,
+          "strength": "weak"
+        },
+        {
+          "closed_structure": "YGR",
+          "original_session_score": "sideways",
+          "production": "wait",
+          "corrected": "up",
+          "entry_alignment": false,
+          "strength": "weak"
+        },
+        {
+          "closed_structure": "YGY",
+          "original_session_score": "sideways",
+          "production": "wait",
+          "corrected": "up",
+          "entry_alignment": false,
+          "strength": "weak"
+        },
+        {
+          "closed_structure": "YRG",
+          "original_session_score": "sideways",
+          "production": "wait",
+          "corrected": "down",
+          "entry_alignment": false,
+          "strength": "weak"
+        },
+        {
+          "closed_structure": "YRR",
+          "original_session_score": "sideways",
+          "production": "down",
+          "corrected": "down",
+          "entry_alignment": true,
+          "strength": "weak"
+        },
+        {
+          "closed_structure": "YRY",
+          "original_session_score": "sideways",
+          "production": "wait",
+          "corrected": "down",
+          "entry_alignment": false,
+          "strength": "weak"
+        },
+        {
+          "closed_structure": "YYG",
+          "original_session_score": "sideways",
+          "production": "wait",
+          "corrected": "sideways",
+          "entry_alignment": false,
+          "strength": "balanced"
+        },
+        {
+          "closed_structure": "YYR",
+          "original_session_score": "sideways",
+          "production": "wait",
+          "corrected": "sideways",
+          "entry_alignment": false,
+          "strength": "balanced"
+        },
+        {
+          "closed_structure": "YYY",
+          "original_session_score": "sideways",
+          "production": "wait",
+          "corrected": "sideways",
+          "entry_alignment": false,
+          "strength": "balanced"
+        }
+      ]
+    },
+    "XAUUSD": {
+      "counts": {
+        "original_session_score": {
+          "up": 9,
+          "down": 9,
+          "sideways": 9
+        },
+        "production_direction": {
+          "up": 2,
+          "wait": 23,
+          "down": 2
+        },
+        "corrected_direction": {
+          "up": 12,
+          "down": 12,
+          "sideways": 3
+        },
+        "entry_alignment": {
+          "eligible": 4,
+          "blocked": 23
+        }
+      },
+      "cases": [
+        {
+          "closed_structure": "GGG",
+          "original_session_score": "up",
+          "production": "up",
+          "corrected": "up",
+          "entry_alignment": true,
+          "strength": "strong"
+        },
+        {
+          "closed_structure": "GGR",
+          "original_session_score": "up",
+          "production": "wait",
+          "corrected": "up",
+          "entry_alignment": false,
+          "strength": "moderate"
+        },
+        {
+          "closed_structure": "GGY",
+          "original_session_score": "up",
+          "production": "wait",
+          "corrected": "up",
+          "entry_alignment": false,
+          "strength": "moderate"
+        },
+        {
+          "closed_structure": "GRG",
+          "original_session_score": "up",
+          "production": "wait",
+          "corrected": "up",
+          "entry_alignment": false,
+          "strength": "weak"
+        },
+        {
+          "closed_structure": "GRR",
+          "original_session_score": "up",
+          "production": "wait",
+          "corrected": "up",
+          "entry_alignment": false,
+          "strength": "weak"
+        },
+        {
+          "closed_structure": "GRY",
+          "original_session_score": "up",
+          "production": "wait",
+          "corrected": "up",
+          "entry_alignment": false,
+          "strength": "weak"
+        },
+        {
+          "closed_structure": "GYG",
+          "original_session_score": "up",
+          "production": "wait",
+          "corrected": "up",
+          "entry_alignment": false,
+          "strength": "weak"
+        },
+        {
+          "closed_structure": "GYR",
+          "original_session_score": "up",
+          "production": "wait",
+          "corrected": "up",
+          "entry_alignment": false,
+          "strength": "weak"
+        },
+        {
+          "closed_structure": "GYY",
+          "original_session_score": "up",
+          "production": "wait",
+          "corrected": "up",
+          "entry_alignment": false,
+          "strength": "weak"
+        },
+        {
+          "closed_structure": "RGG",
+          "original_session_score": "down",
+          "production": "wait",
+          "corrected": "down",
+          "entry_alignment": false,
+          "strength": "weak"
+        },
+        {
+          "closed_structure": "RGR",
+          "original_session_score": "down",
+          "production": "wait",
+          "corrected": "down",
+          "entry_alignment": false,
+          "strength": "weak"
+        },
+        {
+          "closed_structure": "RGY",
+          "original_session_score": "down",
+          "production": "wait",
+          "corrected": "down",
+          "entry_alignment": false,
+          "strength": "weak"
+        },
+        {
+          "closed_structure": "RRG",
+          "original_session_score": "down",
+          "production": "wait",
+          "corrected": "down",
+          "entry_alignment": false,
+          "strength": "moderate"
+        },
+        {
+          "closed_structure": "RRR",
+          "original_session_score": "down",
+          "production": "down",
+          "corrected": "down",
+          "entry_alignment": true,
+          "strength": "strong"
+        },
+        {
+          "closed_structure": "RRY",
+          "original_session_score": "down",
+          "production": "wait",
+          "corrected": "down",
+          "entry_alignment": false,
+          "strength": "moderate"
+        },
+        {
+          "closed_structure": "RYG",
+          "original_session_score": "down",
+          "production": "wait",
+          "corrected": "down",
+          "entry_alignment": false,
+          "strength": "weak"
+        },
+        {
+          "closed_structure": "RYR",
+          "original_session_score": "down",
+          "production": "wait",
+          "corrected": "down",
+          "entry_alignment": false,
+          "strength": "weak"
+        },
+        {
+          "closed_structure": "RYY",
+          "original_session_score": "down",
+          "production": "wait",
+          "corrected": "down",
+          "entry_alignment": false,
+          "strength": "weak"
+        },
+        {
+          "closed_structure": "YGG",
+          "original_session_score": "sideways",
+          "production": "up",
+          "corrected": "up",
+          "entry_alignment": true,
+          "strength": "weak"
+        },
+        {
+          "closed_structure": "YGR",
+          "original_session_score": "sideways",
+          "production": "wait",
+          "corrected": "up",
+          "entry_alignment": false,
+          "strength": "weak"
+        },
+        {
+          "closed_structure": "YGY",
+          "original_session_score": "sideways",
+          "production": "wait",
+          "corrected": "up",
+          "entry_alignment": false,
+          "strength": "weak"
+        },
+        {
+          "closed_structure": "YRG",
+          "original_session_score": "sideways",
+          "production": "wait",
+          "corrected": "down",
+          "entry_alignment": false,
+          "strength": "weak"
+        },
+        {
+          "closed_structure": "YRR",
+          "original_session_score": "sideways",
+          "production": "down",
+          "corrected": "down",
+          "entry_alignment": true,
+          "strength": "weak"
+        },
+        {
+          "closed_structure": "YRY",
+          "original_session_score": "sideways",
+          "production": "wait",
+          "corrected": "down",
+          "entry_alignment": false,
+          "strength": "weak"
+        },
+        {
+          "closed_structure": "YYG",
+          "original_session_score": "sideways",
+          "production": "wait",
+          "corrected": "sideways",
+          "entry_alignment": false,
+          "strength": "balanced"
+        },
+        {
+          "closed_structure": "YYR",
+          "original_session_score": "sideways",
+          "production": "wait",
+          "corrected": "sideways",
+          "entry_alignment": false,
+          "strength": "balanced"
+        },
+        {
+          "closed_structure": "YYY",
+          "original_session_score": "sideways",
+          "production": "wait",
+          "corrected": "sideways",
+          "entry_alignment": false,
+          "strength": "balanced"
+        }
+      ]
+    },
+    "EURUSD": {
+      "counts": {
+        "original_session_score": {
+          "up": 9,
+          "down": 9,
+          "sideways": 9
+        },
+        "production_direction": {
+          "up": 2,
+          "wait": 23,
+          "down": 2
+        },
+        "corrected_direction": {
+          "up": 12,
+          "down": 12,
+          "sideways": 3
+        },
+        "entry_alignment": {
+          "eligible": 4,
+          "blocked": 23
+        }
+      },
+      "cases": [
+        {
+          "closed_structure": "GGG",
+          "original_session_score": "up",
+          "production": "up",
+          "corrected": "up",
+          "entry_alignment": true,
+          "strength": "strong"
+        },
+        {
+          "closed_structure": "GGR",
+          "original_session_score": "up",
+          "production": "wait",
+          "corrected": "up",
+          "entry_alignment": false,
+          "strength": "moderate"
+        },
+        {
+          "closed_structure": "GGY",
+          "original_session_score": "up",
+          "production": "wait",
+          "corrected": "up",
+          "entry_alignment": false,
+          "strength": "moderate"
+        },
+        {
+          "closed_structure": "GRG",
+          "original_session_score": "up",
+          "production": "wait",
+          "corrected": "up",
+          "entry_alignment": false,
+          "strength": "weak"
+        },
+        {
+          "closed_structure": "GRR",
+          "original_session_score": "up",
+          "production": "wait",
+          "corrected": "up",
+          "entry_alignment": false,
+          "strength": "weak"
+        },
+        {
+          "closed_structure": "GRY",
+          "original_session_score": "up",
+          "production": "wait",
+          "corrected": "up",
+          "entry_alignment": false,
+          "strength": "weak"
+        },
+        {
+          "closed_structure": "GYG",
+          "original_session_score": "up",
+          "production": "wait",
+          "corrected": "up",
+          "entry_alignment": false,
+          "strength": "weak"
+        },
+        {
+          "closed_structure": "GYR",
+          "original_session_score": "up",
+          "production": "wait",
+          "corrected": "up",
+          "entry_alignment": false,
+          "strength": "weak"
+        },
+        {
+          "closed_structure": "GYY",
+          "original_session_score": "up",
+          "production": "wait",
+          "corrected": "up",
+          "entry_alignment": false,
+          "strength": "weak"
+        },
+        {
+          "closed_structure": "RGG",
+          "original_session_score": "down",
+          "production": "wait",
+          "corrected": "down",
+          "entry_alignment": false,
+          "strength": "weak"
+        },
+        {
+          "closed_structure": "RGR",
+          "original_session_score": "down",
+          "production": "wait",
+          "corrected": "down",
+          "entry_alignment": false,
+          "strength": "weak"
+        },
+        {
+          "closed_structure": "RGY",
+          "original_session_score": "down",
+          "production": "wait",
+          "corrected": "down",
+          "entry_alignment": false,
+          "strength": "weak"
+        },
+        {
+          "closed_structure": "RRG",
+          "original_session_score": "down",
+          "production": "wait",
+          "corrected": "down",
+          "entry_alignment": false,
+          "strength": "moderate"
+        },
+        {
+          "closed_structure": "RRR",
+          "original_session_score": "down",
+          "production": "down",
+          "corrected": "down",
+          "entry_alignment": true,
+          "strength": "strong"
+        },
+        {
+          "closed_structure": "RRY",
+          "original_session_score": "down",
+          "production": "wait",
+          "corrected": "down",
+          "entry_alignment": false,
+          "strength": "moderate"
+        },
+        {
+          "closed_structure": "RYG",
+          "original_session_score": "down",
+          "production": "wait",
+          "corrected": "down",
+          "entry_alignment": false,
+          "strength": "weak"
+        },
+        {
+          "closed_structure": "RYR",
+          "original_session_score": "down",
+          "production": "wait",
+          "corrected": "down",
+          "entry_alignment": false,
+          "strength": "weak"
+        },
+        {
+          "closed_structure": "RYY",
+          "original_session_score": "down",
+          "production": "wait",
+          "corrected": "down",
+          "entry_alignment": false,
+          "strength": "weak"
+        },
+        {
+          "closed_structure": "YGG",
+          "original_session_score": "sideways",
+          "production": "up",
+          "corrected": "up",
+          "entry_alignment": true,
+          "strength": "weak"
+        },
+        {
+          "closed_structure": "YGR",
+          "original_session_score": "sideways",
+          "production": "wait",
+          "corrected": "up",
+          "entry_alignment": false,
+          "strength": "weak"
+        },
+        {
+          "closed_structure": "YGY",
+          "original_session_score": "sideways",
+          "production": "wait",
+          "corrected": "up",
+          "entry_alignment": false,
+          "strength": "weak"
+        },
+        {
+          "closed_structure": "YRG",
+          "original_session_score": "sideways",
+          "production": "wait",
+          "corrected": "down",
+          "entry_alignment": false,
+          "strength": "weak"
+        },
+        {
+          "closed_structure": "YRR",
+          "original_session_score": "sideways",
+          "production": "down",
+          "corrected": "down",
+          "entry_alignment": true,
+          "strength": "weak"
+        },
+        {
+          "closed_structure": "YRY",
+          "original_session_score": "sideways",
+          "production": "wait",
+          "corrected": "down",
+          "entry_alignment": false,
+          "strength": "weak"
+        },
+        {
+          "closed_structure": "YYG",
+          "original_session_score": "sideways",
+          "production": "wait",
+          "corrected": "sideways",
+          "entry_alignment": false,
+          "strength": "balanced"
+        },
+        {
+          "closed_structure": "YYR",
+          "original_session_score": "sideways",
+          "production": "wait",
+          "corrected": "sideways",
+          "entry_alignment": false,
+          "strength": "balanced"
+        },
+        {
+          "closed_structure": "YYY",
+          "original_session_score": "sideways",
+          "production": "wait",
+          "corrected": "sideways",
+          "entry_alignment": false,
+          "strength": "balanced"
+        }
+      ]
+    }
+  },
+  "forward_accuracy": null,
+  "favorable_adverse_excursions": null,
+  "historical_limitation": "No verified timestamped BTCUSD/XAUUSD candle corpus with forward outcomes recovered. No futures proxy substituted."
+}

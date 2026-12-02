@@ -108,7 +108,8 @@ struct MarketDecisionPresentationPolicy {
     static func preTrade(_ value: PreTradeContextResponse) -> Presentation {
         project(value.marketSemantics, legacyDirection: value.directionSignal,
                 quality: value.setupQuality, allowed: value.canEnter, trade: nil,
-                wait: !value.canEnter, avoid: nil, side: value.setupBias, requiresPlan: false)
+                wait: !value.canEnter, avoid: nil, side: value.setupBias, requiresPlan: false,
+                analyticalDirection: value.directionEvidence.map { $0.evidenceConfirmed == true ? ($0.direction ?? "unknown") : "unknown" })
     }
     static func traderOS(_ value: TraderOSResponse?) -> Presentation {
         project(value?.marketSemantics,
@@ -127,9 +128,9 @@ struct MarketDecisionPresentationPolicy {
     }
     private static func project(_ semantics: MarketDecisionSemantics?, legacyDirection: String?,
                                 quality: String?, allowed: Bool?, trade: Bool?, wait: Bool?, avoid: Bool?,
-                                side: String?, requiresPlan: Bool, legacyRegime: MarketRegimeAssessment? = nil) -> Presentation {
+                                side: String?, requiresPlan: Bool, legacyRegime: MarketRegimeAssessment? = nil, analyticalDirection: String? = nil) -> Presentation {
         let s = semantics?.version == "market_semantics_v1" ? semantics : nil
-        let thesis = direction(s?.directionalThesis ?? legacyDirection)
+        let thesis = direction(analyticalDirection ?? s?.directionalThesis ?? legacyDirection)
         let evidence = s?.evidence
         let mechanics = s?.mechanics?.version == "market_mechanics_v1" ? s?.mechanics : nil
         let frames = mechanics?.timeframes ?? []
@@ -162,5 +163,29 @@ struct MarketDecisionPresentationPolicy {
                             evidenceStatus: CustomerPresentation.dataQuality(mechanics?.confidence?.data_quality ?? evidence?.status),
                             confirmationThrough: mechanics == nil ? evidence?.confirmationThrough : nil,
                             entryConfirmed: entryConfirmed)
+    }
+}
+
+/// Structural evidence is advisory; it never grants entry or execution permission.
+struct DirectionalEvidence: Codable {
+    let direction: String?
+    let strength: String?
+    let phase: String?
+    let evidenceConfirmed: Bool?
+    let currentPressure: String?
+    let asOf: String?
+    enum CodingKeys: String, CodingKey {
+        case direction, strength, phase
+        case evidenceConfirmed = "evidence_confirmed", currentPressure = "current_pressure", asOf = "as_of"
+    }
+    var title: String {
+        guard evidenceConfirmed == true else { return "UNAVAILABLE" }
+        switch direction { case "up": return "UP · Bullish"; case "down": return "DOWN · Bearish"
+        case "sideways": return "SIDEWAYS · Mixed structure"; default: return "UNAVAILABLE" }
+    }
+    var symbol: String {
+        guard evidenceConfirmed == true else { return "questionmark.circle" }
+        switch direction { case "up": return "arrow.up.circle.fill"; case "down": return "arrow.down.circle.fill"
+        case "sideways": return "arrow.left.and.right.circle.fill"; default: return "questionmark.circle" }
     }
 }

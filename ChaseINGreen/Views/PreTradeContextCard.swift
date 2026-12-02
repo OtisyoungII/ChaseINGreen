@@ -54,6 +54,14 @@ struct PreTradeContextCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             header
+            if let evidence = context.directionEvidence {
+                Label(evidence.title, systemImage: evidence.symbol)
+                    .font(.title2.bold()).accessibilityLabel("Market direction: " + evidence.title)
+                if evidence.evidenceConfirmed == true {
+                    Text("Strength: \(evidence.strength ?? "Unavailable") · \(evidence.phase ?? "Unavailable")")
+                        .font(.caption).fixedSize(horizontal: false, vertical: true)
+                }
+            }
             if context.hasUsableMarketEvidence {
             decisionBlock
 
@@ -111,7 +119,7 @@ struct PreTradeContextCard: View {
 
             } else {
                 Text("Market evidence unavailable").font(.headline)
-                Text("A grade, directional assessment and price levels cannot be established from the available data. This is not a choppy-market assessment.")
+                Text("Complete entry evidence and a grade are unavailable. Any separately verified structural direction above is analytical context only. This is not a choppy-market assessment.")
                     .font(.callout).fixedSize(horizontal: false, vertical: true)
             }
 

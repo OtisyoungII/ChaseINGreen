@@ -86,6 +86,7 @@ struct PreTradeContextRequest: Codable {
 }
 
 struct PreTradeContextResponse: Codable, Identifiable {
+    var directionEvidence: DirectionalEvidence? = nil
     let marketSemantics: MarketDecisionSemantics?
     var id: String { symbol }
 
@@ -143,6 +144,7 @@ struct PreTradeContextResponse: Codable, Identifiable {
     
 
     enum CodingKeys: String, CodingKey {
+        case directionEvidence = "direction_evidence"
         case marketSemantics = "market_semantics"
         case symbol
         case displaySymbol = "display_symbol"

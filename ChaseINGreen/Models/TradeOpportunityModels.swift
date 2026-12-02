@@ -121,6 +121,7 @@ struct TradeOpportunityResponse: Codable {
 }
 
 struct TradeOpportunitySignalPresentation: Codable {
+    var directionEvidence: DirectionalEvidence? = nil
     let structuralThesis: String
     let currentPressure: String
     let thesisCondition: String
@@ -134,6 +135,7 @@ struct TradeOpportunitySignalPresentation: Codable {
     let candleConfirmationThrough: String?
 
     enum CodingKeys: String, CodingKey {
+        case directionEvidence = "direction_evidence"
         case structuralThesis = "structural_thesis"
         case currentPressure = "current_pressure"
         case thesisCondition = "thesis_condition"
@@ -148,7 +150,10 @@ struct TradeOpportunitySignalPresentation: Codable {
     }
 
     var allowsAuthoritativeDirection: Bool {
-        authoritativeDirection
+        if let evidence = directionEvidence {
+            return evidence.evidenceConfirmed == true && ["up", "down"].contains(evidence.direction ?? "")
+        }
+        return authoritativeDirection
             && evidenceConfirmation.lowercased() == "confirmed"
             && tradeReadiness.lowercased() == "ready"
     }

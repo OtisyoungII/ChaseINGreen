@@ -65,7 +65,13 @@ struct TradeOpportunityCard: View {
                     .clipShape(Capsule())
             }
 
-            Text(readinessText)
+            if let evidence = signal?.directionEvidence {
+                Label(evidence.title, systemImage: evidence.symbol)
+                    .font(.title2.bold()).foregroundStyle(biasColor)
+                Text("Strength: \(evidence.strength ?? "Unavailable") · \(evidence.phase ?? "Unavailable")")
+                    .font(.caption).fixedSize(horizontal: false, vertical: true)
+            }
+            Text("Entry readiness: " + readinessText)
                 .font(.system(size: 24, weight: .black, design: .rounded))
                 .foregroundStyle(readinessColor)
 

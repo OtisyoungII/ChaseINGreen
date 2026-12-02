@@ -463,3 +463,8 @@ Explicit market-evidence response contract and one bounded foreground chart reco
 ## December 1 — IBKR functional recovery (physical acceptance OPEN)
 
 Existing Broker Room → selected account → Positions/History hierarchy retained. Shared retained-read coalescing, cancellation and foreground visibility corrected; provider observation/receipt/history metadata preserved. Existing machine inventory separated from enrollment. No new polling, cache limit, grant or execution behavior. Source, entitlement boundaries, lifecycle/storage requirements, tests and provider parity gaps: [recovery report](docs/ibkr-functional-recovery-20261201/REPORT.md). No physical completion claim. Separate backlog: remove hardcoded production identities after authentication/authorization dependency review; exact frozen diagnostic exports preserve non-secret literals under explicit owner exception.
+
+
+## December 2 — Directional intelligence recovery
+
+Existing Pre-Trade/Trade Opportunity cards now decode and prominently present structural direction separately from entry readiness. Existing mechanics and structural snapshot reused; no workspace/worker/engine replacement. Gold/Secret/Admin boundaries retained; Free gated. No new persistence or network requests. Source, test evidence, historical limitations and physical steps: [directional report](docs/directional-recovery-20261202/REPORT.md). Predictive accuracy and physical acceptance remain OPEN; synthetic distributions are not market backtests.
