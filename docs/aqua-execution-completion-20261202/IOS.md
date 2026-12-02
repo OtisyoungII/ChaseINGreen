@@ -15,3 +15,7 @@ Existing New Trade explicitly sends OWNER_MANUAL; fixed quantity and optional st
 Prepared artifact: /tmp/ChaseINGreen-owner-manual-20261202.zip
 SHA-256: 285bde4ef9b2b922d23976388253e1480ed3da6807e7b63f8e51e05222e0d8d3
 No deployment, installation, broker action, grant update or automation activation. Physical acceptance remains OPEN. Entry gate approval and fresh production preflight required. Broker-confirmed owner transactions, chart-sheet visibility and history parity must be physically checked before operational acceptance.
+
+
+## December 2 physical failure correction
+Existing New Trade Review now prepares once and displays the returned preview/frozen intent together, avoiding six redundant provider reads before a sixteen-read reservation. Final owner confirmation, exact identity/session fencing, unresolved-operation guards and independent reconciliation remain intact. No replacement editor. 19 focused Swift tests passed; connected-iPhone Debug build and signature verification passed. Physical acceptance FAILED/OPEN; no corrected installation yet. Backend evidence: PHYSICAL_FAILURE_1800.md.

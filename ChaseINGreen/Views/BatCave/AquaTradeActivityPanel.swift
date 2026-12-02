@@ -1785,28 +1785,9 @@ struct AquaMarketEntrySheet: View {
                 Section("Review without submitting") {
                     Text("Review the exact account, direction, quantity and protection before submitting once. The broker validates the order. Automatic sizing is optional and does not enable execution.")
                     if stopLossText.isEmpty { Text("No stop selected. This order will not have broker-side stop protection.").foregroundStyle(.orange) }
-                    Button("Review \(side) order") {
-                        officialPreview = nil; errorMessage = nil; isWorking = true
-                        ticketTask?.cancel()
-                        let g = ticketGeneration, sessionGeneration = manualSession.sessionGeneration
-                        ticketTask = Task {
-                            defer { if ticketGeneration == g { isWorking = false } }
-                            do {
-                                let result = try await APIService.shared.previewOfficialManualTicket(scope: scope,
-                                    symbol: symbol, side: side, quantity: volumeText, orderType: officialOrderType,
-                                    stop: stopLossText, target: takeProfitText.isEmpty ? nil : takeProfitText,
-                                    activation: officialOrderType == "MARKET" ? nil : activationText,
-                                    pendingID: officialOrderType == "MARKET" || pendingID.isEmpty ? nil : pendingID, accessToken: accessToken)
-                                guard !Task.isCancelled, g == ticketGeneration,
-                                      manualSession.isCurrentSession(sessionGeneration), result.native_account_id == accountId else { return }
-                                officialPreview = result
-                            } catch {
-                                if !Task.isCancelled, g == ticketGeneration {
-                                    errorMessage = "Review blocked: \(error.localizedDescription). Nothing submitted."
-                                }
-                            }
-                        }
-                    }.buttonStyle(.bordered).disabled(isWorking || !ManualPositionManagementPolicy.permits(manualSession.capabilityProfile))
+                    Button("Review \(side) order") { prepareOfficialReview(scope) }
+                        .buttonStyle(.bordered)
+                        .disabled(isWorking || !selectedTicketFollowers.isEmpty || !recoveryChecked || !unresolvedOrders.isEmpty || !ManualPositionManagementPolicy.permits(manualSession.capabilityProfile))
                     if isWorking { ProgressView() }
                     if let errorMessage { Text(errorMessage).foregroundStyle(.orange) }
                     if let p = officialPreview {
@@ -1826,29 +1807,6 @@ struct AquaMarketEntrySheet: View {
                             Text("Financial estimates appear only when qualified. Broker acceptance does not certify compliance with your challenge rules; unavailable estimates are not zero.").font(.caption)
                         }
                         Text("Order preview — not submitted").foregroundStyle(.orange)
-                        Button("Review exact live order") {
-                            ticketTask?.cancel()
-                            let g = ticketGeneration, sessionID = manualSession.sessionGeneration
-                            isWorking = true
-                            ticketTask = Task {
-                                defer { if g == ticketGeneration { isWorking = false } }
-                                do {
-                                    let intent = try await APIService.shared.prepareOfficialManualTicket(scope: scope,
-                                        symbol: symbol, side: side, quantity: volumeText, orderType: officialOrderType,
-                                        stop: stopLossText, target: takeProfitText.isEmpty ? nil : takeProfitText,
-                                        activation: officialOrderType == "MARKET" ? nil : activationText,
-                                        pendingID: pendingID.isEmpty ? nil : pendingID, accessToken: accessToken,
-                                        priceMove: officialOrderType == "MARKET" ? confirmationPriceMove : "0",
-                                        maximumLoss: confirmationMaximumLoss.isEmpty ? nil : confirmationMaximumLoss,
-                                        maximumMargin: confirmationMaximumMargin.isEmpty ? nil : confirmationMaximumMargin)
-                                    guard !Task.isCancelled, g == ticketGeneration, manualSession.isCurrentSession(sessionID),
-                                          UUID(uuidString: intent.account_id) == scope.accountID,
-                                          UUID(uuidString: intent.connection_id) == scope.connectionID else { return }
-                                    frozenOrder = intent
-                                } catch { if g == ticketGeneration { errorMessage = "Exact order review blocked: \(error.localizedDescription). No order submitted." } }
-                            }
-                        }.buttonStyle(.bordered)
-                            .disabled(isWorking || !selectedTicketFollowers.isEmpty || !recoveryChecked || !unresolvedOrders.isEmpty || !(p.can_prepare ?? (p.account_protection?.result == "RISK_CHECK_PASSED")))
                         if let intent = frozenOrder {
                             Text("Frozen \(intent.ticket.side) \(intent.ticket.quantity) \(intent.ticket.symbol) · account \(intent.native_account_id)")
                             Text("SL \(stopLossText.isEmpty ? "none" : stopLossText) · TP \(takeProfitText.isEmpty ? "none" : takeProfitText) · expires \(intent.expires_at)")
@@ -1896,6 +1854,40 @@ struct AquaMarketEntrySheet: View {
                 .onChange(of: manualSession.sessionGeneration) { _, _ in ticketGeneration = UUID(); ticketTask?.cancel(); officialPreview = nil; frozenOrder = nil; confirmOfficial = false; recoveryChecked = false; unresolvedOrders = []; isWorking = false }
                 .onChange(of: manualScenePhase) { _, phase in if phase != .active { ticketGeneration = UUID(); ticketTask?.cancel(); officialPreview = nil; frozenOrder = nil; confirmOfficial = false; isWorking = false } }
                 .onDisappear { ticketGeneration = UUID(); ticketTask?.cancel() }
+        }
+    }
+
+    // One admitted preparation supplies both the display preview and frozen review.
+    // Confirmation still performs fresh independent broker reads; never submit here.
+    private func prepareOfficialReview(_ scope: OfficialManualTicketScope) {
+        guard !isWorking, selectedTicketFollowers.isEmpty, recoveryChecked, unresolvedOrders.isEmpty,
+              ManualPositionManagementPolicy.permits(manualSession.capabilityProfile) else { return }
+        ticketTask?.cancel()
+        officialPreview = nil; frozenOrder = nil; errorMessage = nil; isWorking = true
+        let generation = ticketGeneration, sessionID = manualSession.sessionGeneration
+        ticketTask = Task {
+            defer { if generation == ticketGeneration { isWorking = false } }
+            do {
+                let intent = try await APIService.shared.prepareOfficialManualTicket(scope: scope,
+                    symbol: symbol, side: side, quantity: volumeText, orderType: officialOrderType,
+                    stop: stopLossText, target: takeProfitText.isEmpty ? nil : takeProfitText,
+                    activation: officialOrderType == "MARKET" ? nil : activationText,
+                    pendingID: officialOrderType == "MARKET" || pendingID.isEmpty ? nil : pendingID,
+                    accessToken: accessToken,
+                    priceMove: officialOrderType == "MARKET" ? confirmationPriceMove : "0",
+                    maximumLoss: confirmationMaximumLoss.isEmpty ? nil : confirmationMaximumLoss,
+                    maximumMargin: confirmationMaximumMargin.isEmpty ? nil : confirmationMaximumMargin)
+                guard !Task.isCancelled, generation == ticketGeneration, manualSession.isCurrentSession(sessionID),
+                      UUID(uuidString: intent.account_id) == scope.accountID,
+                      UUID(uuidString: intent.connection_id) == scope.connectionID,
+                      intent.native_account_id == accountId else { return }
+                officialPreview = intent.ticket
+                frozenOrder = intent
+            } catch {
+                if !Task.isCancelled, generation == ticketGeneration {
+                    errorMessage = "Order review blocked: \(error.localizedDescription). No order submitted."
+                }
+            }
         }
     }
 
