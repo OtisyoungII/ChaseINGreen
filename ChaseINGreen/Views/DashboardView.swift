@@ -311,13 +311,15 @@ struct DashboardView: View {
         }
         let matches = trades.filter {
             ($0.canonicalAccountId == selectedDashboardAccountID || $0.brokerAccountId == account.accountId)
-                && WatchSymbol.comparisonKey($0.symbol) == WatchSymbol.comparisonKey(symbol.requestSymbol)
+                && [symbol.requestSymbol, symbol.tradeSymbol].map(WatchSymbol.comparisonKey).contains(WatchSymbol.comparisonKey($0.symbol))
         }
         let instruments = Set(matches.compactMap(\.providerPair))
         let connections = Set(matches.compactMap(\.connectionId))
         return (account.broker, selectedDashboardAccountID,
                 account.brokerConnectionId ?? (connections.count == 1 ? connections.first : nil),
-                instruments.count == 1 ? instruments.first : nil)
+                instruments.count == 1 ? instruments.first
+                    : (account.broker.lowercased().contains("aqua") || account.broker.lowercased().contains("match")
+                       ? symbol.tradeSymbol : nil))
     }
 
     private var selectedDashboardWatchlist: WatchlistResponse? {
@@ -2135,9 +2137,9 @@ struct DashboardView: View {
                 tradeOpportunityError = opportunity.error
 
                 if let value = opportunity.value,
-                   value.symbol.caseInsensitiveCompare(
-                       symbol.requestSymbol
-                   ) == .orderedSame {
+                   [symbol.requestSymbol, symbol.tradeSymbol].contains(where: {
+                       value.symbol.caseInsensitiveCompare($0) == .orderedSame
+                   }) {
                     deliverOpportunityNotification(value)
                 }
             }
@@ -2193,23 +2195,27 @@ struct DashboardView: View {
         for symbol: WatchSymbol
     ) async -> (value: PreTradeContextResponse?, error: String?) {
         guard !selectedMarketContextUnavailable else { return (nil, unavailableIBKRMessage) }
-        let requestSymbol = symbol.requestSymbol
-        guard preTradeRequestSymbol != requestSymbol else {
+        let context = marketBrokerContext(for: symbol)
+        let isOfficialInstrument = context.provider?.lowercased().contains("aqua") == true
+            || context.provider?.lowercased().contains("match") == true
+        let requestSymbol = isOfficialInstrument ? (context.instrumentID ?? symbol.tradeSymbol) : symbol.requestSymbol
+        let requestKey = [context.provider ?? "general", context.accountId ?? "", context.connectionID ?? "",
+                          context.instrumentID ?? "", requestSymbol].joined(separator: "|")
+        guard preTradeRequestSymbol != requestKey else {
             #if DEBUG
             print("[AnalysisRefresh] owner=trade_home_pretrade reason=duplicate action=coalesced symbol=\(requestSymbol)")
             #endif
             return (nil, nil)
         }
-        preTradeRequestSymbol = requestSymbol
+        preTradeRequestSymbol = requestKey
         defer {
-            if preTradeRequestSymbol == requestSymbol {
+            if preTradeRequestSymbol == requestKey {
                 preTradeRequestSymbol = nil
             }
         }
         do {
-            let context = marketBrokerContext(for: symbol)
             let request = PreTradeContextRequest(
-                symbol: symbol.requestSymbol,
+                symbol: requestSymbol,
                 broker: context.provider,
                 accountKey: context.accountId,
                 connectionID: context.connectionID,
@@ -2235,22 +2241,26 @@ struct DashboardView: View {
         for symbol: WatchSymbol
     ) async -> (value: TradeOpportunityResponse?, error: String?) {
         guard !selectedMarketContextUnavailable else { return (nil, unavailableIBKRMessage) }
-        let requestSymbol = symbol.requestSymbol
-        guard opportunityRequestSymbol != requestSymbol else {
+        let context = marketBrokerContext(for: symbol)
+        let isOfficialInstrument = context.provider?.lowercased().contains("aqua") == true
+            || context.provider?.lowercased().contains("match") == true
+        let requestSymbol = isOfficialInstrument ? (context.instrumentID ?? symbol.tradeSymbol) : symbol.requestSymbol
+        let requestKey = [context.provider ?? "general", context.accountId ?? "", context.connectionID ?? "",
+                          context.instrumentID ?? "", requestSymbol].joined(separator: "|")
+        guard opportunityRequestSymbol != requestKey else {
             print(
                 "[RefreshCoordinator] event=trade-opportunity "
                 + "action=coalesced symbol=\(requestSymbol)"
             )
             return (nil, nil)
         }
-        opportunityRequestSymbol = requestSymbol
+        opportunityRequestSymbol = requestKey
         defer {
-            if opportunityRequestSymbol == requestSymbol {
+            if opportunityRequestSymbol == requestKey {
                 opportunityRequestSymbol = nil
             }
         }
         do {
-            let context = marketBrokerContext(for: symbol)
             let value = try await APIService.shared.fetchTradeOpportunity(
                 symbol: requestSymbol,
                 broker: context.provider,
@@ -2260,7 +2270,7 @@ struct DashboardView: View {
                 accessToken: accessToken
             )
             lastOpportunityFetchTime = Date()
-            lastOpportunityFetchSymbol = requestSymbol
+            lastOpportunityFetchSymbol = symbol.requestSymbol
             return (value, nil)
         } catch {
             return (nil, error.localizedDescription)
@@ -2942,10 +2952,12 @@ struct DashboardView: View {
         isRefreshingTradeAlerts = true
         defer { isRefreshingTradeAlerts = false }
 
+        let sessionGeneration = AuthSessionCoordinator.shared.sessionGeneration
         var seen = Set<String>()
         var monitored = 0
 
         for trade in trades where trade.isOpen {
+            guard !Task.isCancelled, AuthSessionCoordinator.shared.sessionGeneration == sessionGeneration else { return }
             guard valuation(for: trade).state() == "fresh" else { continue }
             let requestID = symbolRequestID
             let key = [
@@ -2982,6 +2994,7 @@ struct DashboardView: View {
                         accessToken: accessToken
                     )
 
+                guard !Task.isCancelled, AuthSessionCoordinator.shared.sessionGeneration == sessionGeneration else { return }
                 deliverTradeNotification(
                     alert,
                     trade: trade,
@@ -3176,41 +3189,14 @@ struct DashboardView: View {
         preTradeLoading = true
         preTradeError = nil
 
-        do {
-            // Pre-trade market intelligence must never depend on Aqua,
-            // Match-Trader, an active account, or broker availability.
-            let request = PreTradeContextRequest(
-                symbol: requestedSymbol.requestSymbol,
-                broker: nil,
-                accountKey: nil,
-                useMatchTraderQuote: false,
-                matchTraderAccountID: nil,
-                includeMatchTraderTimeframes: false
-            )
-
-            let context = try await APIService.shared.fetchPreTradeContext(
-                request,
-                accessToken: accessToken
-            )
-
-            guard requestID == symbolRequestID,
-                  selectedSymbol == requestedSymbol else {
-                return
-            }
-
+        let result = await loadPreTradeContextValue(for: requestedSymbol)
+        guard requestID == symbolRequestID, selectedSymbol == requestedSymbol else { return }
+        preTradeLoading = false
+        preTradeError = result.error
+        if let context = result.value {
             preTradeContext = context
-            preTradeError = nil
-            preTradeLoading = false
             lastPreTradeFetchTime = Date()
             lastPreTradeFetchSymbol = requestedSymbol.requestSymbol
-        } catch {
-            guard requestID == symbolRequestID,
-                  selectedSymbol == requestedSymbol else {
-                return
-            }
-
-            preTradeError = error.localizedDescription
-            preTradeLoading = false
         }
     }
 
