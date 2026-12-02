@@ -1950,7 +1950,7 @@ struct AquaMarketEntrySheet: View {
             guard manualSession.isCurrentSession(sessionID), result.intent_id == intent.id,
                 UUID(uuidString: result.account_id) == scope.accountID, UUID(uuidString: result.connection_id) == scope.connectionID else { return }
             frozenOrder = nil; officialPreview = nil
-            errorMessage = result.verified ? "Broker readback verified: \(result.state)." : "Submission/readback unresolved. Check broker result; do not resubmit."
+            errorMessage = result.outcomeMessage
             await recoverOfficialOrders(scope)
         } catch {
             guard manualSession.isCurrentSession(sessionID) else { return }

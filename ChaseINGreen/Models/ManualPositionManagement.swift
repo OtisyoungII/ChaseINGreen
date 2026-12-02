@@ -39,7 +39,7 @@ enum ManualManagementAction: String, CaseIterable, Identifiable {
         case .protection: "Manage Stop Loss and Take Profit"
         case .stop: "Manage Stop Loss"
         case .target: "Manage Take Profit"
-        case .breakEven: "Move Stop to Break-Even"
+        case .breakEven: "Move Stop to Entry (before costs)"
         case .partial: "Reduce Exposure / Partial Close"
         case .close: "Close Position"
         case .cancel: "Cancel Pending Order"
@@ -88,6 +88,18 @@ struct ManualManagementContext: Decodable {
     let action_blockers: [String: [String]]?
     let unresolved: [ManualManagementPreview]
 }
+struct ManualBrokerReceipt: Decodable {
+    let http_status: Int?
+    let error_code: String?
+    let message: String
+    let automatic_retry: Bool
+}
+
+struct ManualBrokerReadback: Decodable {
+    let state: String
+    let verified: Bool
+}
+
 struct ManualManagementPreview: Decodable, Identifiable {
     var id: String { intent_id }
     let intent_id: String
@@ -103,6 +115,12 @@ struct ManualManagementPreview: Decodable, Identifiable {
     let observed_at: String
     let state: String
     let verified: Bool
+    let broker_response: ManualBrokerReceipt?
+    var outcomeMessage: String {
+        if verified { return "Broker state independently reconciled." }
+        if state == "rejected" { return (broker_response?.message ?? "Broker rejected this operation.") + " Resolve the reason before reviewing a new action. Nothing will be retried automatically." }
+        return (broker_response?.message ?? "Unresolved broker result.") + " Check broker readback; do not resubmit."
+    }
 }
 
 struct ManualManagementIntentStatus: Decodable {
@@ -211,6 +229,19 @@ struct OfficialManualOrderIntent: Decodable, Identifiable {
     let intent_id, evidence_hash, account_id, connection_id, native_account_id, expires_at, state: String
     let verified, automatic_retry, can_confirm: Bool
     let ticket: OfficialManualTicketPreview
+    let broker_response: ManualBrokerReceipt?
+    let result: ManualBrokerReadback?
+    var outcomeMessage: String {
+        if verified {
+            switch result?.state {
+            case "PENDING_VERIFIED": return "Pending order verified at the broker. It is not a confirmed fill."
+            case "FILL_AND_PROTECTION_VERIFIED": return "Broker fill and protection independently verified."
+            default: return "Broker readback verified. Check the recorded operation details."
+            }
+        }
+        if state == "rejected" { return (broker_response?.message ?? "Broker rejected this operation.") + " Resolve the reason before reviewing a new action. Nothing will be retried automatically." }
+        return (broker_response?.message ?? "Submission/readback unresolved.") + " Check broker readback; do not resubmit."
+    }
 }
 
 struct OfficialManualSizeCalculation: Decodable {

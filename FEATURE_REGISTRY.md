@@ -458,3 +458,7 @@ Broker Room foreground snapshots and XAUUSD MarketDetail: physical FAIL, recover
 
 ### Compatible reliability qualification (December 1)
 Explicit market-evidence response contract and one bounded foreground chart recovery prepared. Physical acceptance FAILED/OPEN. Long-run Sync starvation and cold multi-timeframe admission remain blocking; see COMPATIBLE_RELEASE.md. No execution or automation policy change.
+
+## Aqua execution receipt correction — December 2
+
+Existing New Trade and Manage Position display safe broker rejection and exact pending/fill readback status. No replacement screen or worker. Legacy decoding retained; entry-price break-even explicitly excludes costs. [Qualification](docs/aqua-execution-completion-20261202/IOS.md). Physical/live acceptance OPEN; not installed.

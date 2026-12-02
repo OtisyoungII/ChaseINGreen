@@ -483,8 +483,8 @@ struct ManualPositionManagementView: View {
                 accessToken: accessToken, reconcileOnly: reconcileOnly)
             guard current(g,s), ManualPositionManagementPolicy.accepts(account: account.id, connection: connection,
                 responseAccount: result.account_id, responseConnection: result.connection_id, generation: s, currentGeneration: session.sessionGeneration) else { return }
-            message = result.verified ? "Broker state independently reconciled." : "Unresolved broker result. Do not resubmit."
-            unresolved = result.verified ? nil : result; context = nil; selectedTarget = nil
+            message = result.outcomeMessage
+            unresolved = result.verified || result.state == "rejected" ? nil : result; context = nil; selectedTarget = nil
         } catch { if current(g,s) { message = "Action response: " + failure(error) + " Check saved action status; an error alone does not prove a broker submission. No automatic retry." } }
     }
 }
