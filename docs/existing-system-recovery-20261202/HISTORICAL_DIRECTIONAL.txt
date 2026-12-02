@@ -1,0 +1,17 @@
+456ccd35f5eeff6375ee6ec3f99fda3796205e63 2026-11-24T00:53:31-05:00 Repair shared market direction and explicit research evidence provenance
+b930120b274840511b9924c24d940e8c559a4a6c 2026-11-23T22:48:23-05:00 fix: share directional evidence and reassess structural challenges
+7032aaa82e1d88ff71d25856ee5e6d238291086e 2026-11-23T00:22:47-05:00 Connect Gold market truth and incremental Aqua trade history
+098f49cca3b8a5cfbf51c2a5244e495f83dbbe76 2026-11-16T11:03:12-05:00 Reconcile observation, diagnostic and research contracts after canonical integration
+7f9c2aad2f0890ab03ef675b5d6552b1c58bdb48 2026-11-16T10:51:51-05:00 merge: reconcile preserved research and private authority with release diagnostics
+9029e82130907cc9179c36931ec2fb4189574b36 2026-11-16T10:51:10-05:00 preserve: checkpoint existing OES work before canonical consolidation
+20df4bb2ef4ff6078a6955ad3aa9febaf5b07028 2026-11-16T10:51:09-05:00 preserve: checkpoint existing OES work before canonical consolidation
+7c9aa9b9c11afb5f0abe8d811f08b2f9f67ecf46 2026-10-11T22:10:39-04:00 Add production observability diagnostics
+87994f1c461c52d1463cff13eb01c4df6ad7d851 2026-09-15T12:14:01-04:00 Complete trading authority and market mechanics architecture
+18a73c6fe17f5500fc073dae61e68b6ab808fa9b 2026-09-11T17:07:29-04:00 Harden broker ownership and market decision flows
+4abf78a10a76d04c3c92f11a6fb3bfaf1a530970 2026-09-04T03:36:36-04:00 Add canonical market regime assessment
+950f3635ccf7bc80fc6c8f4d63ec5aef2c625f0f 2026-08-27T08:44:00-04:00 Fix Kraken market data timeframes and provider routing
+04a9a26224ed104b519a9a27e40ebe9d4b002d5a 2026-08-26T19:23:46-04:00 Fix Trader OS hot path and Kraken symbol resolution
+9e85ff125eb2bf362cf26479876caa8379a20796 2026-07-29T13:00:20-04:00 Add cached Aqua quote and directional trade preparation
+10b12299184d4c63c1b54b7db1c2c38a8eb8fcb8 2026-07-04T00:55:49-04:00 Improve multi timeframe direction sensitivity
+e17147c28594594a979f87e5c3d62bf13a2b7c0b 2026-06-26T16:20:02-04:00 Add multi-timeframe alignment analysis
+e49a57dd6d1c241fbb88cda406f22ba8564efb78 2026-04-24T20:19:33-04:00 additions of the macd alert system and z=vwap logic added

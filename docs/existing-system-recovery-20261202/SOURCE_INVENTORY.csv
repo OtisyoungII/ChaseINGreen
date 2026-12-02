@@ -1,0 +1,438 @@
+repository,path,category,qualification
+backend,app/services/__init__.py,service,source present; see report for traced runtime status
+backend,app/services/account_capability_service.py,service,source present; see report for traced runtime status
+backend,app/services/account_comparison_service.py,service,source present; see report for traced runtime status
+backend,app/services/account_context_service.py,service,source present; see report for traced runtime status
+backend,app/services/account_identity.py,service,source present; see report for traced runtime status
+backend,app/services/account_recommendation_service.py,service,source present; see report for traced runtime status
+backend,app/services/account_rules.py,service,source present; see report for traced runtime status
+backend,app/services/account_selection_service.py,service,source present; see report for traced runtime status
+backend,app/services/active_position_truth.py,service,source present; see report for traced runtime status
+backend,app/services/admin_operations.py,service,source present; see report for traced runtime status
+backend,app/services/admin_user_activity.py,service,source present; see report for traced runtime status
+backend,app/services/aggregate_truth.py,service,source present; see report for traced runtime status
+backend,app/services/ai_usage_service.py,service,source present; see report for traced runtime status
+backend,app/services/alert_position_authority.py,service,source present; see report for traced runtime status
+backend,app/services/apple_entitlement_verifier.py,service,source present; see report for traced runtime status
+backend,app/services/apple_subscription_service.py,service,source present; see report for traced runtime status
+backend,app/services/bounded_observation_storage.py,service,source present; see report for traced runtime status
+backend,app/services/broker_account_sync.py,service,source present; see report for traced runtime status
+backend,app/services/broker_adapter.py,service,source present; see report for traced runtime status
+backend,app/services/broker_candle_service.py,service,source present; see report for traced runtime status
+backend,app/services/broker_connection_health_service.py,service,source present; see report for traced runtime status
+backend,app/services/broker_connection_lifecycle.py,service,source present; see report for traced runtime status
+backend,app/services/broker_connection_service.py,service,source present; see report for traced runtime status
+backend,app/services/broker_context_service.py,service,source present; see report for traced runtime status
+backend,app/services/broker_credential_service.py,service,source present; see report for traced runtime status
+backend,app/services/broker_execution_service.py,service,source present; see report for traced runtime status
+backend,app/services/broker_manager.py,service,source present; see report for traced runtime status
+backend,app/services/broker_observation_collectors.py,service,source present; see report for traced runtime status
+backend,app/services/broker_observation_pipeline.py,service,source present; see report for traced runtime status
+backend,app/services/broker_observation_runtime.py,service,source present; see report for traced runtime status
+backend,app/services/broker_observation_worker.py,service,source present; see report for traced runtime status
+backend,app/services/broker_operations_view.py,service,source present; see report for traced runtime status
+backend,app/services/broker_permission_service.py,service,source present; see report for traced runtime status
+backend,app/services/broker_portfolio_service.py,service,source present; see report for traced runtime status
+backend,app/services/broker_quote_service.py,service,source present; see report for traced runtime status
+backend,app/services/broker_registry.py,service,source present; see report for traced runtime status
+backend,app/services/broker_sync_orchestrator.py,service,source present; see report for traced runtime status
+backend,app/services/broker_truth.py,service,source present; see report for traced runtime status
+backend,app/services/broker_workspace_service.py,service,source present; see report for traced runtime status
+backend,app/services/business_events.py,service,source present; see report for traced runtime status
+backend,app/services/calendar_time.py,service,source present; see report for traced runtime status
+backend,app/services/candle_pattern_service.py,service,source present; see report for traced runtime status
+backend,app/services/candlestick_pattern_detectors.py,service,source present; see report for traced runtime status
+backend,app/services/canonical_timeframe_service.py,service,source present; see report for traced runtime status
+backend,app/services/chart_levels.py,service,source present; see report for traced runtime status
+backend,app/services/chart_patterns.py,service,source present; see report for traced runtime status
+backend,app/services/crypto/coinbase_balance_service.py,service,source present; see report for traced runtime status
+backend,app/services/crypto/coinbase_client.py,service,source present; see report for traced runtime status
+backend,app/services/crypto/coinbase_positions_service.py,service,source present; see report for traced runtime status
+backend,app/services/crypto/coinbase_sync_service.py,service,source present; see report for traced runtime status
+backend,app/services/crypto/crypto_com_client.py,service,source present; see report for traced runtime status
+backend,app/services/crypto/crypto_com_sync_service.py,service,source present; see report for traced runtime status
+backend,app/services/crypto/crypto_models.py,service,source present; see report for traced runtime status
+backend,app/services/crypto/crypto_sync_service.py,service,source present; see report for traced runtime status
+backend,app/services/crypto/crypto_utils.py,service,source present; see report for traced runtime status
+backend,app/services/crypto/kraken_client.py,service,source present; see report for traced runtime status
+backend,app/services/crypto/kraken_market_data.py,service,source present; see report for traced runtime status
+backend,app/services/crypto/kraken_sync_service.py,service,source present; see report for traced runtime status
+backend,app/services/crypto/robinhood_client.py,service,source present; see report for traced runtime status
+backend,app/services/crypto/robinhood_credentials.py,service,source present; see report for traced runtime status
+backend,app/services/crypto/robinhood_execution.py,service,source present; see report for traced runtime status
+backend,app/services/crypto/robinhood_observation.py,service,source present; see report for traced runtime status
+backend,app/services/crypto/robinhood_sync_service.py,service,source present; see report for traced runtime status
+backend,app/services/current_broker_activity_service.py,service,source present; see report for traced runtime status
+backend,app/services/current_broker_identity_service.py,service,source present; see report for traced runtime status
+backend,app/services/current_holdings.py,service,source present; see report for traced runtime status
+backend,app/services/daily_levels.py,service,source present; see report for traced runtime status
+backend,app/services/decision_contract.py,service,source present; see report for traced runtime status
+backend,app/services/declared_research_universe.py,service,source present; see report for traced runtime status
+backend,app/services/durable_research_cycle.py,service,source present; see report for traced runtime status
+backend,app/services/effective_access_service.py,service,source present; see report for traced runtime status
+backend,app/services/entry_opportunity_audit_service.py,service,source present; see report for traced runtime status
+backend,app/services/entry_permission.py,service,source present; see report for traced runtime status
+backend,app/services/episode_replay.py,service,source present; see report for traced runtime status
+backend,app/services/execution_analyze_service.py,service,source present; see report for traced runtime status
+backend,app/services/execution_foundation.py,service,source present; see report for traced runtime status
+backend,app/services/execution_qualification.py,service,source present; see report for traced runtime status
+backend,app/services/execution_router_service.py,service,source present; see report for traced runtime status
+backend,app/services/feature_gate_service.py,service,source present; see report for traced runtime status
+backend,app/services/generic_forward_anchor.py,service,source present; see report for traced runtime status
+backend,app/services/ibkr/__init__.py,service,source present; see report for traced runtime status
+backend,app/services/ibkr/account.py,service,source present; see report for traced runtime status
+backend,app/services/ibkr/auth.py,service,source present; see report for traced runtime status
+backend,app/services/ibkr/bridge_service.py,service,source present; see report for traced runtime status
+backend,app/services/ibkr/client.py,service,source present; see report for traced runtime status
+backend,app/services/ibkr/enrollment_claims.py,service,source present; see report for traced runtime status
+backend,app/services/ibkr/execution_readiness.py,service,source present; see report for traced runtime status
+backend,app/services/ibkr/history.py,service,source present; see report for traced runtime status
+backend,app/services/ibkr/ibkr_sync_service.py,service,source present; see report for traced runtime status
+backend,app/services/ibkr/orders.py,service,source present; see report for traced runtime status
+backend,app/services/ibkr/positions.py,service,source present; see report for traced runtime status
+backend,app/services/instruments.py,service,source present; see report for traced runtime status
+backend,app/services/intelligence_statistics_service.py,service,source present; see report for traced runtime status
+backend,app/services/journal_service.py,service,source present; see report for traced runtime status
+backend,app/services/kraken_connection_identity_service.py,service,source present; see report for traced runtime status
+backend,app/services/kraken_current_portfolio_audit_service.py,service,source present; see report for traced runtime status
+backend,app/services/kraken_execution_capability_service.py,service,source present; see report for traced runtime status
+backend,app/services/kraken_execution_preview_service.py,service,source present; see report for traced runtime status
+backend,app/services/kraken_legacy_identity_audit_service.py,service,source present; see report for traced runtime status
+backend,app/services/kraken_presentation.py,service,source present; see report for traced runtime status
+backend,app/services/kraken_research_attention.py,service,source present; see report for traced runtime status
+backend,app/services/kraken_snapshot_service.py,service,source present; see report for traced runtime status
+backend,app/services/ledger_accounting.py,service,source present; see report for traced runtime status
+backend,app/services/legacy_evidence_catalog.py,service,source present; see report for traced runtime status
+backend,app/services/liquidity_hunt.py,service,source present; see report for traced runtime status
+backend,app/services/live_trade_monitor.py,service,source present; see report for traced runtime status
+backend,app/services/live_workspace_service.py,service,source present; see report for traced runtime status
+backend,app/services/log_privacy.py,service,source present; see report for traced runtime status
+backend,app/services/market_attention.py,service,source present; see report for traced runtime status
+backend,app/services/market_context.py,service,source present; see report for traced runtime status
+backend,app/services/market_data_router.py,service,source present; see report for traced runtime status
+backend,app/services/market_decision_contract.py,service,source present; see report for traced runtime status
+backend,app/services/market_evidence_authority.py,service,source present; see report for traced runtime status
+backend,app/services/market_intelligence_features.py,service,source present; see report for traced runtime status
+backend,app/services/market_observation.py,service,source present; see report for traced runtime status
+backend,app/services/market_path_intelligence.py,service,source present; see report for traced runtime status
+backend,app/services/market_regime_service.py,service,source present; see report for traced runtime status
+backend,app/services/market_scenarios/models.py,service,source present; see report for traced runtime status
+backend,app/services/market_scenarios.py,service,source present; see report for traced runtime status
+backend,app/services/market_state_engine.py,service,source present; see report for traced runtime status
+backend,app/services/match_trader/__init__.py,service,source present; see report for traced runtime status
+backend,app/services/match_trader/access.py,service,source present; see report for traced runtime status
+backend,app/services/match_trader/copy_qualification.py,service,source present; see report for traced runtime status
+backend,app/services/match_trader/evaluation_risk.py,service,source present; see report for traced runtime status
+backend,app/services/match_trader/first_acceptance_reserve.py,service,source present; see report for traced runtime status
+backend,app/services/match_trader/ltc_acceptance.py,service,source present; see report for traced runtime status
+backend,app/services/match_trader/management_bridge.py,service,source present; see report for traced runtime status
+backend,app/services/match_trader/manual_account_risk.py,service,source present; see report for traced runtime status
+backend,app/services/match_trader/manual_authorization.py,service,source present; see report for traced runtime status
+backend,app/services/match_trader/manual_batch.py,service,source present; see report for traced runtime status
+backend,app/services/match_trader/manual_confirmation_limits.py,service,source present; see report for traced runtime status
+backend,app/services/match_trader/manual_context_cache.py,service,source present; see report for traced runtime status
+backend,app/services/match_trader/manual_management.py,service,source present; see report for traced runtime status
+backend,app/services/match_trader/manual_risk_evidence.py,service,source present; see report for traced runtime status
+backend,app/services/match_trader/match_trader_account_sync.py,service,source present; see report for traced runtime status
+backend,app/services/match_trader/match_trader_accounts.py,service,source present; see report for traced runtime status
+backend,app/services/match_trader/match_trader_ai_bridge.py,service,source present; see report for traced runtime status
+backend,app/services/match_trader/match_trader_auth_service.py,service,source present; see report for traced runtime status
+backend,app/services/match_trader/match_trader_balance_service.py,service,source present; see report for traced runtime status
+backend,app/services/match_trader/match_trader_broker_service.py,service,source present; see report for traced runtime status
+backend,app/services/match_trader/match_trader_client.py,service,source present; see report for traced runtime status
+backend,app/services/match_trader/match_trader_closed_positions.py,service,source present; see report for traced runtime status
+backend,app/services/match_trader/match_trader_execution_service.py,service,source present; see report for traced runtime status
+backend,app/services/match_trader/match_trader_http_transport.py,service,source present; see report for traced runtime status
+backend,app/services/match_trader/match_trader_mapper.py,service,source present; see report for traced runtime status
+backend,app/services/match_trader/match_trader_models.py,service,source present; see report for traced runtime status
+backend,app/services/match_trader/match_trader_orders.py,service,source present; see report for traced runtime status
+backend,app/services/match_trader/match_trader_positions.py,service,source present; see report for traced runtime status
+backend,app/services/match_trader/match_trader_quotes.py,service,source present; see report for traced runtime status
+backend,app/services/match_trader/match_trader_session_service.py,service,source present; see report for traced runtime status
+backend,app/services/match_trader/match_trader_trader_os_bridge.py,service,source present; see report for traced runtime status
+backend,app/services/match_trader/match_trader_websocket.py,service,source present; see report for traced runtime status
+backend,app/services/match_trader/position_handoff.py,service,source present; see report for traced runtime status
+backend,app/services/match_trader/private_visibility.py,service,source present; see report for traced runtime status
+backend,app/services/match_trader/readonly/__init__.py,service,source present; see report for traced runtime status
+backend,app/services/match_trader/readonly/account_ingestion.py,service,source present; see report for traced runtime status
+backend,app/services/match_trader/readonly/account_truth.py,service,source present; see report for traced runtime status
+backend,app/services/match_trader/readonly/adapter.py,service,source present; see report for traced runtime status
+backend,app/services/match_trader/readonly/adaptive_observation.py,service,source present; see report for traced runtime status
+backend,app/services/match_trader/readonly/admission.py,service,source present; see report for traced runtime status
+backend,app/services/match_trader/readonly/api_reads.py,service,source present; see report for traced runtime status
+backend,app/services/match_trader/readonly/bound_validation.py,service,source present; see report for traced runtime status
+backend,app/services/match_trader/readonly/boundary.py,service,source present; see report for traced runtime status
+backend,app/services/match_trader/readonly/funded_context.py,service,source present; see report for traced runtime status
+backend,app/services/match_trader/readonly/history_sync.py,service,source present; see report for traced runtime status
+backend,app/services/match_trader/readonly/intake_workflow.py,service,source present; see report for traced runtime status
+backend,app/services/match_trader/readonly/manual_sampling.py,service,source present; see report for traced runtime status
+backend,app/services/match_trader/readonly/normalization.py,service,source present; see report for traced runtime status
+backend,app/services/match_trader/readonly/observation.py,service,source present; see report for traced runtime status
+backend,app/services/match_trader/readonly/qualification.py,service,source present; see report for traced runtime status
+backend,app/services/match_trader/readonly/retention.py,service,source present; see report for traced runtime status
+backend,app/services/match_trader/readonly/transport.py,service,source present; see report for traced runtime status
+backend,app/services/match_trader/readonly/universe.py,service,source present; see report for traced runtime status
+backend,app/services/match_trader/readonly/wire.py,service,source present; see report for traced runtime status
+backend,app/services/match_trader/supervised_transport.py,service,source present; see report for traced runtime status
+backend,app/services/match_trader/trader_api_execution_contract.py,service,source present; see report for traced runtime status
+backend,app/services/ml_event_service.py,service,source present; see report for traced runtime status
+backend,app/services/ml_feature_registry.py,service,source present; see report for traced runtime status
+backend,app/services/ml_learning_engine.py,service,source present; see report for traced runtime status
+backend,app/services/ml_learning_lab_service.py,service,source present; see report for traced runtime status
+backend,app/services/ml_market_observer.py,service,source present; see report for traced runtime status
+backend,app/services/ml_outcome_evaluator.py,service,source present; see report for traced runtime status
+backend,app/services/ml_pattern_discovery_service.py,service,source present; see report for traced runtime status
+backend,app/services/ml_shadow_inference_service.py,service,source present; see report for traced runtime status
+backend,app/services/ml_training_dataset_service.py,service,source present; see report for traced runtime status
+backend,app/services/ml_training_pipeline.py,service,source present; see report for traced runtime status
+backend,app/services/multi_timeframe_analysis.py,service,source present; see report for traced runtime status
+backend,app/services/observation_consolidation.py,service,source present; see report for traced runtime status
+backend,app/services/observation_read_transport.py,service,source present; see report for traced runtime status
+backend,app/services/observation_sources.py,service,source present; see report for traced runtime status
+backend,app/services/onboarding_service.py,service,source present; see report for traced runtime status
+backend,app/services/operations_control.py,service,source present; see report for traced runtime status
+backend,app/services/opportunity_activity.py,service,source present; see report for traced runtime status
+backend,app/services/opportunity_evaluation_v2.py,service,source present; see report for traced runtime status
+backend,app/services/opportunity_family_admission.py,service,source present; see report for traced runtime status
+backend,app/services/opportunity_feature_service.py,service,source present; see report for traced runtime status
+backend,app/services/opportunity_history.py,service,source present; see report for traced runtime status
+backend,app/services/opportunity_relative_performance.py,service,source present; see report for traced runtime status
+backend,app/services/opportunity_research.py,service,source present; see report for traced runtime status
+backend,app/services/opportunity_screener_service.py,service,source present; see report for traced runtime status
+backend,app/services/opportunity_universe_service.py,service,source present; see report for traced runtime status
+backend,app/services/pattern_context_detectors.py,service,source present; see report for traced runtime status
+backend,app/services/pattern_intelligence.py,service,source present; see report for traced runtime status
+backend,app/services/pattern_orchestration.py,service,source present; see report for traced runtime status
+backend,app/services/pattern_structure_detectors.py,service,source present; see report for traced runtime status
+backend,app/services/persisted_aqua_routing.py,service,source present; see report for traced runtime status
+backend,app/services/portfolio_ai_service.py,service,source present; see report for traced runtime status
+backend,app/services/portfolio_allocation_service.py,service,source present; see report for traced runtime status
+backend,app/services/portfolio_mark_service.py,service,source present; see report for traced runtime status
+backend,app/services/portfolio_market_attention.py,service,source present; see report for traced runtime status
+backend,app/services/position_management_engine.py,service,source present; see report for traced runtime status
+backend,app/services/position_size_engine.py,service,source present; see report for traced runtime status
+backend,app/services/position_survival_service.py,service,source present; see report for traced runtime status
+backend,app/services/post_recommendation_observation_service.py,service,source present; see report for traced runtime status
+backend,app/services/pre_trade_context.py,service,source present; see report for traced runtime status
+backend,app/services/pre_trade_context_builder.py,service,source present; see report for traced runtime status
+backend,app/services/pre_trade_context_service.py,service,source present; see report for traced runtime status
+backend,app/services/product_intelligence.py,service,source present; see report for traced runtime status
+backend,app/services/production_observability.py,service,source present; see report for traced runtime status
+backend,app/services/profit_protection_intelligence.py,service,source present; see report for traced runtime status
+backend,app/services/profit_protection_state.py,service,source present; see report for traced runtime status
+backend,app/services/prop_firm_rule_service.py,service,source present; see report for traced runtime status
+backend,app/services/public_market_runtime.py,service,source present; see report for traced runtime status
+backend,app/services/public_research_observation.py,service,source present; see report for traced runtime status
+backend,app/services/public_research_relationship.py,service,source present; see report for traced runtime status
+backend,app/services/public_research_shadow.py,service,source present; see report for traced runtime status
+backend,app/services/record_truth.py,service,source present; see report for traced runtime status
+backend,app/services/recovery_execution_boundary.py,service,source present; see report for traced runtime status
+backend,app/services/recovery_shadow.py,service,source present; see report for traced runtime status
+backend,app/services/release_schema_service.py,service,source present; see report for traced runtime status
+backend,app/services/render_storage_telemetry.py,service,source present; see report for traced runtime status
+backend,app/services/research_archive.py,service,source present; see report for traced runtime status
+backend,app/services/research_episode_composition.py,service,source present; see report for traced runtime status
+backend,app/services/research_evidence_contract.py,service,source present; see report for traced runtime status
+backend,app/services/research_learning.py,service,source present; see report for traced runtime status
+backend,app/services/research_ledger_service.py,service,source present; see report for traced runtime status
+backend,app/services/research_local_ledger.py,service,source present; see report for traced runtime status
+backend,app/services/research_memory.py,service,source present; see report for traced runtime status
+backend,app/services/research_memory_adapter.py,service,source present; see report for traced runtime status
+backend,app/services/research_memory_events.py,service,source present; see report for traced runtime status
+backend,app/services/research_working_set.py,service,source present; see report for traced runtime status
+backend,app/services/retrace_detection_service.py,service,source present; see report for traced runtime status
+backend,app/services/revenue_projection_service.py,service,source present; see report for traced runtime status
+backend,app/services/runtime_memory.py,service,source present; see report for traced runtime status
+backend,app/services/scanner_acquisition_coordinator.py,service,source present; see report for traced runtime status
+backend,app/services/scanner_foundation.py,service,source present; see report for traced runtime status
+backend,app/services/scanner_foundation_store.py,service,source present; see report for traced runtime status
+backend,app/services/scanner_morning_context.py,service,source present; see report for traced runtime status
+backend,app/services/scanner_official_context.py,service,source present; see report for traced runtime status
+backend,app/services/scanner_public_transport.py,service,source present; see report for traced runtime status
+backend,app/services/score_availability.py,service,source present; see report for traced runtime status
+backend,app/services/shadow_cohort.py,service,source present; see report for traced runtime status
+backend,app/services/shadow_execution.py,service,source present; see report for traced runtime status
+backend,app/services/shadow_management.py,service,source present; see report for traced runtime status
+backend,app/services/shadow_supervision.py,service,source present; see report for traced runtime status
+backend,app/services/shadow_viewer.py,service,source present; see report for traced runtime status
+backend,app/services/storage_pressure.py,service,source present; see report for traced runtime status
+backend,app/services/subscription_service.py,service,source present; see report for traced runtime status
+backend,app/services/technical_indicator_service.py,service,source present; see report for traced runtime status
+backend,app/services/technical_indicators.py,service,source present; see report for traced runtime status
+backend,app/services/thesis_transition_service.py,service,source present; see report for traced runtime status
+backend,app/services/trade_alert_engine.py,service,source present; see report for traced runtime status
+backend,app/services/trade_alert_service.py,service,source present; see report for traced runtime status
+backend,app/services/trade_approval_service.py,service,source present; see report for traced runtime status
+backend,app/services/trade_eligibility.py,service,source present; see report for traced runtime status
+backend,app/services/trade_execution_planner.py,service,source present; see report for traced runtime status
+backend,app/services/trade_intent_service.py,service,source present; see report for traced runtime status
+backend,app/services/trade_log_service.py,service,source present; see report for traced runtime status
+backend,app/services/trade_math.py,service,source present; see report for traced runtime status
+backend,app/services/trade_observation_service.py,service,source present; see report for traced runtime status
+backend,app/services/trade_opportunity_service.py,service,source present; see report for traced runtime status
+backend,app/services/trade_outcome_tracker.py,service,source present; see report for traced runtime status
+backend,app/services/trade_probability_engine.py,service,source present; see report for traced runtime status
+backend,app/services/trade_review_engine.py,service,source present; see report for traced runtime status
+backend,app/services/trade_supersession.py,service,source present; see report for traced runtime status
+backend,app/services/trade_surveillance_service.py,service,source present; see report for traced runtime status
+backend,app/services/trade_sync.py,service,source present; see report for traced runtime status
+backend,app/services/trader_brain_service.py,service,source present; see report for traced runtime status
+backend,app/services/trader_cache_service.py,service,source present; see report for traced runtime status
+backend,app/services/trader_coach_service.py,service,source present; see report for traced runtime status
+backend,app/services/trader_context_service.py,service,source present; see report for traced runtime status
+backend,app/services/trader_dashboard_service.py,service,source present; see report for traced runtime status
+backend,app/services/trader_memory_service.py,service,source present; see report for traced runtime status
+backend,app/services/trader_notification_service.py,service,source present; see report for traced runtime status
+backend,app/services/trader_orchestrator.py,service,source present; see report for traced runtime status
+backend,app/services/trader_os_engine.py,service,source present; see report for traced runtime status
+backend,app/services/trader_os_execution_service.py,service,source present; see report for traced runtime status
+backend,app/services/trader_os_public_mapper.py,service,source present; see report for traced runtime status
+backend,app/services/trader_profile_service.py,service,source present; see report for traced runtime status
+backend,app/services/trading_ai_engine.py,service,source present; see report for traced runtime status
+backend,app/services/trading_calendar_service.py,service,source present; see report for traced runtime status
+backend,app/services/trading_decision_engine.py,service,source present; see report for traced runtime status
+backend,app/services/trading_lab.py,service,source present; see report for traced runtime status
+backend,app/services/trading_lab_venues.py,service,source present; see report for traced runtime status
+backend,app/services/unified_portfolio_service.py,service,source present; see report for traced runtime status
+backend,app/services/usage_tracking_service.py,service,source present; see report for traced runtime status
+backend,app/services/user_enforcement_service.py,service,source present; see report for traced runtime status
+backend,app/services/user_sync.py,service,source present; see report for traced runtime status
+backend,app/services/utc_clock.py,service,source present; see report for traced runtime status
+backend,app/services/valuation.py,service,source present; see report for traced runtime status
+backend,app/services/weekend_market_coverage.py,service,source present; see report for traced runtime status
+backend,app/routers/__init__.py,router,source present; see report for traced runtime status
+backend,app/routers/account_capabilities.py,router,source present; see report for traced runtime status
+backend,app/routers/account_recommendations.py,router,source present; see report for traced runtime status
+backend,app/routers/account_workspace.py,router,source present; see report for traced runtime status
+backend,app/routers/admin_dashboard.py,router,source present; see report for traced runtime status
+backend,app/routers/admin_operations.py,router,source present; see report for traced runtime status
+backend,app/routers/admin_users.py,router,source present; see report for traced runtime status
+backend,app/routers/broker_accounts.py,router,source present; see report for traced runtime status
+backend,app/routers/broker_connections.py,router,source present; see report for traced runtime status
+backend,app/routers/broker_portfolio.py,router,source present; see report for traced runtime status
+backend,app/routers/broker_workspace.py,router,source present; see report for traced runtime status
+backend,app/routers/crypto_brokers.py,router,source present; see report for traced runtime status
+backend,app/routers/debug.py,router,source present; see report for traced runtime status
+backend,app/routers/execution.py,router,source present; see report for traced runtime status
+backend,app/routers/ibkr.py,router,source present; see report for traced runtime status
+backend,app/routers/market_data.py,router,source present; see report for traced runtime status
+backend,app/routers/match_trader.py,router,source present; see report for traced runtime status
+backend,app/routers/match_trader_auth.py,router,source present; see report for traced runtime status
+backend,app/routers/match_trader_manual.py,router,source present; see report for traced runtime status
+backend,app/routers/match_trader_readonly.py,router,source present; see report for traced runtime status
+backend,app/routers/me.py,router,source present; see report for traced runtime status
+backend,app/routers/ml_insights.py,router,source present; see report for traced runtime status
+backend,app/routers/ml_observer.py,router,source present; see report for traced runtime status
+backend,app/routers/ml_outcome.py,router,source present; see report for traced runtime status
+backend,app/routers/ml_pipeline.py,router,source present; see report for traced runtime status
+backend,app/routers/opportunity_screener.py,router,source present; see report for traced runtime status
+backend,app/routers/position_management.py,router,source present; see report for traced runtime status
+backend,app/routers/position_size.py,router,source present; see report for traced runtime status
+backend,app/routers/pre_trade.py,router,source present; see report for traced runtime status
+backend,app/routers/profit_protection.py,router,source present; see report for traced runtime status
+backend,app/routers/prop_firm_rules.py,router,source present; see report for traced runtime status
+backend,app/routers/quotes.py,router,source present; see report for traced runtime status
+backend,app/routers/robinhood_execution.py,router,source present; see report for traced runtime status
+backend,app/routers/robinhood_readonly.py,router,source present; see report for traced runtime status
+backend,app/routers/setups.py,router,source present; see report for traced runtime status
+backend,app/routers/trade_alerts.py,router,source present; see report for traced runtime status
+backend,app/routers/trade_approval.py,router,source present; see report for traced runtime status
+backend,app/routers/trade_intent.py,router,source present; see report for traced runtime status
+backend,app/routers/trade_journal.py,router,source present; see report for traced runtime status
+backend,app/routers/trade_opportunities.py,router,source present; see report for traced runtime status
+backend,app/routers/trade_review.py,router,source present; see report for traced runtime status
+backend,app/routers/trade_stats.py,router,source present; see report for traced runtime status
+backend,app/routers/trade_tools.py,router,source present; see report for traced runtime status
+backend,app/routers/trader_os.py,router,source present; see report for traced runtime status
+backend,app/routers/trades.py,router,source present; see report for traced runtime status
+backend,app/routers/trading_ai.py,router,source present; see report for traced runtime status
+backend,app/routers/trading_calendar.py,router,source present; see report for traced runtime status
+backend,app/routers/unified_portfolio.py,router,source present; see report for traced runtime status
+backend,app/routers/watchlists.py,router,source present; see report for traced runtime status
+backend,app/models/__init__.py,model,source present; see report for traced runtime status
+backend,app/models/admin_observation_config.py,model,source present; see report for traced runtime status
+backend,app/models/app_user.py,model,source present; see report for traced runtime status
+backend,app/models/broker_accounts.py,model,source present; see report for traced runtime status
+backend,app/models/broker_connections.py,model,source present; see report for traced runtime status
+backend,app/models/broker_execution.py,model,source present; see report for traced runtime status
+backend,app/models/broker_observation_worker.py,model,source present; see report for traced runtime status
+backend,app/models/broker_truth_event.py,model,source present; see report for traced runtime status
+backend,app/models/ibkr_bridge.py,model,source present; see report for traced runtime status
+backend,app/models/kraken_snapshot.py,model,source present; see report for traced runtime status
+backend,app/models/logged_trade.py,model,source present; see report for traced runtime status
+backend,app/models/match_trader_intake.py,model,source present; see report for traced runtime status
+backend,app/models/match_trader_read_boundary.py,model,source present; see report for traced runtime status
+backend,app/models/ml_learning.py,model,source present; see report for traced runtime status
+backend,app/models/ml_training_event.py,model,source present; see report for traced runtime status
+backend,app/models/product_event.py,model,source present; see report for traced runtime status
+backend,app/models/profit_protection.py,model,source present; see report for traced runtime status
+backend,app/models/public_research_observation.py,model,source present; see report for traced runtime status
+backend,app/models/trade_journal_entry.py,model,source present; see report for traced runtime status
+backend,app/models/watchlist.py,model,source present; see report for traced runtime status
+iOS,ChaseINGreen/Views/Adaptive/WorkspaceCardLayout.swift,view,source present; not proof of visible entry or physical acceptance
+iOS,ChaseINGreen/Views/AdminAutoTraderView.swift,view,source present; not proof of visible entry or physical acceptance
+iOS,ChaseINGreen/Views/AdminBrokerActivityView.swift,view,source present; not proof of visible entry or physical acceptance
+iOS,ChaseINGreen/Views/AdminEpisodeReplayView.swift,view,source present; not proof of visible entry or physical acceptance
+iOS,ChaseINGreen/Views/AdminHomeView.swift,view,source present; not proof of visible entry or physical acceptance
+iOS,ChaseINGreen/Views/AdminPendingActionsView.swift,view,source present; not proof of visible entry or physical acceptance
+iOS,ChaseINGreen/Views/AdminTraderCockpit.swift,view,source present; not proof of visible entry or physical acceptance
+iOS,ChaseINGreen/Views/AdminUserDetailView.swift,view,source present; not proof of visible entry or physical acceptance
+iOS,ChaseINGreen/Views/AdvancedAdminOperationsView.swift,view,source present; not proof of visible entry or physical acceptance
+iOS,ChaseINGreen/Views/AppUnavailableView.swift,view,source present; not proof of visible entry or physical acceptance
+iOS,ChaseINGreen/Views/AquaAPIIntakeView.swift,view,source present; not proof of visible entry or physical acceptance
+iOS,ChaseINGreen/Views/BatCave/AIInsightsPanel.swift,view,source present; not proof of visible entry or physical acceptance
+iOS,ChaseINGreen/Views/BatCave/AccountOrganizationSheet.swift,view,source present; not proof of visible entry or physical acceptance
+iOS,ChaseINGreen/Views/BatCave/AccountSidebar.swift,view,source present; not proof of visible entry or physical acceptance
+iOS,ChaseINGreen/Views/BatCave/AquaTradeActivityPanel.swift,view,source present; not proof of visible entry or physical acceptance
+iOS,ChaseINGreen/Views/BatCave/BatCaveView.swift,view,source present; not proof of visible entry or physical acceptance
+iOS,ChaseINGreen/Views/BatCave/BrokerDiagnosticsPanel.swift,view,source present; not proof of visible entry or physical acceptance
+iOS,ChaseINGreen/Views/BatCave/BrokerManagementPanel.swift,view,source present; not proof of visible entry or physical acceptance
+iOS,ChaseINGreen/Views/BatCave/BrokerRoomView.swift,view,source present; not proof of visible entry or physical acceptance
+iOS,ChaseINGreen/Views/BatCave/BrokerTradingSurface.swift,view,source present; not proof of visible entry or physical acceptance
+iOS,ChaseINGreen/Views/BatCave/CopyEntryReviewSection.swift,view,source present; not proof of visible entry or physical acceptance
+iOS,ChaseINGreen/Views/BatCave/CopyTraderQualificationView.swift,view,source present; not proof of visible entry or physical acceptance
+iOS,ChaseINGreen/Views/BatCave/ExecutionPanel.swift,view,source present; not proof of visible entry or physical acceptance
+iOS,ChaseINGreen/Views/BatCave/KrakenDraftPrivacyShield.swift,view,source present; not proof of visible entry or physical acceptance
+iOS,ChaseINGreen/Views/BatCave/ManualPositionManagementView.swift,view,source present; not proof of visible entry or physical acceptance
+iOS,ChaseINGreen/Views/BatCave/NewTradeButton.swift,view,source present; not proof of visible entry or physical acceptance
+iOS,ChaseINGreen/Views/BatCave/NormalizedPositionCard.swift,view,source present; not proof of visible entry or physical acceptance
+iOS,ChaseINGreen/Views/BatCave/OpenPositionsPanel.swift,view,source present; not proof of visible entry or physical acceptance
+iOS,ChaseINGreen/Views/BatCave/PortfolioSummaryPanel.swift,view,source present; not proof of visible entry or physical acceptance
+iOS,ChaseINGreen/Views/BatCave/TickerExecutionPlanView.swift,view,source present; not proof of visible entry or physical acceptance
+iOS,ChaseINGreen/Views/BatCave/WorkstationInstrumentBrowser.swift,view,source present; not proof of visible entry or physical acceptance
+iOS,ChaseINGreen/Views/BrokerAccountManualSyncSheet.swift,view,source present; not proof of visible entry or physical acceptance
+iOS,ChaseINGreen/Views/BrokerAccountsView.swift,view,source present; not proof of visible entry or physical acceptance
+iOS,ChaseINGreen/Views/CandleChartView.swift,view,source present; not proof of visible entry or physical acceptance
+iOS,ChaseINGreen/Views/CandleCloseCountdownView.swift,view,source present; not proof of visible entry or physical acceptance
+iOS,ChaseINGreen/Views/DashboardView.swift,view,source present; not proof of visible entry or physical acceptance
+iOS,ChaseINGreen/Views/EpisodeTradingChart.swift,view,source present; not proof of visible entry or physical acceptance
+iOS,ChaseINGreen/Views/MLInsightsCard.swift,view,source present; not proof of visible entry or physical acceptance
+iOS,ChaseINGreen/Views/MLLearningLabView.swift,view,source present; not proof of visible entry or physical acceptance
+iOS,ChaseINGreen/Views/ManualExitConfirmationSheet.swift,view,source present; not proof of visible entry or physical acceptance
+iOS,ChaseINGreen/Views/MarketDetailView.swift,view,source present; not proof of visible entry or physical acceptance
+iOS,ChaseINGreen/Views/MarketIntelligenceExplanationButton.swift,view,source present; not proof of visible entry or physical acceptance
+iOS,ChaseINGreen/Views/NewTradeView.swift,view,source present; not proof of visible entry or physical acceptance
+iOS,ChaseINGreen/Views/OpportunityScreenerView.swift,view,source present; not proof of visible entry or physical acceptance
+iOS,ChaseINGreen/Views/PreTradeContextCard.swift,view,source present; not proof of visible entry or physical acceptance
+iOS,ChaseINGreen/Views/QuoteSourceWorkspaceCard.swift,view,source present; not proof of visible entry or physical acceptance
+iOS,ChaseINGreen/Views/RecordedDecisionTimeline.swift,view,source present; not proof of visible entry or physical acceptance
+iOS,ChaseINGreen/Views/RobinhoodConfirmTradeView.swift,view,source present; not proof of visible entry or physical acceptance
+iOS,ChaseINGreen/Views/RobinhoodConnectionView.swift,view,source present; not proof of visible entry or physical acceptance
+iOS,ChaseINGreen/Views/Settings/AboutView.swift,view,source present; not proof of visible entry or physical acceptance
+iOS,ChaseINGreen/Views/SplashScreenView.swift,view,source present; not proof of visible entry or physical acceptance
+iOS,ChaseINGreen/Views/SubscriptionPaywallView.swift,view,source present; not proof of visible entry or physical acceptance
+iOS,ChaseINGreen/Views/TradeActionPanel.swift,view,source present; not proof of visible entry or physical acceptance
+iOS,ChaseINGreen/Views/TradeActionPrompt.swift,view,source present; not proof of visible entry or physical acceptance
+iOS,ChaseINGreen/Views/TradeActionRow.swift,view,source present; not proof of visible entry or physical acceptance
+iOS,ChaseINGreen/Views/TradeActionSheet.swift,view,source present; not proof of visible entry or physical acceptance
+iOS,ChaseINGreen/Views/TradeCardView.swift,view,source present; not proof of visible entry or physical acceptance
+iOS,ChaseINGreen/Views/TradeDashboardView.swift,view,source present; not proof of visible entry or physical acceptance
+iOS,ChaseINGreen/Views/TradeDetailView.swift,view,source present; not proof of visible entry or physical acceptance
+iOS,ChaseINGreen/Views/TradeIntelligenceCenterView.swift,view,source present; not proof of visible entry or physical acceptance
+iOS,ChaseINGreen/Views/TradeLogViewModel.swift,view,source present; not proof of visible entry or physical acceptance
+iOS,ChaseINGreen/Views/TradeOpportunityCard.swift,view,source present; not proof of visible entry or physical acceptance
+iOS,ChaseINGreen/Views/TradeReviewCard.swift,view,source present; not proof of visible entry or physical acceptance
+iOS,ChaseINGreen/Views/TraderOSWorkspaceCard.swift,view,source present; not proof of visible entry or physical acceptance
+iOS,ChaseINGreen/Views/TradingCalendarView.swift,view,source present; not proof of visible entry or physical acceptance
+iOS,ChaseINGreen/Views/TradingWorkspaceView.swift,view,source present; not proof of visible entry or physical acceptance
+iOS,ChaseINGreen/Views/WatchlistView.swift,view,source present; not proof of visible entry or physical acceptance

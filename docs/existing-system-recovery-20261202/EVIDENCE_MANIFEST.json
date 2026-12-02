@@ -1,0 +1,22 @@
+{
+  "backend": {
+    "local_path": "/tmp/system-recovery-backend-final.log",
+    "sha256": "2aa94fda748141d71741e2b03d788220cf13fe13502114711435b6e32ad2006f",
+    "bytes": 1520
+  },
+  "swift": {
+    "local_path": "/tmp/system-recovery-swift-tests.log",
+    "sha256": "f0ad929cf5c8367b04d7d20e33e98df044beac83e5a554b4944f72e53b101c91",
+    "bytes": 152646
+  },
+  "debug_build": {
+    "local_path": "/tmp/system-recovery-ios-build-final.log",
+    "sha256": "4f7ce97bdeec145a05a2f1fd91154200a1ad3c12e8129f567216a086a3a1daaa",
+    "bytes": 81730
+  },
+  "negative_baseline": {
+    "local_path": "/tmp/system-recovery-baseline-tests.log",
+    "sha256": "60b87cc10c9a253ad248f5e985dc8981d4756f642fcb2d5355975c9eec87f73b",
+    "bytes": 16339
+  }
+}

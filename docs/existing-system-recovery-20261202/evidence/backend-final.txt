@@ -1,0 +1,14 @@
+........................................................................ [ 47%]
+........................................................................ [ 95%]
+.......                                                                  [100%]
+=============================== warnings summary ===============================
+test_broker_context.py::test_mock_gateway_agent_ingestion_normal_account_api_and_context
+  /Users/otisyoung/PythonProject/ChaseINGreen/.venv/lib/python3.13/site-packages/pydantic/type_adapter.py:677: UserWarning: Pydantic serializer warnings:
+    PydanticSerializationUnexpectedValue(Expected `datetime` - serialized value may not be as expected [field_name='snapshot_observed_at', input_value='2026-12-02T08:42:28.089665+00:00', input_type=str])
+    PydanticSerializationUnexpectedValue(Expected `datetime` - serialized value may not be as expected [field_name='snapshot_received_at', input_value='2026-12-02T08:42:28.109806+00:00', input_type=str])
+    PydanticSerializationUnexpectedValue(Expected `datetime` - serialized value may not be as expected [field_name='snapshot_observed_at', input_value='2026-12-02T08:42:28.089665+00:00', input_type=str])
+    PydanticSerializationUnexpectedValue(Expected `datetime` - serialized value may not be as expected [field_name='snapshot_received_at', input_value='2026-12-02T08:42:28.109806+00:00', input_type=str])
+    return self.serializer.to_json(
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+151 passed, 1 warning in 4.14s

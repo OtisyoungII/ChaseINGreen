@@ -1,0 +1,60 @@
+{
+  "production": {
+    "sha": "c51f06d9066bf1ceb129e1d334f080919c7f6c2c",
+    "files": {
+      "app/services/technical_indicators.py": "29ec6e395d409195e64b1a6e63fd696968147963bfacd00e0f7e990cbd9659bf",
+      "app/services/canonical_timeframe_service.py": "52e2fdfa7ea6621f72eba097c3d93a2d07e7df48dd003a331ef604208aaec9a9",
+      "app/services/multi_timeframe_analysis.py": "6e4b2cd6681b352aa9a2a5621612dc4956d02d7cf7ca6dd9588f5ebfe861b2bc",
+      "app/services/pre_trade_context_builder.py": "53382365b1ffbc6f4b04d5c6c20b2379592c7df82e5a4d3ffd3d404b21b5c235",
+      "app/services/trader_context_service.py": "8d800e2b4bc561c67ff71c990458508f4001c290eda3b08a1476983209337fd1",
+      "app/services/trade_alert_engine.py": "271daafaa209e42d869cf665c09e130e67aed70df127655dfb4e4e3ceb097d10",
+      "app/services/broker_context_service.py": "d364009cfa204f8c8db0a1f4fba9b4464b8b69ad71aa67ed985410dab3020833",
+      "app/routers/robinhood_readonly.py": "5c026016e284ccc9f625a3dab7b96b09de4e8a39c3c614157e35f6ba312409e6"
+    }
+  },
+  "reliability": {
+    "sha": "a4e49a48a2fad377f14125a24e58583ec54e5937",
+    "files": {
+      "app/services/technical_indicators.py": "29ec6e395d409195e64b1a6e63fd696968147963bfacd00e0f7e990cbd9659bf",
+      "app/services/canonical_timeframe_service.py": "52e2fdfa7ea6621f72eba097c3d93a2d07e7df48dd003a331ef604208aaec9a9",
+      "app/services/multi_timeframe_analysis.py": "6e4b2cd6681b352aa9a2a5621612dc4956d02d7cf7ca6dd9588f5ebfe861b2bc",
+      "app/services/pre_trade_context_builder.py": "53382365b1ffbc6f4b04d5c6c20b2379592c7df82e5a4d3ffd3d404b21b5c235",
+      "app/services/trader_context_service.py": "8d800e2b4bc561c67ff71c990458508f4001c290eda3b08a1476983209337fd1",
+      "app/services/trade_alert_engine.py": "271daafaa209e42d869cf665c09e130e67aed70df127655dfb4e4e3ceb097d10",
+      "app/services/broker_context_service.py": "b4e6e4b1340945f2cbe13c6ed37a1eb0dc074c6946c8c73d49917662eede853e",
+      "app/routers/robinhood_readonly.py": "5c026016e284ccc9f625a3dab7b96b09de4e8a39c3c614157e35f6ba312409e6"
+    }
+  },
+  "ibkr": {
+    "sha": "e9b9411c4509b69b0b444ea6bd35c2df3d79769b",
+    "files": {
+      "app/services/technical_indicators.py": "29ec6e395d409195e64b1a6e63fd696968147963bfacd00e0f7e990cbd9659bf",
+      "app/services/canonical_timeframe_service.py": "52e2fdfa7ea6621f72eba097c3d93a2d07e7df48dd003a331ef604208aaec9a9",
+      "app/services/multi_timeframe_analysis.py": "6e4b2cd6681b352aa9a2a5621612dc4956d02d7cf7ca6dd9588f5ebfe861b2bc",
+      "app/services/pre_trade_context_builder.py": "53382365b1ffbc6f4b04d5c6c20b2379592c7df82e5a4d3ffd3d404b21b5c235",
+      "app/services/trader_context_service.py": "8d800e2b4bc561c67ff71c990458508f4001c290eda3b08a1476983209337fd1",
+      "app/services/trade_alert_engine.py": "271daafaa209e42d869cf665c09e130e67aed70df127655dfb4e4e3ceb097d10",
+      "app/services/broker_context_service.py": "b4e6e4b1340945f2cbe13c6ed37a1eb0dc074c6946c8c73d49917662eede853e",
+      "app/routers/robinhood_readonly.py": "5c026016e284ccc9f625a3dab7b96b09de4e8a39c3c614157e35f6ba312409e6"
+    }
+  },
+  "directional": {
+    "sha": "d10fe5a0b8ad428ad68dd863a822b64670ca7e5e",
+    "files": {
+      "app/services/technical_indicators.py": "29ec6e395d409195e64b1a6e63fd696968147963bfacd00e0f7e990cbd9659bf",
+      "app/services/canonical_timeframe_service.py": "52e2fdfa7ea6621f72eba097c3d93a2d07e7df48dd003a331ef604208aaec9a9",
+      "app/services/multi_timeframe_analysis.py": "6e4b2cd6681b352aa9a2a5621612dc4956d02d7cf7ca6dd9588f5ebfe861b2bc",
+      "app/services/pre_trade_context_builder.py": "53382365b1ffbc6f4b04d5c6c20b2379592c7df82e5a4d3ffd3d404b21b5c235",
+      "app/services/trader_context_service.py": "8d800e2b4bc561c67ff71c990458508f4001c290eda3b08a1476983209337fd1",
+      "app/services/trade_alert_engine.py": "271daafaa209e42d869cf665c09e130e67aed70df127655dfb4e4e3ceb097d10",
+      "app/services/broker_context_service.py": "b4e6e4b1340945f2cbe13c6ed37a1eb0dc074c6946c8c73d49917662eede853e",
+      "app/routers/robinhood_readonly.py": "5c026016e284ccc9f625a3dab7b96b09de4e8a39c3c614157e35f6ba312409e6"
+    }
+  },
+  "ancestry": {
+    "production": true,
+    "reliability": true,
+    "ibkr": true,
+    "directional": false
+  }
+}

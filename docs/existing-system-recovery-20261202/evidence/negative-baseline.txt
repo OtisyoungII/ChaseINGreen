@@ -1,0 +1,222 @@
+....................................FF..................F...             [100%]
+=================================== FAILURES ===================================
+_____________ test_actual_route_offline_no_tracked_position[False] _____________
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x10f02ab70>
+tracked = False
+
+    @pytest.mark.parametrize("tracked",[False,True])
+    def test_actual_route_offline_no_tracked_position(monkeypatch,tracked):
+     import asyncio
+     from app.routers import trade_alerts as route
+     from app.schemas.quote import QuoteResponse
+     data={k:None for k,f in QuoteResponse.model_fields.items() if f.is_required()}
+     data.update(symbol='AAPL',display_symbol='AAPL',instrument_name='Synthetic',instrument_detail='Fixture',asset_class='equity',price=100.,open=110.,high=115.,low=85.,previous_close=110.,freshness='live',price_label='Synthetic',provider='fixture',timeframes=frames('RRRRR'))
+     q=QuoteResponse(**data)
+     async def quotes(*args):return q,{}
+     async def resolution(**kwargs):return NS(provider='fixture',freshness='live',warning=None,confidence=90)
+     monkeypatch.setattr(route,'_alert_quotes_for',quotes)
+     monkeypatch.setattr(route.BrokerQuoteService,'resolve_quote',resolution)
+     monkeypatch.setattr(route.BrokerQuoteService,'apply_to_quote_response',lambda **kw:q)
+     monkeypatch.setattr(route.MLEventService,'persist_event_safely',lambda *args,**kwargs:None)
+     monkeypatch.setattr(route.PostRecommendationObservationService,'observe_trade_safely',lambda *args,**kwargs:None)
+     import uuid
+     row=NS(id=uuid.UUID('00000000-0000-0000-0000-000000000001'),symbol='AAPL',direction='long',quantity=1,platform='fixture',broker_account_id=None,external_position_id='position',alert_peak_open_pnl=50,alert_previous_open_pnl=40,alert_profit_state=None,alert_last_notified_state=None,alert_last_notified_giveback_pct=None,alert_cycle=0,alert_cycle_armed=True)
+     monkeypatch.setattr(route.ProfitProtectionIntelligence,'trade_input',lambda *args,**kwargs:NS())
+     monkeypatch.setattr(route.ProfitProtectionIntelligence,'settings_for_user',lambda *args,**kwargs:None)
+     monkeypatch.setattr(route.ProfitProtectionIntelligence,'recommend',lambda *args,**kwargs:dict(actionable=True,recommended_protection=95,protection_mode='manual',profit_locked_if_hit=15,protection_state='PROTECT',protection_urgency='high',why=['Legacy decorator suggestion']))
+     monkeypatch.setattr(route.ProfitProtectionIntelligence,'persist_recommendation',lambda *args,**kwargs:NS(id='fixture'))
+     class DB:
+      def query(self,*args):return self
+      def filter(self,*args):return self
+      def first(self):return row if tracked else None
+      def with_for_update(self):return self
+      def commit(self):assert tracked # in-memory fake; no database connection
+      def rollback(self):pass
+     t=UserTradeState(symbol='AAPL',direction='long',entry_price=80,current_broker_price=100,quantity=1,position_id='position' if tracked else None,open_pnl=20 if tracked else None)
+>    a=asyncio.run(route.get_trade_alert(t,current_user=NS(user_id='owner',is_admin=False,is_secret=False,plan='normal',tier='normal'),db=DB()))
+       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+test_alert_position_authority.py:121: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/Library/Frameworks/Python.framework/Versions/3.13/lib/python3.13/asyncio/runners.py:195: in run
+    return runner.run(main)
+           ^^^^^^^^^^^^^^^^
+/Library/Frameworks/Python.framework/Versions/3.13/lib/python3.13/asyncio/runners.py:118: in run
+    return self._loop.run_until_complete(task)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/Library/Frameworks/Python.framework/Versions/3.13/lib/python3.13/asyncio/base_events.py:725: in run_until_complete
+    return future.result()
+           ^^^^^^^^^^^^^^^
+app/routers/trade_alerts.py:300: in get_trade_alert
+    require_monitoring(current_user)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+user = namespace(user_id='owner', is_admin=False, is_secret=False, plan='normal', tier='normal')
+
+    def require_monitoring(user):
+        from fastapi import HTTPException
+>       if not (user.is_gold or user.is_premium or user.is_secret or user.is_admin):
+                ^^^^^^^^^^^^
+E       AttributeError: 'types.SimpleNamespace' object has no attribute 'is_gold'
+
+app/services/valuation.py:143: AttributeError
+_____________ test_actual_route_offline_no_tracked_position[True] ______________
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x10f145010>
+tracked = True
+
+    @pytest.mark.parametrize("tracked",[False,True])
+    def test_actual_route_offline_no_tracked_position(monkeypatch,tracked):
+     import asyncio
+     from app.routers import trade_alerts as route
+     from app.schemas.quote import QuoteResponse
+     data={k:None for k,f in QuoteResponse.model_fields.items() if f.is_required()}
+     data.update(symbol='AAPL',display_symbol='AAPL',instrument_name='Synthetic',instrument_detail='Fixture',asset_class='equity',price=100.,open=110.,high=115.,low=85.,previous_close=110.,freshness='live',price_label='Synthetic',provider='fixture',timeframes=frames('RRRRR'))
+     q=QuoteResponse(**data)
+     async def quotes(*args):return q,{}
+     async def resolution(**kwargs):return NS(provider='fixture',freshness='live',warning=None,confidence=90)
+     monkeypatch.setattr(route,'_alert_quotes_for',quotes)
+     monkeypatch.setattr(route.BrokerQuoteService,'resolve_quote',resolution)
+     monkeypatch.setattr(route.BrokerQuoteService,'apply_to_quote_response',lambda **kw:q)
+     monkeypatch.setattr(route.MLEventService,'persist_event_safely',lambda *args,**kwargs:None)
+     monkeypatch.setattr(route.PostRecommendationObservationService,'observe_trade_safely',lambda *args,**kwargs:None)
+     import uuid
+     row=NS(id=uuid.UUID('00000000-0000-0000-0000-000000000001'),symbol='AAPL',direction='long',quantity=1,platform='fixture',broker_account_id=None,external_position_id='position',alert_peak_open_pnl=50,alert_previous_open_pnl=40,alert_profit_state=None,alert_last_notified_state=None,alert_last_notified_giveback_pct=None,alert_cycle=0,alert_cycle_armed=True)
+     monkeypatch.setattr(route.ProfitProtectionIntelligence,'trade_input',lambda *args,**kwargs:NS())
+     monkeypatch.setattr(route.ProfitProtectionIntelligence,'settings_for_user',lambda *args,**kwargs:None)
+     monkeypatch.setattr(route.ProfitProtectionIntelligence,'recommend',lambda *args,**kwargs:dict(actionable=True,recommended_protection=95,protection_mode='manual',profit_locked_if_hit=15,protection_state='PROTECT',protection_urgency='high',why=['Legacy decorator suggestion']))
+     monkeypatch.setattr(route.ProfitProtectionIntelligence,'persist_recommendation',lambda *args,**kwargs:NS(id='fixture'))
+     class DB:
+      def query(self,*args):return self
+      def filter(self,*args):return self
+      def first(self):return row if tracked else None
+      def with_for_update(self):return self
+      def commit(self):assert tracked # in-memory fake; no database connection
+      def rollback(self):pass
+     t=UserTradeState(symbol='AAPL',direction='long',entry_price=80,current_broker_price=100,quantity=1,position_id='position' if tracked else None,open_pnl=20 if tracked else None)
+>    a=asyncio.run(route.get_trade_alert(t,current_user=NS(user_id='owner',is_admin=False,is_secret=False,plan='normal',tier='normal'),db=DB()))
+       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+test_alert_position_authority.py:121: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/Library/Frameworks/Python.framework/Versions/3.13/lib/python3.13/asyncio/runners.py:195: in run
+    return runner.run(main)
+           ^^^^^^^^^^^^^^^^
+/Library/Frameworks/Python.framework/Versions/3.13/lib/python3.13/asyncio/runners.py:118: in run
+    return self._loop.run_until_complete(task)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/Library/Frameworks/Python.framework/Versions/3.13/lib/python3.13/asyncio/base_events.py:725: in run_until_complete
+    return future.result()
+           ^^^^^^^^^^^^^^^
+app/routers/trade_alerts.py:300: in get_trade_alert
+    require_monitoring(current_user)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+user = namespace(user_id='owner', is_admin=False, is_secret=False, plan='normal', tier='normal')
+
+    def require_monitoring(user):
+        from fastapi import HTTPException
+>       if not (user.is_gold or user.is_premium or user.is_secret or user.is_admin):
+                ^^^^^^^^^^^^
+E       AttributeError: 'types.SimpleNamespace' object has no attribute 'is_gold'
+
+app/services/valuation.py:143: AttributeError
+__ test_aqua_selected_session_routes_native_and_unavailable_does_not_fallback __
+
+db = <sqlalchemy.orm.session.Session object at 0x10f6d8af0>
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x10f6aafc0>
+
+    def test_aqua_selected_session_routes_native_and_unavailable_does_not_fallback(db,monkeypatch):
+        from app.services.broker_quote_service import BrokerQuoteResolution
+        c=BrokerConnection(user_id='owner',broker='aqua_funded',provider='match_trader',connection_name='Aqua',
+            is_active=True,status='connected',last_sync_at=datetime.now(timezone.utc).replace(tzinfo=None))
+        a=BrokerAccount(user_id='owner',broker='aqua_funded',account_id='A1',account_name='CFD')
+        db.add_all([c,a]);db.commit()
+        async def session(**kw):
+            pytest.fail('Legacy session must not be consulted')
+        monkeypatch.setattr('app.services.match_trader.match_trader_session_service.MatchTraderSessionService.selected_account_session',session)
+        monkeypatch.setattr('app.services.match_trader.match_trader_client.MatchTraderClient.aqua',lambda **kw:object())
+        class Adapter:
+            def __init__(self,read_db,**kw):
+                assert kw['owner']=='owner' and kw['account_id']==a.id
+            def read(self,resource,parameters=None):
+                now=datetime.now(timezone.utc)
+                if resource=='symbols':
+                    return SimpleNamespace(state='CURRENT',received_at=now,data=SimpleNamespace(symbols=[
+                        SimpleNamespace(symbol='BTCUSD',type='CRYPTO',sessionOpen=True,quoteCurrency='USD')]))
+                assert resource=='quotes' and parameters=={'symbol':['BTCUSD']}
+                return SimpleNamespace(state='CURRENT',received_at=now,data=SimpleNamespace(quotes=[
+                    SimpleNamespace(symbol='BTCUSD',bid=60999,ask=61000,timestamp=int(now.timestamp()*1000))]))
+        monkeypatch.setattr('app.services.match_trader.readonly.adapter.MatchTraderReadAdapter',Adapter)
+        monkeypatch.setattr('app.routers.quotes.build_quote',lambda *_: pytest.fail('Public quote'))
+>       context,quote=asyncio.run(resolve_context_market(db,user_id='owner',broker='Aqua Funding',account_id='A1',
+            symbol='BTC',instrument_id='BTCUSD',include_timeframes=False))
+
+test_broker_context.py:196: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/Library/Frameworks/Python.framework/Versions/3.13/lib/python3.13/asyncio/runners.py:195: in run
+    return runner.run(main)
+           ^^^^^^^^^^^^^^^^
+/Library/Frameworks/Python.framework/Versions/3.13/lib/python3.13/asyncio/runners.py:118: in run
+    return self._loop.run_until_complete(task)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/Library/Frameworks/Python.framework/Versions/3.13/lib/python3.13/asyncio/base_events.py:725: in run_until_complete
+    return future.result()
+           ^^^^^^^^^^^^^^^
+app/services/broker_context_service.py:244: in resolve_context_market
+    return context, await asyncio.shield(asyncio.to_thread(read_market))
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/Library/Frameworks/Python.framework/Versions/3.13/lib/python3.13/asyncio/threads.py:25: in to_thread
+    return await loop.run_in_executor(None, func_call)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/Library/Frameworks/Python.framework/Versions/3.13/lib/python3.13/concurrent/futures/thread.py:59: in run
+    result = self.fn(*self.args, **self.kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+app/services/broker_context_service.py:239: in read_market
+    quote = _official_context_market(read_db,context,include_timeframes=include_timeframes)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+db = <sqlalchemy.orm.session.Session object at 0x10fb3b020>
+context = BrokerContext(principal='owner', broker='match_trader', symbol='BTC', connection_id='69c7be0b-4e99-43e1-8c5b-c1bf52751...ED_BY_PROVIDER_EVIDENCE', 'public_auto_trader': 'NOT_OFFERED', 'execution_authority': 'NONE', 'razer_required': False})
+include_timeframes = False
+
+    def _official_context_market(db, context, *, include_timeframes):
+        """Existing owner-scoped read boundary; no legacy login, account sync or mutations."""
+        from uuid import UUID
+        from app.services.match_trader.readonly.adapter import MatchTraderReadAdapter
+        from app.services.match_trader.readonly.boundary import BoundaryError
+        from app.services.market_data_router import MarketDataRouter
+        from app.services.calendar_time import market_session_authority
+        from app.services.canonical_timeframe_service import CanonicalTimeframeService, _features
+        from app.services.broker_candle_service import BrokerCandleService
+        symbol = context.instrument_id or context.symbol
+        try:
+            adapter = MatchTraderReadAdapter(db, owner=context.principal,
+                connection_id=UUID(context.connection_id), account_id=UUID(context.canonical_account_id))
+        except (BoundaryError, HTTPException):
+            context.freshness = 'unavailable'
+            return context_quote(context)
+>       universe = adapter.observe('symbols')
+                   ^^^^^^^^^^^^^^^
+E       AttributeError: 'Adapter' object has no attribute 'observe'
+
+app/services/broker_context_service.py:282: AttributeError
+----------------------------- Captured stdout call -----------------------------
+{"event": "ACCOUNT_FILTER", "excluded": 0, "included": 1, "owner_alias": "fffce11142f2103f898b0788", "pid": 35261, "reason": "inactive", "request_id": "background"}
+=============================== warnings summary ===============================
+test_broker_context.py::test_mock_gateway_agent_ingestion_normal_account_api_and_context
+  /Users/otisyoung/PythonProject/ChaseINGreen/.venv/lib/python3.13/site-packages/pydantic/type_adapter.py:677: UserWarning: Pydantic serializer warnings:
+    PydanticSerializationUnexpectedValue(Expected `datetime` - serialized value may not be as expected [field_name='snapshot_observed_at', input_value='2026-12-02T08:39:18.853186+00:00', input_type=str])
+    PydanticSerializationUnexpectedValue(Expected `datetime` - serialized value may not be as expected [field_name='snapshot_received_at', input_value='2026-12-02T08:39:18.878958+00:00', input_type=str])
+    PydanticSerializationUnexpectedValue(Expected `datetime` - serialized value may not be as expected [field_name='snapshot_observed_at', input_value='2026-12-02T08:39:18.853186+00:00', input_type=str])
+    PydanticSerializationUnexpectedValue(Expected `datetime` - serialized value may not be as expected [field_name='snapshot_received_at', input_value='2026-12-02T08:39:18.878958+00:00', input_type=str])
+    return self.serializer.to_json(
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED test_alert_position_authority.py::test_actual_route_offline_no_tracked_position[False]
+FAILED test_alert_position_authority.py::test_actual_route_offline_no_tracked_position[True]
+FAILED test_broker_context.py::test_aqua_selected_session_routes_native_and_unavailable_does_not_fallback
+3 failed, 57 passed, 1 warning in 5.82s

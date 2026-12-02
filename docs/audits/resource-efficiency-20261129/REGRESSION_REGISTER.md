@@ -305,3 +305,7 @@ Production07:16:03 Sync returned200;07:16:18 and07:16:22 management/context retu
 All owner-reported failures remain open: rejected partial-close false unresolved state; selected-account adaptive sync and capacity; Aqua Analyze rate limit; Kraken Purse stale; Kraken Business missing fields/isolation; Robinhood Sync/holdings and wrong broker text; IBKR timestamps; indicator/timeframe crashes; complete manual lifecycle/economics; Copy Trader lifecycle/mapping; RSS attribution; staged portfolio capacity; twelve-step physical acceptance. No build or synthetic test closes physical acceptance. See docs/operational-reliability-20261201/REGISTER.md and OWNER_REQUIREMENTS.md for individual requirements, evidence and affected components. No deployment, installation or live execution authorized.
 
 Final staged1/2/5synthetic results and unresolved physical/provider gates: [operational summary](../../operational-reliability-20261201/SUMMARY.md). No deployment or installation; physical acceptance OPEN.
+
+## SYS-RECOVERY-20261202 — OPEN physically
+
+See the [shared recovery report](../../existing-system-recovery-20261202/REPORT.md) for SYS-01 through SYS-07: historical MACD connection, scoped manual analysis, native instrument routing, multi-position guidance, held-asset Robinhood quote, alert session fence, unresolved continuous monitoring and historical direction. Local repairs technically qualified; no physical or owner acceptance claimed. Both reference iPhones preserved unchanged.

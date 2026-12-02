@@ -1,0 +1,32 @@
+87994f1c461c52d1463cff13eb01c4df6ad7d851 2026-09-15T12:14:01-04:00 Complete trading authority and market mechanics architecture
+04a9a26224ed104b519a9a27e40ebe9d4b002d5a 2026-08-26T19:23:46-04:00 Fix Trader OS hot path and Kraken symbol resolution
+62764379abd1b63f595cf8eba45e64841e896e0f 2026-06-26T10:43:40-04:00 Alert profit protection when pressure flips against trade
+c930129e1746810a1aca5bc7700edc2c7636a97c 2026-06-26T10:08:55-04:00 Route trade alerts through unified AI context
+edb7e90c7f1923b19b94c7f3f723ec5967442209 2026-06-25T22:51:47-04:00 Add behavior-aware trader notifications
+5e4bf6328434f8a8f41ca58ba78e860a0f88555f 2026-06-18T03:40:58-04:00 add trader notification service
+50350fa76f815c749bd0a04ce06adf1a40949d9a 2026-06-18T03:32:58-04:00 add trader notification service
+dc08d9193b84a25ddf69b4b2363bff5a69347d50 2026-06-11T09:42:44-04:00 sanitize trade alert setup quality
+a59a0bad59375810321142209646d8e8cf011ae4 2026-06-02T17:29:20-04:00 wire market scenarios into trade alert response
+e0c0ce1db9e7cb6db57bdeac7db8e6ef36be4085 2026-06-02T04:00:38-04:00 return pre trade context fields in alerts
+36ff04264982a18104fcf33e16f33bdce461e3ac 2026-06-01T13:26:52-04:00 wire pre trade context into alert engine
+80b5dc51d110a94255d51e7214be49d3597ca441 2026-05-20T23:30:27-04:00 Fix setup quality enum value
+2b20988ca3b8297c1aaf3ef96f2e1500d97b8480 2026-05-20T20:48:47-04:00 Add AI setup guidance and prop recovery alerts
+9890c38984155a41704ca114ac59eae00d3b1f33 2026-05-19T15:44:45-04:00 Map trade alert engine states to response schema
+e59c966d55adae60f30b087329d349d902716758 2026-05-19T08:30:12-04:00 Relax price mismatch alert priority
+850cf4a9beb3528e799e1cb23265123481083049 2026-05-18T14:25:09-04:00 Return structured alerts from trade monitor
+210dcaa1b0a04eac2638bd1f7358f166c382bd95 2026-05-15T15:20:28-04:00 Prioritize price source conflicts in trade alerts
+15ffe630480dbfb80030246df469ff1dc61b2ccf 2026-04-30T10:34:34-04:00 The app had bad math for metals so a made amath sections wher we break down the stocks and the metals pricing and scoot them into the code.
+502e8f04362100333ff20b0a91199e5a11e81b2a 2026-04-25T18:39:23-04:00 Improve trade alert handling for cached and unavailable quotes
+83904b1f0636742ba577757d94fec8cfa60cd8fd 2026-04-25T15:35:33-04:00 ok were cooking moving back to render so its a full flegged app soon
+1caa6991f1b402e5c922422293de90efc2c2306d 2026-04-25T04:46:00-04:00 silver is back so much has changed lol i need to put in broker rules.. went to swift to match it all
+e49a57dd6d1c241fbb88cda406f22ba8564efb78 2026-04-24T20:19:33-04:00 additions of the macd alert system and z=vwap logic added
+8813929a9f82267eb0dccc0d6474f2a66ad40923 2026-04-24T19:44:54-04:00 i will never get credit for the way i actually want to give my efforts
+281b4920f61ee47be5ca5317db513d86a7de0f17 2026-04-24T17:45:24-04:00 repeat alerts ready to move it to swift
+8fe6b5c896c8ef204fc036d5c7eaf4e9404bf9f8 2026-04-24T17:33:51-04:00 Sammy the MFN SLammer!!!!!
+7e575042c92548367f6135e5781688760e739a31 2026-04-24T17:19:05-04:00 Sammy the MFN SLammer!!!!!
+cb6a8f2c461d5410401d50a10b6cfe26e2f754de 2026-04-24T16:20:28-04:00 deeper into the trade alerts
+5bea1d80e72a2717b9f487f96e1cea29e03d4b7b 2026-04-24T14:49:26-04:00 testing the alert system of course it has errors my first one ever
+ce5cb0975c1524983c28be92e968e8703e9693d9 2026-04-17T11:26:19-04:00 cleaned up a bit to make this first run go well lets see
+6d8816dbeb1a47c092cb6d93c0bf82978d106414 2026-04-17T07:24:05-04:00 trade monitor just made a db for the project its growing fast
+68894dab0937b863dbf4a921d78e0088745ebe58 2026-04-16T16:17:42-04:00 perfect trade mpnitoring system to be on witht eh 1 hr 15 min cycle ''
+29fe43ea4334b0e6f2b1efc9c0e2d717ec14a549 2026-04-16T15:49:44-04:00 yep broke it all because coding is hard lol started all over with new knowledge and enthusiasam to win!!!
