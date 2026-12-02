@@ -100,6 +100,7 @@ extension APIService {
         struct Payload: Encodable {
             let account_id, connection_id: UUID
             let symbol, side, quantity, order_type, stop: String
+            let execution_policy = "OWNER_MANUAL"
             let take_profit, activation_price, pending_id: String?
         }
         let body = try JSONEncoder().encode(Payload(account_id: scope.accountID, connection_id: scope.connectionID,
@@ -117,6 +118,7 @@ extension APIService {
         struct Payload: Encodable {
             let account_id, connection_id: UUID
             let symbol, side, quantity, order_type, stop: String
+            let execution_policy = "OWNER_MANUAL"
             let take_profit, activation_price, pending_id: String?
             let price_move, maximum_loss, maximum_margin: String?
         }
@@ -186,5 +188,25 @@ extension APIService {
         }
         let data = try await sendRequest(path: "/match-trader/manual-management/batches/\(batch.id)/\(reconcileOnly ? "reconcile" : "confirm")", method: "POST", accessToken: accessToken, body: try JSONEncoder().encode(payload), label: "manualBatchResult", allowsAuthRefresh: reconcileOnly)
         return try JSONDecoder().decode(ManualBatchClose.self, from: data)
+    }
+}
+
+
+extension APIService {
+    /// One coalesced read-only history/position synchronization after verified owner execution.
+    /// A display refresh failure never changes the already received broker result or resends a mutation.
+    func refreshAfterVerifiedAquaAction(account: UUID, accessToken: String) async -> String? {
+        do {
+            let result = try await fullSyncMatchTrader(
+                MatchTraderSyncRequest(broker: "Aqua Funding", accountId: account.uuidString, symbols: []), accessToken: accessToken)
+            guard result.success == true else { return "Broker result verified; account/history refresh is pending." }
+            await MainActor.run {
+                LedgerTruthRevision.advance()
+                AppRefreshCoordinator.shared.invalidateLedgerTruth()
+                TradingCalendarViewModel.invalidateLedgerTruth()
+                NotificationCenter.default.post(name: .ledgerTruthDidChange, object: nil)
+            }
+            return nil
+        } catch { return "Broker result verified; account/history refresh is pending. No transaction was retried." }
     }
 }

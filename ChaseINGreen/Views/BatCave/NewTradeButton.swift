@@ -14,6 +14,8 @@ struct NewTradeButton: View {
                 .sheet(isPresented: $showing) {
                     ExistingManualTicketRoute(accessToken: accessToken, initialAccountID: accountID, initialSymbol: symbol)
                         .id(session.sessionGeneration)
+                        .presentationDetents([.medium, .large])
+                        .presentationDragIndicator(.visible)
                 }
         }
     }

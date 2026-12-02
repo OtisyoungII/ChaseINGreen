@@ -462,3 +462,7 @@ Explicit market-evidence response contract and one bounded foreground chart reco
 ## Aqua execution receipt correction — December 2
 
 Existing New Trade and Manage Position display safe broker rejection and exact pending/fill readback status. No replacement screen or worker. Legacy decoding retained; entry-price break-even explicitly excludes costs. [Qualification](docs/aqua-execution-completion-20261202/IOS.md). Physical/live acceptance OPEN; not installed.
+
+
+## December 2 owner-manual ticket release
+Existing New Trade and Aqua manager retain exact account scope and explicit transaction confirmation. Owner fixed quantity is independent of automatic sizing/economics; missing estimates remain unavailable. Combined SL/TP permission composition repaired. Existing chart provides the existing manager over the chart, not another workspace. One coalesced normal history Sync follows verified broker result. 14 Swift tests and signed Debug build passed; physical acceptance OPEN. See docs/aqua-execution-completion-20261202/IOS.md. No automation activation.

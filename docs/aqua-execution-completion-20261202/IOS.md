@@ -5,3 +5,13 @@ Existing New Trade / Manage Position only. Decode optional safe broker receipt a
 Changed source: Models/ManualPositionManagement.swift, Views/BatCave/AquaTradeActivityPanel.swift, Views/BatCave/ManualPositionManagementView.swift. Tests: AuthorizationTests/AquaExecutionReceiptTests.swift plus existing manual management tests (12 pass). Physical iPhone 15 Pro Debug build succeeded during qualification. No installation, launch, live action or physical acceptance in this task. Backend receipt fields are additive; no account or authorization changes.
 
 Physical acceptance OPEN: exact pending versus filled state, clear broker rejection, same account/position retained, independent broker confirmation and Journal parity. Deployment and installation require separate approval. Existing safe callbacks/session fencing and controls preserved. No Copy/Auto development or activation.
+
+
+## Owner-manual correction (supersedes mandatory-economics entry restriction)
+Existing New Trade explicitly sends OWNER_MANUAL; fixed quantity and optional stop use broker validation without fabricated financial estimates. Automatic sizing remains QUALIFIED_RISK. Optional dollar confirmation fields decode nil. Combined protection requires both existing STOP_LOSS and TAKE_PROFIT permissions, not another grant. Existing chart opens the existing exact-account/instrument management sheet using medium/large detents. No new workspace. Verified actions request one coalesced ordinary account/history Sync; failed refresh does not erase broker result or retry mutation.
+
+14 focused Swift tests passed; final generic arm64 iOS Debug build succeeded, codesign deep/strict verified. Otis's iPhone 15 Pro was unavailable, so no connected-device or physical pass is claimed. Version 1.1 (15), same com.APLDEVO.ChaseINGreen identity and development signing. In-place installation requires approval and connected/unlocked phone; never uninstall/reset.
+
+Prepared artifact: /tmp/ChaseINGreen-owner-manual-20261202.zip
+SHA-256: 285bde4ef9b2b922d23976388253e1480ed3da6807e7b63f8e51e05222e0d8d3
+No deployment, installation, broker action, grant update or automation activation. Physical acceptance remains OPEN. Entry gate approval and fresh production preflight required. Broker-confirmed owner transactions, chart-sheet visibility and history parity must be physically checked before operational acceptance.

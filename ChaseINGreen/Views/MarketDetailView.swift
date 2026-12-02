@@ -11,6 +11,9 @@ struct MarketDetailView: View {
     let onTimeframeSelection: ((String) -> Void)?
     let discoverSnapshot: DiscoverSnapshot?
     @State private var discoverRequests = DiscoverRequestLifetime()
+    @State private var managementAccount: BrokerAccountResponse?
+    @State private var openingManagement = false
+    @State private var managementMessage: String?
     @Environment(\.scenePhase) private var scenePhase
     let requestSymbol: String
     let displayName: String
@@ -137,6 +140,14 @@ struct MarketDetailView: View {
                         insightGateSection
                     }
                     chartSection
+                    if isMatchTraderBroker, accountKey.flatMap(UUID.init(uuidString:)) != nil,
+                       ManualPositionManagementPolicy.permits(authSession.capabilityProfile) {
+                        Button("Manage positions & orders", systemImage: "slider.horizontal.3") {
+                            Task { await openChartManagement() }
+                        }.buttonStyle(.borderedProminent).disabled(openingManagement)
+                        if openingManagement { ProgressView("Checking selected account…") }
+                        if let managementMessage { Text(managementMessage).font(.caption).foregroundStyle(.orange) }
+                    }
                     if canUseCustomerChartTools {
                         MarketPlanningSection(symbol: tradeSymbol, broker: broker, accountKey: accountKey, accessToken: accessToken)
                         DisclosureGroup("Research & learning · setup concepts") {
@@ -210,9 +221,49 @@ struct MarketDetailView: View {
                 accessToken: accessToken
             )
         }
+        .sheet(item: Binding(get: { isChartExpanded ? nil : managementAccount }, set: { managementAccount = $0 })) { account in
+            if let connection = account.brokerConnectionId.flatMap(UUID.init(uuidString:)) {
+                NavigationStack {
+                    ManualPositionManagementView(account: account, connection: connection,
+                        accessToken: accessToken, initialInstrument: tradeSymbol)
+                }
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+            }
+        }
         .fullScreenCover(isPresented: $isChartExpanded) {
             expandedChartWorkspace
+                .sheet(item: $managementAccount) { account in
+                    if let connection = account.brokerConnectionId.flatMap(UUID.init(uuidString:)) {
+                        NavigationStack {
+                            ManualPositionManagementView(account: account, connection: connection,
+                                accessToken: accessToken, initialInstrument: tradeSymbol)
+                        }
+                        .presentationDetents([.medium, .large])
+                        .presentationDragIndicator(.visible)
+                    }
+                }
         }
+    }
+
+    @MainActor private func openChartManagement() async {
+        guard !openingManagement, let id = accountKey.flatMap(UUID.init(uuidString:)),
+              ManualPositionManagementPolicy.permits(authSession.capabilityProfile) else { return }
+        let generation = authSession.sessionGeneration
+        openingManagement = true; managementMessage = nil
+        defer { openingManagement = false }
+        do {
+            let roster = try await AppRefreshCoordinator.shared.brokerAccounts(accessToken: accessToken, force: false, includeInactive: true)
+            guard !Task.isCancelled, authSession.isCurrentSession(generation), scenePhase == .active else { return }
+            guard let account = roster.first(where: { $0.id == id }), account.isEligibleManualOrBrokerAccount,
+                  account.connectionMode == "official_trader_api",
+                  let exactConnection = account.brokerConnectionId.flatMap(UUID.init(uuidString:)),
+                  connectionID.flatMap(UUID.init(uuidString:)).map({ $0 == exactConnection }) ?? true else {
+                managementMessage = "This chart's account connection changed or is unavailable. No account was substituted."
+                return
+            }
+            managementAccount = account
+        } catch { managementMessage = "Selected account is unavailable: " + error.localizedDescription }
     }
 
     private var headerSection: some View {
@@ -592,6 +643,15 @@ struct MarketDetailView: View {
                     emaPeriods: canUseCustomerChartTools ? selectedEMAs : []
                     )
 
+                    if isMatchTraderBroker, accountKey.flatMap(UUID.init(uuidString:)) != nil,
+                       ManualPositionManagementPolicy.permits(authSession.capabilityProfile) {
+                        HStack {
+                            NewTradeButton(accessToken: accessToken, accountID: accountKey.flatMap(UUID.init(uuidString:)), symbol: tradeSymbol)
+                            Button("Manage positions", systemImage: "slider.horizontal.3") { Task { await openChartManagement() } }
+                                .buttonStyle(.borderedProminent).disabled(openingManagement)
+                        }
+                        if let managementMessage { Text(managementMessage).font(.caption).foregroundStyle(.orange) }
+                    }
                     if !landscape, canUseCustomerChartTools { quantReadout }
                 }
                 .padding(.horizontal, landscape ? 10 : 16)

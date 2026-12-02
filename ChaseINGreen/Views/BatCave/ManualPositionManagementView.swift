@@ -7,6 +7,7 @@ struct ManualPositionManagementView: View {
     let accessToken: String
     var initialPositionID: String? = nil
     var pendingOnly = false
+    var initialInstrument: String? = nil
     @ObservedObject private var session = AuthSessionCoordinator.shared
     @Environment(\.scenePhase) private var scenePhase
     @State private var context: ManualManagementContext?
@@ -99,13 +100,13 @@ struct ManualPositionManagementView: View {
                                 if let initialPositionID, !context.positions.contains(where: { $0.id == initialPositionID }) {
                                     Text("Selected position is absent from this broker read. No other position was substituted.").foregroundStyle(.orange)
                                 }
-                                ForEach(context.positions.filter { initialPositionID == nil || $0.id == initialPositionID }) { position in
+                                ForEach(context.positions.filter { (initialPositionID == nil || $0.id == initialPositionID) && (initialInstrument == nil || $0.symbol == initialInstrument) }) { position in
                                     targetRow(position, pending: false, context: context)
                                 }
                             }
                             Text("Pending orders").font(.headline)
                             if context.pending.isEmpty { Text("Broker confirmed no pending orders in this read.") }
-                            ForEach(context.pending) { order in targetRow(order, pending: true, context: context) }
+                            ForEach(context.pending.filter { initialInstrument == nil || $0.symbol == initialInstrument }) { order in targetRow(order, pending: true, context: context) }
                         }
                         if let selectedTarget {
                             selectedOperationSection(selectedTarget)
@@ -142,6 +143,8 @@ struct ManualPositionManagementView: View {
                 editorTarget = nil
                 return "Review the selected transaction. Saved account permission is reused; nothing submitted."
             }
+            .presentationDetents([.medium, .large])
+            .presentationDragIndicator(.visible)
         }
         .task {
             if permitted { await checkAuthorization(); await load() }
@@ -262,17 +265,18 @@ struct ManualPositionManagementView: View {
                     Text("Aqua / MatchTrader · \(item.native_account_id)\n\(item.before.symbol) · \(item.before.side) · \(item.before.volume.text)\nTarget \(item.target_id)")
                     Text(ManualManagementAction(rawValue: item.action)?.label ?? item.action)
                     Text("Current SL \(item.before.slPrice?.text ?? "not reported") · TP \(item.before.tpPrice?.text ?? "not reported")")
+                    if item.changes["slPrice"] != nil { Text("Changing a stop can increase or decrease potential loss. Review the old and new prices before confirming.").font(.caption) }
                     ForEach(item.changes.keys.sorted(), id: \.self) { key in Text("\(key): \(item.changes[key]!.text)") }
                     Text("Expires \(readable(item.expires_at)). Broker state is reverified before sending. An acknowledgment is not confirmed success.").font(.caption)
                     Text("Partial/full closes realize exposure at broker execution prices; final P/L and costs are unknown until reconciliation.").font(.caption)
-                    if authorizationState?.management_enabled != true || authorizationState?.actions.contains(item.action) != true || context?.actions[item.action] != true {
+                    if authorizationState?.management_enabled != true || !ManualPositionManagementPolicy.authorized(action: item.action, grants: authorizationState?.actions) || context?.actions[item.action] != true {
                         Text((context?.action_blockers?[item.action] ?? [context?.disabled_reason ?? "Verify current broker state before confirmation."])
                             .map(ManualPositionManagementPolicy.blockerDescription).joined(separator: " "))
                             .foregroundStyle(.orange)
                     }
                     Button("Confirm this exact live action", role: .destructive) {
                         preview = nil; start { await submit(item, reconcileOnly: false) }
-                    }.buttonStyle(.borderedProminent).disabled(busy || submitted.contains(item.id) || !permitted || authorizationState?.management_enabled != true || authorizationState?.actions.contains(item.action) != true || context?.actions[item.action] != true)
+                    }.buttonStyle(.borderedProminent).disabled(busy || submitted.contains(item.id) || !permitted || authorizationState?.management_enabled != true || !ManualPositionManagementPolicy.authorized(action: item.action, grants: authorizationState?.actions) || context?.actions[item.action] != true)
                     Button("Cancel", role: .cancel) { preview = nil }.buttonStyle(.bordered)
                 }.padding()
             }.navigationTitle("Review action").navigationBarTitleDisplayMode(.inline)
@@ -485,6 +489,13 @@ struct ManualPositionManagementView: View {
                 responseAccount: result.account_id, responseConnection: result.connection_id, generation: s, currentGeneration: session.sessionGeneration) else { return }
             message = result.outcomeMessage
             unresolved = result.verified || result.state == "rejected" ? nil : result; context = nil; selectedTarget = nil
+            if result.verified {
+                let refreshMessage = await APIService.shared.refreshAfterVerifiedAquaAction(account: account.id, accessToken: accessToken)
+                guard current(g,s) else { return }
+                await load()
+                guard current(g,s) else { return }
+                message = result.outcomeMessage + (refreshMessage.map { " " + $0 } ?? "")
+            }
         } catch { if current(g,s) { message = "Action response: " + failure(error) + " Check saved action status; an error alone does not prove a broker submission. No automatic retry." } }
     }
 }

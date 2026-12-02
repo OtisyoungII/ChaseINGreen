@@ -30,3 +30,20 @@ final class AquaExecutionReceiptTests: XCTestCase {
         XCTAssertFalse(value.outcomeMessage.contains("fill and protection"))
     }
 }
+
+extension AquaExecutionReceiptTests {
+    func testCombinedProtectionUsesBothExistingPermissions() {
+        XCTAssertTrue(ManualPositionManagementPolicy.authorized(action: "AMEND_PROTECTION", grants: ["STOP_LOSS", "TAKE_PROFIT"]))
+        XCTAssertFalse(ManualPositionManagementPolicy.authorized(action: "AMEND_PROTECTION", grants: ["STOP_LOSS"]))
+        XCTAssertFalse(ManualPositionManagementPolicy.authorized(action: "AMEND_PROTECTION", grants: ["TAKE_PROFIT"]))
+        XCTAssertFalse(ManualPositionManagementPolicy.authorized(action: "AMEND_PROTECTION", grants: nil))
+        XCTAssertTrue(ManualPositionManagementPolicy.authorized(action: "CLOSE_POSITION", grants: ["CLOSE_POSITION"]))
+    }
+    func testPriceOnlyConfirmationDoesNotFabricateDollarLimits() throws {
+        let json = #"{"minimum_price":"100","maximum_price":"102","maximum_loss":null,"maximum_margin":null,"maximum_combined_risk":null,"fill_price_guaranteed":false}"#
+        let limits = try JSONDecoder().decode(ManualConfirmationLimits.self, from: Data(json.utf8))
+        XCTAssertNil(limits.maximum_loss)
+        XCTAssertNil(limits.maximum_margin)
+        XCTAssertFalse(limits.fill_price_guaranteed)
+    }
+}

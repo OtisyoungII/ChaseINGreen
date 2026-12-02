@@ -1747,7 +1747,7 @@ struct AquaMarketEntrySheet: View {
                     }
                     TextField("Stop loss price (optional at broker)", text: $stopLossText).keyboardType(.decimalPad)
                     TextField("Take profit price (optional)", text: $takeProfitText).keyboardType(.decimalPad)
-                    Text("Chase currently requires a stop to qualify bounded entry risk. Leaving it blank keeps the ticket editable but blocks submission; this is not a broker requirement. Quantity, margin, costs and account rules are checked independently.").font(.caption)
+                    Text("SL/TP are optional for owner-entered trades. Without a stop, loss is not bounded by a stop. The broker validates margin and trading restrictions; unavailable estimates are not zero.").font(.caption)
                 }
                 CopyEntryReviewSection(scope: scope, accessToken: accessToken, symbol: symbol, side: side,
                     quantity: volumeText, orderType: officialOrderType, stop: stopLossText, target: takeProfitText,
@@ -1771,7 +1771,7 @@ struct AquaMarketEntrySheet: View {
                     }
                     TextField("Maximum modeled loss in account currency", text: $confirmationMaximumLoss).keyboardType(.decimalPad)
                     TextField("Maximum required margin in account currency", text: $confirmationMaximumMargin).keyboardType(.decimalPad)
-                    Text("Blank loss or margin limits use the verified amount shown in the final review. Price movement defaults to zero. Fresh account risk checks still apply. These are checks before submission, not a broker-guaranteed fill price.").font(.caption)
+                    Text("Leave dollar limits blank for broker-validated manual quantity. Entering a dollar limit requires a verified financial estimate. Choose an acceptable price movement; zero requires the same quote at confirmation. Market fills are not guaranteed at the reviewed price.").font(.caption)
                 }
                 Section("Order recovery") {
                     ForEach(unresolvedOrders) { intent in
@@ -1783,8 +1783,8 @@ struct AquaMarketEntrySheet: View {
                     if !recoveryChecked { Text("Checking unresolved orders before any new submission.") }
                 }
                 Section("Review without submitting") {
-                    Text("Prepare a manual order here. Review reads broker evidence without submitting. Entry is currently disabled until account-specific margin, costs and drawdown evidence are qualified; manual trading does not require automation.")
-                    if stopLossText.isEmpty { Text("Chase risk check: add a stop-loss price to calculate bounded entry risk.").foregroundStyle(.orange) }
+                    Text("Review the exact account, direction, quantity and protection before submitting once. The broker validates the order. Automatic sizing is optional and does not enable execution.")
+                    if stopLossText.isEmpty { Text("No stop selected. This order will not have broker-side stop protection.").foregroundStyle(.orange) }
                     Button("Review \(side) order") {
                         officialPreview = nil; errorMessage = nil; isWorking = true
                         ticketTask?.cancel()
@@ -1823,9 +1823,9 @@ struct AquaMarketEntrySheet: View {
                             LabeledContent("Effective leverage", value: risk.effective_leverage ?? "Unavailable")
                             LabeledContent("Drawdown floor", value: risk.drawdown_floor ?? "Unavailable")
                             LabeledContent("Daily loss capacity", value: risk.daily_remaining_capacity ?? (risk.daily_rule == "NOT_APPLICABLE" ? "Not applicable" : "Unavailable"))
-                            Text("Modeled stop loss includes qualified cost reserves; gaps and slippage can exceed the model. The server checks account-specific restrictions.").font(.caption)
+                            Text("Financial estimates appear only when qualified. Broker acceptance does not certify compliance with your challenge rules; unavailable estimates are not zero.").font(.caption)
                         }
-                        Text("Analysis preview — not an order confirmation").foregroundStyle(.orange)
+                        Text("Order preview — not submitted").foregroundStyle(.orange)
                         Button("Review exact live order") {
                             ticketTask?.cancel()
                             let g = ticketGeneration, sessionID = manualSession.sessionGeneration
@@ -1848,15 +1848,15 @@ struct AquaMarketEntrySheet: View {
                                 } catch { if g == ticketGeneration { errorMessage = "Exact order review blocked: \(error.localizedDescription). No order submitted." } }
                             }
                         }.buttonStyle(.bordered)
-                            .disabled(isWorking || !selectedTicketFollowers.isEmpty || !recoveryChecked || !unresolvedOrders.isEmpty || p.account_protection?.result != "RISK_CHECK_PASSED")
+                            .disabled(isWorking || !selectedTicketFollowers.isEmpty || !recoveryChecked || !unresolvedOrders.isEmpty || !(p.can_prepare ?? (p.account_protection?.result == "RISK_CHECK_PASSED")))
                         if let intent = frozenOrder {
                             Text("Frozen \(intent.ticket.side) \(intent.ticket.quantity) \(intent.ticket.symbol) · account \(intent.native_account_id)")
-                            Text("SL \(stopLossText) · TP \(takeProfitText.isEmpty ? "none" : takeProfitText) · expires \(intent.expires_at)")
+                            Text("SL \(stopLossText.isEmpty ? "none" : stopLossText) · TP \(takeProfitText.isEmpty ? "none" : takeProfitText) · expires \(intent.expires_at)")
                             if let limits = intent.ticket.confirmation_limits {
                                 LabeledContent("Pre-submission price range", value: "\(limits.minimum_price)–\(limits.maximum_price)")
-                                LabeledContent("Maximum modeled loss", value: limits.maximum_loss)
-                                LabeledContent("Maximum combined risk", value: limits.maximum_combined_risk)
-                                LabeledContent("Maximum required margin", value: limits.maximum_margin)
+                                LabeledContent("Maximum modeled loss", value: limits.maximum_loss ?? "Not calculated")
+                                LabeledContent("Maximum combined risk", value: limits.maximum_combined_risk ?? "Not calculated")
+                                LabeledContent("Maximum required margin", value: limits.maximum_margin ?? "Broker validates")
                                 Text("Market execution can exceed the reviewed range. Broker results are independently checked; an unknown or out-of-bounds result is never automatically retried.").font(.caption)
                             }
                             Button("Confirm exact live \(intent.ticket.side) order") { confirmOfficial = true }
@@ -1864,6 +1864,7 @@ struct AquaMarketEntrySheet: View {
                                 .disabled(!intent.can_confirm || !selectedTicketFollowers.isEmpty || isWorking || attemptedOrderIDs.contains(intent.id) || !unresolvedOrders.isEmpty)
                             if !intent.can_confirm { Text("Live entry/action authorization is not active for this exact account.").font(.caption) }
                         }
+                        ForEach(p.warnings ?? [], id: \.self) { Text($0).font(.caption).foregroundStyle(.orange) }
                         ForEach(p.blockers, id: \.self) { Text($0).font(.caption) }
                         Text("Evidence hash \(p.evidence_hash)").font(.caption2).textSelection(.enabled)
                     }
@@ -1951,6 +1952,11 @@ struct AquaMarketEntrySheet: View {
                 UUID(uuidString: result.account_id) == scope.accountID, UUID(uuidString: result.connection_id) == scope.connectionID else { return }
             frozenOrder = nil; officialPreview = nil
             errorMessage = result.outcomeMessage
+            if result.verified {
+                let refreshMessage = await APIService.shared.refreshAfterVerifiedAquaAction(account: scope.accountID, accessToken: accessToken)
+                guard manualSession.isCurrentSession(sessionID) else { return }
+                if let refreshMessage { errorMessage = result.outcomeMessage + " " + refreshMessage }
+            }
             await recoverOfficialOrders(scope)
         } catch {
             guard manualSession.isCurrentSession(sessionID) else { return }

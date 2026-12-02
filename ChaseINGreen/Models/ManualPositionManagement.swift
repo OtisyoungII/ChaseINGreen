@@ -2,6 +2,12 @@ import Foundation
 
 /// Manual management never derives authority from an account selection or role alone.
 enum ManualPositionManagementPolicy {
+    static func authorized(action: String, grants: [String]?) -> Bool {
+        guard let grants else { return false }
+        if action == "AMEND_PROTECTION" { return grants.contains("STOP_LOSS") && grants.contains("TAKE_PROFIT") }
+        return grants.contains(action)
+    }
+
     static func nativePositionID(externalID: String?, account: UUID, connection: UUID) -> String? {
         let prefix = "match_trader:\(connection.uuidString.lowercased()):\(account.uuidString.lowercased()):"
         guard let externalID, externalID.lowercased().hasPrefix(prefix), externalID.count > prefix.count else { return nil }
@@ -145,12 +151,16 @@ struct OfficialManualTicketPreview: Decodable {
     let state: String
     let can_submit: Bool
     let blockers: [String]
+    let can_prepare: Bool?
+    let execution_policy: String?
+    let warnings: [String]?
     let account_protection: ManualAccountProtection?
     let confirmation_limits: ManualConfirmationLimits?
 }
 
 struct ManualConfirmationLimits: Decodable {
-    let minimum_price, maximum_price, maximum_loss, maximum_margin, maximum_combined_risk: String
+    let minimum_price, maximum_price: String
+    let maximum_loss, maximum_margin, maximum_combined_risk: String?
     let fill_price_guaranteed: Bool
 }
 
@@ -235,7 +245,9 @@ struct OfficialManualOrderIntent: Decodable, Identifiable {
         if verified {
             switch result?.state {
             case "PENDING_VERIFIED": return "Pending order verified at the broker. It is not a confirmed fill."
-            case "FILL_AND_PROTECTION_VERIFIED": return "Broker fill and protection independently verified."
+            case "FILL_AND_PROTECTION_VERIFIED": return "Broker fill and requested protection independently verified."
+            case "FILL_VERIFIED_NO_PROTECTION_REQUESTED": return "Broker fill verified. No SL/TP was requested."
+            case "FILL_VERIFIED_OUTSIDE_REVIEW_RANGE": return "Broker fill verified outside the reviewed price range. Review the actual position now; nothing will be resent."
             default: return "Broker readback verified. Check the recorded operation details."
             }
         }
