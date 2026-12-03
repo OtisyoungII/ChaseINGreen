@@ -10,3 +10,7 @@ Legacy integer-grade compatibility repaired locally; no physical acceptance. Six
 ## Aqua execution — December 2
 
 AQUA-PENDING-ID / AQUA-RECEIPT: existing receipt display now distinguishes pending from filled, exposes sanitized rejection and keeps uncertain outcomes unresolved. Legacy response decoding tested. AQUA-NET-BE: existing entry-price stop labeled before costs, not net break-even. No physical issue closed; owner-controlled live acceptance required. See ../aqua-execution-completion-20261202/IOS.md.
+
+## December 3 00:08–00:12 EST — Aqua ticket FAILED/OPEN
+
+Existing ticket recovery: broker minimum/spec metadata when available, explicit numeric validation, optional fresh-quote protection seeding, new pending entry without broker order-ID typing, independent manual account selection and concise expandable settings. Read-only intake labels separated from manual execution authority. Backend identified UUID-case binding failure; ticket 409 historical payload remains unavailable. 36 focused tests and canonical scheme/iPhone destination Debug build pass, not physical acceptance. No installation or broker submission. See docs/aqua-execution-completion-20261202/IOS.md and backend DEC03_BINDING_RECOVERY.md.

@@ -1642,6 +1642,7 @@ struct AquaTradeActivityPanel: View {
 struct AquaMarketEntrySheet: View {
     @Environment(\.dismiss) private var dismiss
     @FocusState private var numericInputFocused: Bool
+    @State private var verifiedTicketInstrument: MatchTraderInstrument?
     @State private var ticketQuote: MatchTraderLiveQuoteResponse?
     @State private var ticketQuoteReceivedAt: Date?
     @State private var ticketCandles: [MarketCandle] = []
@@ -1693,6 +1694,8 @@ struct AquaMarketEntrySheet: View {
     @State private var errorMessage: String?
     @State private var entryCompleted = false
 
+    private var ticketInstrument: MatchTraderInstrument { verifiedTicketInstrument ?? instrument }
+
     private var effectivePositionSize: PositionSizeBlock? {
         accountPositionSize ?? analysisPositionSize
     }
@@ -1735,35 +1738,35 @@ struct AquaMarketEntrySheet: View {
             Form {
                 ticketMarket(scope)
                 Section("Aqua manual order ticket") {
-                    LabeledContent("Account", value: accountTitle)
-                    LabeledContent("Native account", value: accountId)
+                    LabeledContent("Account", value: accountTitle == accountId ? accountId : "\(accountTitle) · \(accountId)")
                     LabeledContent("Instrument", value: symbol)
                     DisclosureGroup("Administrative details") { Text("Canonical \(scope.accountID) · Connection \(scope.connectionID)").font(.caption) }
                     HStack {
                         Button("BUY", systemImage: side == "BUY" ? "checkmark.circle.fill" : "circle") { side = "BUY" }
                         Button("SELL", systemImage: side == "SELL" ? "checkmark.circle.fill" : "circle") { side = "SELL" }
-                    }.buttonStyle(.borderedProminent)
+                    }.buttonStyle(.borderedProminent).tint(side == "BUY" ? .green : .red)
                     Picker("Order type", selection: $officialOrderType) {
                         Text("Market").tag("MARKET"); Text("Pending limit").tag("LIMIT"); Text("Pending stop").tag("STOP")
                     }
                     HStack {
                         TextField("Quantity / volume", text: $volumeText).keyboardType(.decimalPad).focused($numericInputFocused)
-                        if let step = instrument.volumeStep, step > 0 {
+                        if let step = ticketInstrument.volumeStep, step > 0 {
                             Button("−") { adjustTicketNumber($volumeText, by: -step) }.accessibilityLabel("Decrease quantity")
                             Button("+") { adjustTicketNumber($volumeText, by: step) }.accessibilityLabel("Increase quantity")
                         }
                     }.buttonStyle(.bordered)
                     if officialOrderType != "MARKET" {
-                        TextField("Activation price", text: $activationText).keyboardType(.decimalPad)
-                        TextField("Existing pending order ID — only when amending", text: $pendingID)
-                            .textInputAutocapitalization(.never).autocorrectionDisabled()
+                        TextField("Activation price", text: $activationText).keyboardType(.decimalPad).focused($numericInputFocused)
+                        Button("Use current entry reference") { seedTicketActivation() }.buttonStyle(.bordered)
+                        if !pendingID.isEmpty { Text("Amending selected pending order").font(.caption) }
+                    }
+                    if let minimum = ticketInstrument.minimumVolume, let step = ticketInstrument.volumeStep {
+                        Text("Minimum \(minimum.formatted()) · increment \(step.formatted()) lots").font(.caption)
                     }
                     ticketProtection("Stop loss", value: $stopLossText, stop: true)
                     ticketProtection("Take profit", value: $takeProfitText, stop: false)
                 }
-                CopyEntryReviewSection(scope: scope, accessToken: accessToken, symbol: symbol, side: side,
-                    quantity: volumeText, orderType: officialOrderType, stop: stopLossText, target: takeProfitText,
-                    activation: activationText, pendingID: pendingID, selectedFollowers: $selectedTicketFollowers)
+                Section { Text("Manual order · this account only. Copy Trader is OFF.").font(.caption) }
                 Section { DisclosureGroup("Advanced risk sizing") {
                     Picker("Sizing method", selection: $sizingMode) {
                         Text("Fixed quantity").tag("FIXED")
@@ -1777,7 +1780,7 @@ struct AquaMarketEntrySheet: View {
                     if let sizingMessage { Text(sizingMessage).font(.caption) }
                     Text("Uses verified account equity, protection, contract rules and remaining capacity. Calculation does not authorize execution.").font(.caption)
                 } }
-                Section("Confirmation limits") {
+                Section { DisclosureGroup("Confirmation tolerances") {
                     if officialOrderType == "MARKET" {
                         TextField("Allowed price movement", text: $confirmationPriceMove).keyboardType(.decimalPad).focused($numericInputFocused)
                         HStack {
@@ -1793,6 +1796,7 @@ struct AquaMarketEntrySheet: View {
                     TextField("Maximum modeled loss in account currency", text: $confirmationMaximumLoss).keyboardType(.decimalPad)
                     TextField("Maximum required margin in account currency", text: $confirmationMaximumMargin).keyboardType(.decimalPad)
                     Text("Zero requires an unchanged quote. Choose your acceptable movement before review. This is not a guaranteed fill price.").font(.caption)
+                }
                 }
                 Section("Order recovery") {
                     ForEach(unresolvedOrders) { intent in
@@ -1815,6 +1819,9 @@ struct AquaMarketEntrySheet: View {
                         Text("Bid \(p.bid) · Ask \(p.ask) · Spread \(p.spread)")
                         Text("Entry basis \(p.entry_basis) · Stop distance \(p.stop_distance)")
                         if let risk = p.account_protection {
+                            LabeledContent("Estimated risk", value: risk.modeled_loss ?? "Unavailable")
+                            LabeledContent("Estimated margin", value: risk.required_margin ?? "Broker validates")
+                            DisclosureGroup("Account risk details") {
                             Text("Account protection · \(risk.result)").font(.headline)
                             Text("Account currency: \(risk.currency ?? "Unavailable")").font(.caption)
                             LabeledContent("Combined modeled risk", value: risk.combined_risk ?? "Unavailable")
@@ -1825,6 +1832,7 @@ struct AquaMarketEntrySheet: View {
                             LabeledContent("Drawdown floor", value: risk.drawdown_floor ?? "Unavailable")
                             LabeledContent("Daily loss capacity", value: risk.daily_remaining_capacity ?? (risk.daily_rule == "NOT_APPLICABLE" ? "Not applicable" : "Unavailable"))
                             Text("Financial estimates appear only when qualified. Broker acceptance does not certify compliance with your challenge rules; unavailable estimates are not zero.").font(.caption)
+                        }
                         }
                         Text("Order preview — not submitted").foregroundStyle(.orange)
                         if let intent = frozenOrder {
@@ -1855,9 +1863,10 @@ struct AquaMarketEntrySheet: View {
                 .task(id: manualSession.sessionGeneration) {
                     if !initializedManualTicket {
                         initializedManualTicket = true
-                        side = initialManualValues["side"] ?? "BUY"; volumeText = initialManualValues["quantity"] ?? ""
+                        side = initialManualValues["side"] ?? "BUY"; volumeText = initialManualValues["quantity"] ?? instrument.minimumVolume.map { String($0) } ?? ""
                         stopLossText = initialManualValues["stop"] ?? ""; takeProfitText = initialManualValues["target"] ?? ""
                     }
+                    await loadTicketSpecifications(scope)
                     await recoverOfficialOrders(scope)
                 }
                 .confirmationDialog("Submit this exact LIVE order?", isPresented: $confirmOfficial, titleVisibility: .visible) {
@@ -1896,8 +1905,8 @@ struct AquaMarketEntrySheet: View {
                 }
             }
             Picker("Timeframe", selection: $ticketTimeframe) {
-                ForEach(["1m", "5m", "15m", "1h", "4h"], id: \.self) { Text($0).tag($0) }
-            }.pickerStyle(.segmented)
+                ForEach(["1m", "5m", "15m", "30m", "1h", "4h", "1d", "1w", "1mo"], id: \.self) { Text($0).tag($0) }
+            }.pickerStyle(.menu)
             if !ticketCandles.isEmpty {
                 Text("Broker candles · \(loadedTicketTimeframe ?? "unknown timeframe")\(loadedTicketTimeframe == ticketTimeframe ? "" : " · retained while requested timeframe loads")").font(.caption)
                 CandleChartView(candles: ticketCandles, currentPrice: ticketQuote?.price, showAILevels: false,
@@ -1933,7 +1942,7 @@ struct AquaMarketEntrySheet: View {
         guard let quote = ticketQuote, quote.freshness == "fresh",
               let price = side == "BUY" ? quote.ask : quote.bid,
               price.isFinite, price > 0,
-              let precision = instrument.pricePrecision, (0...8).contains(precision) else {
+              let precision = ticketInstrument.pricePrecision, (0...8).contains(precision) else {
             ticketMarketMessage = "A current broker price and precision are required for a percentage tolerance."; return
         }
         confirmationPriceMove = String(format: "%.*f", locale: Locale(identifier: "en_US_POSIX"), precision, price * percent / 100)
@@ -1956,7 +1965,7 @@ struct AquaMarketEntrySheet: View {
         VStack(alignment: .leading) {
             HStack {
                 TextField("\(title) · optional", text: value).keyboardType(.decimalPad).focused($numericInputFocused)
-                if let precision = instrument.pricePrecision, (0...8).contains(precision) {
+                if let precision = ticketInstrument.pricePrecision, (0...8).contains(precision) {
                     let tick = pow(10.0, -Double(precision))
                     Button("−") { adjustTicketNumber(value, by: -tick) }.buttonRepeatBehavior(.enabled).accessibilityLabel("Decrease \(title)")
                     Button("+") { adjustTicketNumber(value, by: tick) }.buttonRepeatBehavior(.enabled).accessibilityLabel("Increase \(title)")
@@ -1973,8 +1982,8 @@ struct AquaMarketEntrySheet: View {
         guard let quote = ticketQuote, quote.success == true,
               quote.freshness == "fresh", let timestamp = quote.providerTimestamp,
               timestamp.isFinite, (0..<20).contains(Date().timeIntervalSince1970 - timestamp / 1000),
-              let precision = instrument.pricePrecision, (0...8).contains(precision),
-              let price = side == "BUY" ? quote.bid : quote.ask,
+              let precision = ticketInstrument.pricePrecision, (0...8).contains(precision),
+              let price = stop ? (side == "BUY" ? quote.bid : quote.ask) : (side == "BUY" ? quote.ask : quote.bid),
               price.isFinite, price > 0 else {
             ticketMarketMessage = "A fresh broker quote and price precision are required to initialize protection."; return
         }
@@ -1983,6 +1992,31 @@ struct AquaMarketEntrySheet: View {
         let priceString = String(format: "%.*f", locale: Locale(identifier: "en_US_POSIX"), precision, price + direction * tick)
         field.wrappedValue = priceString
         ticketMarketMessage = "Draft only: adjust this price. Broker stop-distance validation still applies; protection is not placed."
+    }
+
+    @MainActor private func loadTicketSpecifications(_ scope: OfficialManualTicketScope) async {
+        guard ticketInstrument.minimumVolume == nil || ticketInstrument.volumeStep == nil || ticketInstrument.pricePrecision == nil else { return }
+        let generation = manualSession.sessionGeneration
+        do {
+            let catalog = try await APIService.shared.fetchMatchTraderInstruments(accountId: accountId,
+                accessToken: accessToken, canonicalAccountID: scope.accountID, connectionID: scope.connectionID.uuidString)
+            guard !Task.isCancelled, manualSession.isCurrentSession(generation),
+                  let exact = catalog.instruments?.first(where: { $0.symbol == symbol }) else { return }
+            verifiedTicketInstrument = exact
+            if volumeText.isEmpty, let minimum = exact.minimumVolume, minimum > 0 { volumeText = String(minimum) }
+        } catch { ticketMarketMessage = "Instrument specifications unavailable: \(error.localizedDescription)" }
+    }
+
+    private func seedTicketActivation() {
+        guard let quote = ticketQuote, quote.freshness == "fresh",
+              let timestamp = quote.providerTimestamp,
+              (0..<20).contains(Date().timeIntervalSince1970 - timestamp / 1000),
+              let price = side == "BUY" ? quote.ask : quote.bid,
+              let precision = ticketInstrument.pricePrecision, (0...8).contains(precision) else {
+            ticketMarketMessage = "Refresh the broker quote before selecting an entry reference."; return
+        }
+        activationText = String(format: "%.*f", locale: Locale(identifier: "en_US_POSIX"), precision, price)
+        ticketMarketMessage = "Reference only: choose a limit or stop price on the appropriate side of market before review."
     }
 
     @MainActor private func loadTicketQuote(_ scope: OfficialManualTicketScope) async {
@@ -2003,6 +2037,12 @@ struct AquaMarketEntrySheet: View {
     private func prepareOfficialReview(_ scope: OfficialManualTicketScope) {
         guard !isWorking, selectedTicketFollowers.isEmpty, recoveryChecked, unresolvedOrders.isEmpty,
               ManualPositionManagementPolicy.permits(manualSession.capabilityProfile) else { return }
+        guard let quantity = Double(volumeText), quantity.isFinite, quantity > 0 else {
+            errorMessage = "Enter a positive quantity before review."; return
+        }
+        if officialOrderType != "MARKET", Double(activationText).map({ $0.isFinite && $0 > 0 }) != true {
+            errorMessage = "Enter a pending activation price before review."; return
+        }
         ticketTask?.cancel()
         officialPreview = nil; frozenOrder = nil; errorMessage = nil; isWorking = true
         let generation = ticketGeneration, sessionID = manualSession.sessionGeneration
