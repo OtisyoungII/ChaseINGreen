@@ -71,12 +71,15 @@ extension APIService {
         return try JSONDecoder().decode(ManualManagementQualification.self, from: data)
     }
     func previewManualManagement(account: UUID, connection: UUID, action: ManualManagementAction,
-                                 target: String, symbol: String, value: String?, accessToken: String) async throws -> ManualManagementPreview {
+                                 target: String, symbol: String, value: String?, accessToken: String,
+                                 waiting: @escaping (Double) async -> Void = { _ in }) async throws -> ManualManagementPreview {
         struct Payload: Encodable { let account_id, connection_id: UUID; let action, target_id, symbol: String; let value: String? }
         let body = try JSONEncoder().encode(Payload(account_id: account, connection_id: connection,
             action: action.rawValue, target_id: target, symbol: symbol, value: value))
-        let data = try await sendRequest(path: "/match-trader/manual-management/preview", method: "POST",
-            accessToken: accessToken, body: body, label: "manualManagementPreview")
+        let data = try await ManualReviewAdmissionRecovery.review(operation: {
+            try await self.sendRequest(path: "/match-trader/manual-management/preview", method: "POST",
+                accessToken: accessToken, body: body, label: "manualManagementPreview", allowsAuthRefresh: false)
+        }, waiting: waiting)
         return try JSONDecoder().decode(ManualManagementPreview.self, from: data)
     }
     func confirmManualManagement(_ preview: ManualManagementPreview, account: UUID, connection: UUID,
@@ -114,7 +117,8 @@ extension APIService {
                                      quantity: String, orderType: String, stop: String, target: String?,
                                      activation: String?, pendingID: String?, accessToken: String,
                                      priceMove: String? = nil, maximumLoss: String? = nil,
-                                     maximumMargin: String? = nil) async throws -> OfficialManualOrderIntent {
+                                     maximumMargin: String? = nil,
+                                     waiting: @escaping (Double) async -> Void = { _ in }) async throws -> OfficialManualOrderIntent {
         struct Payload: Encodable {
             let account_id, connection_id: UUID
             let symbol, side, quantity, order_type, stop: String
@@ -126,8 +130,10 @@ extension APIService {
             symbol: symbol, side: side, quantity: quantity, order_type: orderType, stop: stop,
             take_profit: target, activation_price: activation, pending_id: pendingID,
             price_move: priceMove, maximum_loss: maximumLoss, maximum_margin: maximumMargin))
-        let data = try await sendRequest(path: "/match-trader/manual-management/ticket-prepare", method: "POST",
-            accessToken: accessToken, body: body, label: "officialManualTicketPreview")
+        let data = try await ManualReviewAdmissionRecovery.review(operation: {
+            try await self.sendRequest(path: "/match-trader/manual-management/ticket-prepare", method: "POST",
+                accessToken: accessToken, body: body, label: "officialManualTicketPreview", allowsAuthRefresh: false)
+        }, waiting: waiting)
         return try JSONDecoder().decode(OfficialManualOrderIntent.self, from: data)
     }
 }

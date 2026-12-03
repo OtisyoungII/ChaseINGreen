@@ -1403,6 +1403,9 @@ final class APIService {
             if let seconds = MarketReadRecoveryPolicy.retryAfter(httpResponse.value(forHTTPHeaderField: "Retry-After")) {
                 userInfo["retry_after_seconds"] = seconds
             }
+            if httpResponse.value(forHTTPHeaderField: "X-Manual-Review-Retry") == "admission-only" {
+                userInfo["manual_review_retry"] = "admission-only"
+            }
             if let state = safeError?.availability { userInfo["availability_state"] = state }
             if let status = safeError?.status {
                 userInfo["server_status"] = status

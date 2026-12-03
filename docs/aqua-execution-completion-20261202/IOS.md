@@ -19,3 +19,7 @@ No deployment, installation, broker action, grant update or automation activatio
 
 ## December 2 physical failure correction
 Existing New Trade Review now prepares once and displays the returned preview/frozen intent together, avoiding six redundant provider reads before a sixteen-read reservation. Final owner confirmation, exact identity/session fencing, unresolved-operation guards and independent reconciliation remain intact. No replacement editor. 19 focused Swift tests passed; connected-iPhone Debug build and signature verification passed. Physical acceptance FAILED/OPEN; no corrected installation yet. Backend evidence: PHYSICAL_FAILURE_1800.md.
+
+
+## Second physical failure, 19:13 EST
+FAILED on 3f0d21b/76fdad2. Existing ticket and individual management review now wait/resume only explicit admission-only preparation responses: <=3 resumptions, <=90s cumulative, cancellable, never confirmation/ambiguous-timeout retry. Existing status text shows delay. APIService decodes the preparation-only header. Same NewTradeButton route serves Copy master, Broker Room, Trade Home and chart. 23 focused Swift tests and connected-iPhone Debug/signature pass. No installation or broker action. Copy Trader remains unavailable/OFF. Physical acceptance still FAILED.

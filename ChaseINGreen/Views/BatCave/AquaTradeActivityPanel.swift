@@ -1876,11 +1876,18 @@ struct AquaMarketEntrySheet: View {
                     accessToken: accessToken,
                     priceMove: officialOrderType == "MARKET" ? confirmationPriceMove : "0",
                     maximumLoss: confirmationMaximumLoss.isEmpty ? nil : confirmationMaximumLoss,
-                    maximumMargin: confirmationMaximumMargin.isEmpty ? nil : confirmationMaximumMargin)
+                    maximumMargin: confirmationMaximumMargin.isEmpty ? nil : confirmationMaximumMargin,
+                    waiting: { seconds in
+                        await MainActor.run {
+                            guard generation == ticketGeneration, manualSession.isCurrentSession(sessionID) else { return }
+                            errorMessage = "Waiting for broker read capacity. Review resumes in \(Int(seconds))s; nothing submitted."
+                        }
+                    })
                 guard !Task.isCancelled, generation == ticketGeneration, manualSession.isCurrentSession(sessionID),
                       UUID(uuidString: intent.account_id) == scope.accountID,
                       UUID(uuidString: intent.connection_id) == scope.connectionID,
                       intent.native_account_id == accountId else { return }
+                errorMessage = nil
                 officialPreview = intent.ticket
                 frozenOrder = intent
             } catch {

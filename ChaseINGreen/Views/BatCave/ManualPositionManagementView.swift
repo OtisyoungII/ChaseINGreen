@@ -454,10 +454,17 @@ struct ManualPositionManagementView: View {
             guard status.management_enabled else { message = "Live management is disabled on the server. Permission can be reviewed and saved, but no order can be submitted until scoped activation is approved."; return }
             guard status.permits(account: account.id, connection: connection, action: requestedAction.rawValue, target: selectedTarget.id, symbol: selectedTarget.symbol) else { message = "Review permission for this operation first. No broker request or order submitted."; return }
             let item = try await APIService.shared.previewManualManagement(account: account.id, connection: connection,
-                action: action, target: selectedTarget.id, symbol: selectedTarget.symbol, value: action.needsValue ? value : nil, accessToken: accessToken)
+                action: action, target: selectedTarget.id, symbol: selectedTarget.symbol, value: action.needsValue ? value : nil, accessToken: accessToken,
+                waiting: { seconds in
+                    await MainActor.run {
+                        guard current(g,s) else { return }
+                        message = "Waiting for broker read capacity. Review resumes in \(Int(seconds))s; nothing submitted."
+                    }
+                })
             guard current(g,s), ManualPositionManagementPolicy.accepts(account: account.id, connection: connection,
                 responseAccount: item.account_id, responseConnection: item.connection_id, generation: s, currentGeneration: session.sessionGeneration) else { return }
             guard self.selectedTarget?.id == selectedTarget.id, action == requestedAction, item.target_id == selectedTarget.id, item.action == requestedAction.rawValue else { return }
+            message = nil
             preview = item
         } catch { if current(g,s) { message = "Order review blocked: " + failure(error) + " Nothing submitted." } }
     }

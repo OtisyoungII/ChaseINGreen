@@ -317,3 +317,36 @@ enum ManualPartialCloseDraft {
         return quantity / total * 100
     }
 }
+
+
+/// Only an explicit PRE-SUBMISSION admission response may resume review.
+/// Never retry confirmations, timeouts, generic 429s, or ambiguous mutations.
+enum ManualReviewAdmissionRecovery {
+    static func delay(for error: Error, attempt: Int, waited: Double) -> Double? {
+        let failure = error as NSError
+        guard attempt < 3, failure.domain == "APIService", failure.code == 429,
+              failure.userInfo["manual_review_retry"] as? String == "admission-only",
+              let seconds = failure.userInfo["retry_after_seconds"] as? Double,
+              seconds.isFinite, seconds > 0, seconds <= 90, waited + seconds <= 90 else { return nil }
+        return seconds
+    }
+
+    static func review<T>(operation: () async throws -> T,
+                          waiting: (Double) async -> Void = { _ in },
+                          sleep: (Double) async throws -> Void = {
+                              try await Task.sleep(nanoseconds: UInt64($0 * 1_000_000_000))
+                          }) async throws -> T {
+        var attempt = 0
+        var waited = 0.0
+        while true {
+            try Task.checkCancellation()
+            do { return try await operation() }
+            catch {
+                guard let seconds = delay(for: error, attempt: attempt, waited: waited) else { throw error }
+                attempt += 1; waited += seconds
+                await waiting(seconds)
+                try await sleep(seconds)
+            }
+        }
+    }
+}
