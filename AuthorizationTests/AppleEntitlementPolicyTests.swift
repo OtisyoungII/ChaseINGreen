@@ -2,6 +2,15 @@ import XCTest
 @testable import ChaseINGreenAuthorization
 
 final class AppleEntitlementPolicyTests: XCTestCase {
+    func testYearlySavingsUsesStorefrontPrices() {
+        XCTAssertEqual(AppleSubscriptionContract.yearlySavings(monthly: Decimal(1499) / 100,
+                                                               yearly: Decimal(14999) / 100),
+                       Decimal(2989) / 100)
+        XCTAssertNil(AppleSubscriptionContract.yearlySavings(monthly: 10, yearly: 120))
+        XCTAssertNil(AppleSubscriptionContract.yearlySavings(monthly: 10, yearly: 130))
+        XCTAssertNil(AppleSubscriptionContract.yearlySavings(monthly: 0, yearly: 100))
+    }
+
     private let owner = UUID()
     private func accepts(verified: Bool = true, revoked: Bool = false,
                          expiration: Date? = Date().addingTimeInterval(3600), account: UUID?) -> Bool {

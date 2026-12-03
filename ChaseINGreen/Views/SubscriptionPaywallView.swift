@@ -98,7 +98,7 @@ struct SubscriptionPaywallView: View {
                 .font(.headline.bold())
                 .foregroundStyle(AppTheme.softGold)
 
-            Text(subscriptions.appleEvidenceMessage)
+            Text(subscriptions.purchasePending ? "Purchase pending with Apple" : subscriptions.appleEvidenceMessage)
                 .font(.caption)
                 .foregroundStyle(AppTheme.secondaryText)
                 .multilineTextAlignment(.center)
@@ -245,6 +245,19 @@ struct SubscriptionPaywallView: View {
                 Text("\(product.displayPrice) / \(productPeriod(product))")
                     .font(.title3.bold())
                     .foregroundStyle(AppTheme.gold)
+            }
+
+            if product.id == AppleSubscriptionContract.yearlyProductID,
+               let monthly = subscriptions.goldProducts.first(where: { $0.id == AppleSubscriptionContract.monthlyProductID }),
+               monthly.subscription?.subscriptionPeriod.unit == .month,
+               monthly.subscription?.subscriptionPeriod.value == 1,
+               product.subscription?.subscriptionPeriod.unit == .year,
+               product.subscription?.subscriptionPeriod.value == 1,
+               monthly.priceFormatStyle.currencyCode == product.priceFormatStyle.currencyCode,
+               let savings = AppleSubscriptionContract.yearlySavings(monthly: monthly.price, yearly: product.price) {
+                Text("Save \(savings.formatted(product.priceFormatStyle)) compared with 12 monthly payments")
+                    .font(.caption.bold())
+                    .foregroundStyle(AppTheme.softGold)
             }
 
             Button {

@@ -10,6 +10,12 @@ enum AppleSubscriptionContract {
     static let yearlyProductID = "chaseingreen_gold_yearly"
     static let productIDs = [monthlyProductID, yearlyProductID]
 
+    static func yearlySavings(monthly: Decimal, yearly: Decimal) -> Decimal? {
+        guard monthly > 0, yearly > 0 else { return nil }
+        let savings = monthly * 12 - yearly
+        return savings > 0 ? savings : nil
+    }
+
     struct ContextResponse: Decodable, Equatable {
         let app_account_token: UUID
     }
