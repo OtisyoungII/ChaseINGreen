@@ -527,15 +527,21 @@ struct MatchTraderLiveQuoteRequest: Codable {
     let broker: String
     let accountId: String
     let symbol: String
+    var canonicalAccountID: UUID? = nil
+    var connectionID: UUID? = nil
 
     enum CodingKeys: String, CodingKey {
         case broker
         case accountId = "account_id"
         case symbol
+        case canonicalAccountID = "canonical_account_id"
+        case connectionID = "connection_id"
     }
 }
 
 struct MatchTraderLiveQuoteResponse: Codable {
+    var observedAt: String? = nil
+    var providerTimestamp: Double? = nil
     let success: Bool?
     let accountId: String?
     let symbol: String
@@ -555,6 +561,8 @@ struct MatchTraderLiveQuoteResponse: Codable {
     let warning: String?
 
     enum CodingKeys: String, CodingKey {
+        case observedAt = "observed_at"
+        case providerTimestamp = "provider_timestamp"
         case success
         case accountId = "account_id"
         case symbol

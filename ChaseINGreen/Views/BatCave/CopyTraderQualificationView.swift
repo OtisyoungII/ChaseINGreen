@@ -46,6 +46,7 @@ struct CopyTraderQualificationView: View {
     @State private var requestGeneration = UUID()
     @State private var operation: Task<Void, Never>?
     @Environment(\.scenePhase) private var phase
+    @State private var resumedFromBackground = false
     @ObservedObject private var session = AuthSessionCoordinator.shared
     @State private var master: UUID?
     @State private var followers = Set<UUID>()
@@ -149,7 +150,14 @@ struct CopyTraderQualificationView: View {
             .onChange(of: master) { _, _ in invalidate() }
             .onChange(of: followers) { _, _ in invalidate() }
             .onChange(of: quantity + side + stop + target + mode) { _, _ in invalidate() }
-            .onChange(of: phase) { _, value in if value != .active { invalidate(); rosterGeneration = UUID() } else { Task { await refreshRoster() } } }
+            .onChange(of: phase) { _, value in
+                if value == .background {
+                    resumedFromBackground = true; invalidate(); rosterGeneration = UUID()
+                } else if value == .active, resumedFromBackground {
+                    resumedFromBackground = false
+                    Task { await refreshRoster() }
+                }
+            }
             .onDisappear { invalidate() }
             .toolbar { ToolbarItemGroup(placement: .keyboard) { Spacer(); Button("Done") { UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil) } } }
     }
@@ -187,7 +195,8 @@ struct CopyTraderQualificationView: View {
             if !changed.isEmpty { UserDefaults.standard.removeObject(forKey: draftKey) }
         } catch {
             guard rosterGeneration == generation, session.isCurrentSession(ownerSession) else { return }
-            roster = []; master = nil; followers = []
+            // A failed informational refresh is not evidence of disconnection.
+            // Preserve the mounted manual ticket; execution still verifies live identity.
             rosterError = "Account eligibility unavailable. Refresh before verifying; no permission or trade was changed."
         }
     }
@@ -213,7 +222,7 @@ struct CopyTraderQualificationView: View {
     }
     private func beginPreview(includeTicket: Bool) {
         invalidate()
-        guard ManualPositionManagementPolicy.permits(session.capabilityProfile), let master,
+        guard rosterError == nil, ManualPositionManagementPolicy.permits(session.capabilityProfile), let master,
               !followers.contains(master) else { return }
         let selected = available.filter { $0.id == master || followers.contains($0.id) }
         guard selected.count == followers.count + 1 else { return }

@@ -140,6 +140,12 @@ extension APIService {
 
 
 extension APIService {
+    func officialOrderStatus(_ intent: OfficialManualOrderIntent, scope: OfficialManualTicketScope,
+                             accessToken: String) async throws -> OfficialManualOrderStatus {
+        let data = try await sendRequest(path: "/match-trader/manual-management/tickets/\(intent.id)/status?account_id=\(scope.accountID)&connection_id=\(scope.connectionID)",
+            method: "GET", accessToken: accessToken, label: "officialOrderDurableStatus")
+        return try JSONDecoder().decode(OfficialManualOrderStatus.self, from: data)
+    }
     func unresolvedOfficialOrders(scope: OfficialManualTicketScope, accessToken: String) async throws -> [OfficialManualOrderIntent] {
         let data = try await sendRequest(path: "/match-trader/manual-management/tickets/unresolved?account_id=\(scope.accountID)&connection_id=\(scope.connectionID)",
             method: "GET", accessToken: accessToken, label: "unresolvedOfficialOrders")

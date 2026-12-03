@@ -801,11 +801,14 @@ extension APIService {
         accountId: String,
         symbol: String,
         accessToken: String,
-        forceRefresh: Bool = false
+        forceRefresh: Bool = false,
+        canonicalAccountID: UUID? = nil,
+        connectionID: UUID? = nil
     ) async throws -> MatchTraderLiveQuoteResponse {
+        let cacheAccount = [accountId, canonicalAccountID?.uuidString ?? "", connectionID?.uuidString ?? ""].joined(separator: "|")
         if !forceRefresh,
            let cached = MatchTraderAPICache.shared.cachedQuote(
-                accountId: accountId,
+                accountId: cacheAccount,
                 symbol: symbol,
                 accessToken: accessToken
            ) {
@@ -816,7 +819,9 @@ extension APIService {
             MatchTraderLiveQuoteRequest(
                 broker: "Aqua Funding",
                 accountId: accountId,
-                symbol: symbol
+                symbol: symbol,
+                canonicalAccountID: canonicalAccountID,
+                connectionID: connectionID
             ),
             label: "fetchMatchTraderQuote"
         )
@@ -836,7 +841,7 @@ extension APIService {
         )
         MatchTraderAPICache.shared.saveQuote(
             response,
-            accountId: accountId,
+            accountId: cacheAccount,
             symbol: symbol,
             accessToken: accessToken
         )

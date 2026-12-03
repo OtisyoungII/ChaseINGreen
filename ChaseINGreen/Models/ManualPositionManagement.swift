@@ -234,6 +234,15 @@ extension AquaProtectionDraftPolicy {
     }
 }
 
+struct OfficialManualOrderStatus: Decodable {
+    let intent: OfficialManualOrderIntent
+    let submission_attempted, confirmation_expired, can_review_new: Bool
+    var safeToReviewNew: Bool {
+        can_review_new && (intent.state == "rejected" ||
+            (!submission_attempted && confirmation_expired && ["previewed", "expired"].contains(intent.state)))
+    }
+}
+
 struct OfficialManualOrderIntent: Decodable, Identifiable {
     var id: String { intent_id }
     let intent_id, evidence_hash, account_id, connection_id, native_account_id, expires_at, state: String

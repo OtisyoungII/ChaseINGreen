@@ -466,3 +466,14 @@ Existing New Trade and Manage Position display safe broker rejection and exact p
 
 ## December 2 owner-manual ticket release
 Existing New Trade and Aqua manager retain exact account scope and explicit transaction confirmation. Owner fixed quantity is independent of automatic sizing/economics; missing estimates remain unavailable. Combined SL/TP permission composition repaired. Existing chart provides the existing manager over the chart, not another workspace. One coalesced normal history Sync follows verified broker result. 14 Swift tests and signed Debug build passed; physical acceptance OPEN. See docs/aqua-execution-completion-20261202/IOS.md. No automation activation.
+
+
+## December 2 fast manual ticket correction — physical acceptance FAILED/OPEN
+
+Preserves the existing Aqua ticket/editor. Adds the existing candle chart with draft SL/TP overlays, owner-chosen price tolerance shortcuts, broker-step quantity/price controls, keyboard Done, collapsed advanced sizing, exact-ticket durable recovery and account-scoped quote caching. Same-direction protection remains within the selected account. No polling timer, automatic submission, grant change or automation activation.
+
+Temporary inactive transitions preserve reviewed drafts. Actual backgrounding dismisses confirmation without deleting fields. The manual-entry host no longer drops master selection on a failed informational roster read; verified lifecycle invalidation still applies. These source-level reset paths are corrected; the exact historical screenshot transition is unproven. No December 2 app crash was present in available device crash logs.
+
+65 focused Swift tests passed. The physical-iPhone Debug compile passed. New source is not installed. Expired final confirmation now produces an explicit message instead of returning silently. Native trailing, verified dollar-profit inversion where economics are absent, protection-line dragging, sustained on-device latency and actual execution remain unqualified. Visual chart lines are drafts, never proof of broker protection. Quote freshness ages from original provider timestamps; retained candles show their actual loaded timeframe.
+
+Backend must be deployed first for /tickets/{intent_id}/status. A timed-out intent is never resent: the server must establish that it was unclaimed and its confirmation deadline expired before a new review is permitted. Owner approval is required for release and owner confirmation for every trade.

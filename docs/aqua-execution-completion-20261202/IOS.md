@@ -23,3 +23,14 @@ Existing New Trade Review now prepares once and displays the returned preview/fr
 
 ## Second physical failure, 19:13 EST
 FAILED on 3f0d21b/76fdad2. Existing ticket and individual management review now wait/resume only explicit admission-only preparation responses: <=3 resumptions, <=90s cumulative, cancellable, never confirmation/ambiguous-timeout retry. Existing status text shows delay. APIService decodes the preparation-only header. Same NewTradeButton route serves Copy master, Broker Room, Trade Home and chart. 23 focused Swift tests and connected-iPhone Debug/signature pass. No installation or broker action. Copy Trader remains unavailable/OFF. Physical acceptance still FAILED.
+
+
+## December 2 fast manual ticket correction — physical acceptance FAILED/OPEN
+
+Preserves the existing Aqua ticket/editor. Adds the existing candle chart with draft SL/TP overlays, owner-chosen price tolerance shortcuts, broker-step quantity/price controls, keyboard Done, collapsed advanced sizing, exact-ticket durable recovery and account-scoped quote caching. Same-direction protection remains within the selected account. No polling timer, automatic submission, grant change or automation activation.
+
+Temporary inactive transitions preserve reviewed drafts. Actual backgrounding dismisses confirmation without deleting fields. The manual-entry host no longer drops master selection on a failed informational roster read; verified lifecycle invalidation still applies. These source-level reset paths are corrected; the exact historical screenshot transition is unproven. No December 2 app crash was present in available device crash logs.
+
+65 focused Swift tests passed. The physical-iPhone Debug compile passed. New source is not installed. Expired final confirmation now produces an explicit message instead of returning silently. Native trailing, verified dollar-profit inversion where economics are absent, protection-line dragging, sustained on-device latency and actual execution remain unqualified. Visual chart lines are drafts, never proof of broker protection. Quote freshness ages from original provider timestamps; retained candles show their actual loaded timeframe.
+
+Backend must be deployed first for /tickets/{intent_id}/status. A timed-out intent is never resent: the server must establish that it was unclaimed and its confirmation deadline expired before a new review is permitted. Owner approval is required for release and owner confirmation for every trade.
