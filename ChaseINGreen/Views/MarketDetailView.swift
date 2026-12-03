@@ -104,7 +104,7 @@ struct MarketDetailView: View {
         if authSession.capabilityProfile?.isAdmin == true { return "Admin" }
         if authSession.capabilityProfile?.isSecret == true { return "Secret" }
         if normalizedPlan == "gold" { return "Gold" }
-        if normalizedPlan == "premium" { return "Premium" }
+        if normalizedPlan == "premium" { return "Legacy plan" }
         return "Free"
     }
 
@@ -672,7 +672,7 @@ struct MarketDetailView: View {
                 AppUnavailableView(
                     title: "AI Chart Locked",
                     systemImage: "lock.fill",
-                    message: "Free and Premium can view live quote data and basic candles. AI levels unlock with Gold."
+                    message: "Free accounts can view live quotes and basic candles. AI levels unlock with Gold."
                 )
 
                 Button {

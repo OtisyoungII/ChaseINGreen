@@ -20,6 +20,7 @@ enum AppleSubscriptionContract {
 
     struct SyncResponse: Decodable, Equatable {
         let success: Bool
+        let is_gold: Bool?
         let subscription: SubscriptionStatus
 
         struct SubscriptionStatus: Decodable, Equatable {
@@ -31,6 +32,29 @@ enum AppleSubscriptionContract {
 
 /// Local StoreKit evidence is purchase UX only. Server capabilities come from `/me`.
 enum AppleEntitlementPolicy {
+    enum Delivery: Equatable {
+        case retry, active, inactive
+    }
+
+    static func delivery(for response: AppleSubscriptionContract.SyncResponse,
+                         transactionEnvironment: String, sameSession: Bool,
+                         locallyActive: Bool) -> Delivery {
+        let environment = transactionEnvironment.lowercased()
+        guard sameSession, response.success,
+              response.subscription.environment?.lowercased() == environment,
+              environment == "production" || environment == "sandbox" else { return .retry }
+        switch (environment, response.subscription.status) {
+        case ("production", "active"), ("sandbox", "sandbox_active"):
+            return response.is_gold == true ? .active : .retry
+        case (_, "no_entitlement") where locallyActive:
+            return .retry
+        case (_, "inactive"), (_, "revoked"), (_, "no_entitlement"):
+            return .inactive
+        default:
+            return .retry
+        }
+    }
+
     static func accepts(verified: Bool, revoked: Bool, expiration: Date?,
                         transactionAccount: UUID?, signedInAccount: UUID?, now: Date = Date()) -> Bool {
         guard verified, !revoked, let expiration, expiration > now,

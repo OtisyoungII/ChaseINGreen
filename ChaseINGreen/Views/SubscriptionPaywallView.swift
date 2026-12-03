@@ -14,14 +14,20 @@ struct SubscriptionPaywallView: View {
 
     @StateObject private var subscriptions = SubscriptionManager.shared
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
 
     @State private var account = SubscriptionAccountPresentation()
+    @State private var verifiedAccountGeneration: UInt64?
     @State private var serverPlanError: String?
     @State private var showingPrivacyNotice = false
     @State private var loaded = false
+    @State private var processingProductID: String?
+    @State private var isCheckingAccount = false
 
     private var mayPurchase: Bool {
-        account.mayPurchase(contextReady: subscriptions.purchaseContextReady, localGold: subscriptions.hasGold)
+        verifiedAccountGeneration == AuthSessionCoordinator.shared.sessionGeneration
+            && !subscriptions.awaitingDelivery && !subscriptions.purchasePending
+            && account.mayPurchase(contextReady: subscriptions.purchaseContextReady, localGold: subscriptions.hasGold)
     }
 
     var body: some View {
@@ -68,6 +74,9 @@ struct SubscriptionPaywallView: View {
             .task {
                 await loadPaywall()
             }
+            .onChange(of: scenePhase) { _, phase in
+                subscriptions.recordPaywallScene(String(describing: phase))
+            }
         }
     }
 
@@ -94,10 +103,11 @@ struct SubscriptionPaywallView: View {
                 .foregroundStyle(AppTheme.secondaryText)
                 .multilineTextAlignment(.center)
 
-            if !account.current {
-                Button("Retry Account Verification") {
-                    Task { await loadServerPlan() }
+            if !account.current || !subscriptions.purchaseContextReady || subscriptions.awaitingDelivery {
+                Button(subscriptions.awaitingDelivery ? "Retry Verification" : "Retry Account Verification") {
+                    Task { await verifyPurchaseReadiness() }
                 }
+                .disabled(isCheckingAccount || processingProductID != nil || subscriptions.isRestoring)
             }
         }
     }
@@ -115,10 +125,9 @@ struct SubscriptionPaywallView: View {
                     ForEach(subscriptions.goldProducts, id: \.id) { product in
                         productCard(product)
                     }
-                } else {
-                    Text(
-                        "Gold purchasing is temporarily unavailable from the App Store. Confirm the Gold products are active for this app and storefront, then try again."
-                    )
+                }
+                if let message = subscriptions.productLoadMessage {
+                    Text(message)
                     .font(.caption.bold())
                     .foregroundStyle(AppTheme.danger)
                     .multilineTextAlignment(.center)
@@ -177,10 +186,11 @@ struct SubscriptionPaywallView: View {
 
     private var restoreButton: some View {
         Button {
+            guard !isCheckingAccount, processingProductID == nil else { return }
             Task {
-                await subscriptions.restorePurchases()
-                await subscriptions.syncEntitlementsWithServer(accessToken: accessToken)
-                await loadServerPlan()
+                if await subscriptions.restorePurchases() {
+                    await verifyPurchaseReadiness()
+                }
             }
         } label: {
             Group {
@@ -198,7 +208,7 @@ struct SubscriptionPaywallView: View {
                 .stroke(AppTheme.gold.opacity(0.35), lineWidth: 1)
         }
         .clipShape(RoundedRectangle(cornerRadius: 16))
-        .disabled(subscriptions.isPurchasing || subscriptions.isRestoring)
+        .disabled(isCheckingAccount || processingProductID != nil || subscriptions.isPurchasing || subscriptions.isRestoring)
     }
 
     private var doneButton: some View {
@@ -238,27 +248,35 @@ struct SubscriptionPaywallView: View {
             }
 
             Button {
-                Task {
-                    await subscriptions.purchase(product, accessToken: accessToken)
-                    await subscriptions.syncEntitlementsWithServer(accessToken: accessToken)
-                    await loadServerPlan()
+                guard mayPurchase, !isCheckingAccount, processingProductID == nil,
+                      !subscriptions.isPurchasing, !subscriptions.isRestoring else { return }
+                processingProductID = product.id
+                Task { @MainActor in
+                    defer { processingProductID = nil }
+                    if await subscriptions.purchase(product, accessToken: accessToken) {
+                        await loadServerPlan()
+                    }
                 }
             } label: {
-                if subscriptions.isPurchasing {
-                    ProgressView()
-                        .frame(maxWidth: .infinity)
-                } else {
-                    Text(mayPurchase ? "Subscribe" : "Purchase unavailable for current account state")
+                HStack(spacing: 8) {
+                    if processingProductID == product.id {
+                        ProgressView().tint(AppTheme.deepBlack)
+                    }
+                    Text(processingProductID == product.id
+                         ? subscriptions.purchaseProgress ?? "Processing purchase"
+                         : "Subscribe — \(product.displayPrice)/\(productPeriod(product))")
                         .font(.headline.bold())
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 12)
+                        .foregroundStyle(AppTheme.deepBlack)
+                        .multilineTextAlignment(.center)
                 }
+                .frame(maxWidth: .infinity, minHeight: 48)
+                .padding(.horizontal, 12)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .foregroundStyle(AppTheme.deepBlack)
-            .background(AppTheme.gold)
+            .background(mayPurchase || processingProductID == product.id ? AppTheme.gold : AppTheme.softGold)
             .clipShape(RoundedRectangle(cornerRadius: 14))
-            .disabled(!mayPurchase || subscriptions.isPurchasing || subscriptions.isRestoring)
+            .disabled(!mayPurchase || isCheckingAccount || processingProductID != nil || subscriptions.isPurchasing || subscriptions.isRestoring)
         }
         .padding()
         .background(AppTheme.cardBlack)
@@ -288,9 +306,16 @@ struct SubscriptionPaywallView: View {
     private func loadPaywall() async {
         guard !loaded else { return }
         loaded = true
-        // Account authority is independent from StoreKit availability.
-        await loadServerPlan()
-        await subscriptions.loadProducts()
+        subscriptions.recordPaywallOpened()
+        async let products: Void = subscriptions.loadProducts()
+        await verifyPurchaseReadiness()
+        await products
+    }
+
+    private func verifyPurchaseReadiness() async {
+        guard !isCheckingAccount else { return }
+        isCheckingAccount = true
+        defer { isCheckingAccount = false }
         await subscriptions.syncEntitlementsWithServer(accessToken: accessToken)
         await loadServerPlan()
     }
@@ -299,6 +324,7 @@ struct SubscriptionPaywallView: View {
         guard let accessToken, !accessToken.isEmpty else { account.fail(); return }
         let generation = AuthSessionCoordinator.shared.sessionGeneration
         account.begin()
+        subscriptions.recordProfileCheck("started")
         do {
             serverPlanError = nil
 
@@ -310,9 +336,12 @@ struct SubscriptionPaywallView: View {
             guard AuthSessionCoordinator.shared.isCurrentSession(generation) else { return }
             try account.accept(plan: user.plan, gold: user.isGold, admin: user.isAdmin,
                                secret: user.isSecret, banned: user.isBanned)
+            verifiedAccountGeneration = generation
+            subscriptions.recordProfileCheck("verified")
         } catch {
             guard AuthSessionCoordinator.shared.isCurrentSession(generation) else { return }
             account.fail()
+            subscriptions.recordProfileCheck("unavailable")
             serverPlanError = "Could not verify server plan."
         }
     }

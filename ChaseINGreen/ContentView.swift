@@ -74,7 +74,12 @@ struct ContentView: View {
                 glowPulse = true
             }
             .task {
+                _ = SubscriptionManager.shared
                 restoreSessionIfAvailable()
+            }
+            .onChange(of: isLoggedIn) { _, signedIn in
+                guard signedIn else { return }
+                Task { await SubscriptionManager.shared.recoverUnfinishedPurchases() }
             }
             .onChange(of: alertNavigation.pendingRoute) {
                 routePendingTradeAlertIfPossible()
@@ -90,6 +95,7 @@ struct ContentView: View {
                 accessToken = refreshedToken
                 isLoggedIn = true
                 print("[AuthState] credentialState=renewed profileState=preserved")
+                Task { await SubscriptionManager.shared.recoverUnfinishedPurchases() }
             }
             .onReceive(
                 NotificationCenter.default.publisher(
@@ -126,6 +132,7 @@ struct ContentView: View {
                     )
                     Task {
                         await refreshInternalWorkspaceAuthorization()
+                        await SubscriptionManager.shared.recoverUnfinishedPurchases()
                     }
                 default:
                     break
@@ -282,7 +289,7 @@ struct ContentView: View {
                 glassButton(
                     id: "upgrade",
                     title: "Subscriptions",
-                    subtitle: "Manage Premium and Gold access",
+                    subtitle: "Manage your Gold subscription",
                     systemImage: "crown.fill",
                     tint: AppTheme.gold
                 ) {
@@ -448,12 +455,11 @@ struct ContentView: View {
                         allowOfflineRestore: false
                     )
 
-                case .failure(let error):
+                case .failure:
                     DispatchQueue.main.async {
                         isCheckingAccess = false
-                        authMessage = "Login failed: \(error.localizedDescription)"
+                        authMessage = "Sign-in could not be completed. If you just created an account, try signing in with the same method. If needed, use password reset on the sign-in page."
                     }
-                    print("❌ Login failed: \(error)")
                 }
             }
     }

@@ -73,4 +73,40 @@ final class AppleEntitlementPolicyTests: XCTestCase {
         XCTAssertEqual(object.keys.sorted(), ["signed_transaction"])
         XCTAssertEqual(object["signed_transaction"] as? String, "signed-evidence")
     }
+
+    private func delivery(_ status: String, reported: String? = "Sandbox",
+                          actual: String = "Sandbox", success: Bool = true,
+                          gold: Bool? = true, sameSession: Bool = true,
+                          locallyActive: Bool = true) -> AppleEntitlementPolicy.Delivery {
+        let response = AppleSubscriptionContract.SyncResponse(success: success, is_gold: gold,
+            subscription: .init(status: status, environment: reported))
+        return AppleEntitlementPolicy.delivery(for: response, transactionEnvironment: actual,
+                                               sameSession: sameSession, locallyActive: locallyActive)
+    }
+
+    func testInterruptedDeliveryRemainsUnfinishedUntilServerAcknowledgesIt() {
+        XCTAssertEqual(delivery("verification_unavailable", success: false), .retry)
+        XCTAssertEqual(delivery("sandbox_active", gold: nil), .retry)
+        XCTAssertEqual(delivery("sandbox_active", gold: false), .retry)
+        XCTAssertEqual(delivery("no_entitlement", gold: false), .retry)
+        // Replaying the same server result after restart or Restore is idempotent.
+        XCTAssertEqual(delivery("sandbox_active"), .active)
+        XCTAssertEqual(delivery("sandbox_active"), .active)
+    }
+
+    func testDeliveryRequiresSameAccountSessionAndAppleEnvironment() {
+        XCTAssertEqual(delivery("sandbox_active", sameSession: false), .retry)
+        XCTAssertEqual(delivery("sandbox_active", actual: "Production"), .retry)
+        XCTAssertEqual(delivery("active", reported: "Production", actual: "Production"), .active)
+        XCTAssertEqual(delivery("active"), .retry)
+        XCTAssertEqual(delivery("active", reported: nil, actual: "Production"), .retry)
+        XCTAssertEqual(delivery("sandbox_active", reported: "Xcode", actual: "Xcode"), .retry)
+    }
+
+    func testExpirationAndRevocationAreTerminalWithoutGold() {
+        XCTAssertEqual(delivery("inactive", gold: false), .inactive)
+        XCTAssertEqual(delivery("revoked", gold: false), .inactive)
+        XCTAssertEqual(delivery("no_entitlement", gold: false, locallyActive: false), .inactive)
+        XCTAssertEqual(delivery("rejected", success: false, gold: false), .retry)
+    }
 }

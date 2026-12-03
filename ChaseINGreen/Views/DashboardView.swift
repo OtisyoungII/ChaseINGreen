@@ -239,7 +239,7 @@ struct DashboardView: View {
         if isAdmin { return "Admin" }
         if isSecret { return "Secret" }
         if normalizedPlan == "gold" { return "Gold" }
-        if normalizedPlan == "premium" { return "Premium" }
+        if normalizedPlan == "premium" { return "Legacy plan" }
         return "Free"
     }
 
