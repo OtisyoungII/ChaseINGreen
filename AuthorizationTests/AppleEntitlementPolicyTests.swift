@@ -2,6 +2,26 @@ import XCTest
 @testable import ChaseINGreenAuthorization
 
 final class AppleEntitlementPolicyTests: XCTestCase {
+    func testReadinessRetriesAreBoundedAndSuccessResetsBackoff() {
+        var cadence = AppleEntitlementPolicy.ReadinessCadence()
+        XCTAssertEqual(cadence.nextDelay(transientFailure: true), .seconds(3))
+        XCTAssertEqual(cadence.nextDelay(transientFailure: true), .seconds(15))
+        XCTAssertEqual(cadence.nextDelay(transientFailure: true), .seconds(60))
+        XCTAssertEqual(cadence.nextDelay(transientFailure: true), .seconds(900))
+        XCTAssertEqual(cadence.nextDelay(transientFailure: true), .seconds(900))
+        XCTAssertEqual(cadence.nextDelay(transientFailure: false), .seconds(900))
+        XCTAssertEqual(cadence.nextDelay(transientFailure: true), .seconds(3))
+    }
+
+    func testOnlyTransientReadinessFailuresReceiveFastRetries() {
+        typealias Failure = AppleEntitlementPolicy.CheckFailure
+        XCTAssertTrue(Failure.network.isTransient)
+        XCTAssertTrue(Failure.service.isTransient)
+        for failure in [Failure.authentication, .accessDenied, .accountMissing, .invalidBinding, .invalidResponse] {
+            XCTAssertFalse(failure.isTransient)
+        }
+    }
+
     func testYearlySavingsUsesStorefrontPrices() {
         XCTAssertEqual(AppleSubscriptionContract.yearlySavings(monthly: Decimal(1499) / 100,
                                                                yearly: Decimal(14999) / 100),
@@ -147,6 +167,7 @@ final class AppleEntitlementPolicyTests: XCTestCase {
         XCTAssertEqual(Failure.classify(NSError(domain: "APIService", code: 403)), .accessDenied)
         XCTAssertEqual(Failure.classify(NSError(domain: "APIService", code: 404)), .accountMissing)
         XCTAssertEqual(Failure.classify(NSError(domain: "APIService", code: 503)), .service)
+        XCTAssertEqual(Failure.classify(NSError(domain: "APIService", code: 422)), .invalidResponse)
         XCTAssertEqual(Failure.classify(URLError(.notConnectedToInternet)), .network)
     }
 }

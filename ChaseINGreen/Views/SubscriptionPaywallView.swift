@@ -23,6 +23,12 @@ struct SubscriptionPaywallView: View {
     @State private var loaded = false
     @State private var processingProductID: String?
     @State private var isCheckingAccount = false
+    @State private var profileFailureIsTransient = false
+
+    private var readinessSession: UInt64? {
+        guard scenePhase == .active, let accessToken, !accessToken.isEmpty else { return nil }
+        return AuthSessionCoordinator.shared.sessionGeneration
+    }
 
     private var mayPurchase: Bool {
         verifiedAccountGeneration == AuthSessionCoordinator.shared.sessionGeneration
@@ -72,7 +78,14 @@ struct SubscriptionPaywallView: View {
                 #endif
             }
             .task {
-                await loadPaywall()
+                guard !loaded else { return }
+                loaded = true
+                subscriptions.recordPaywallOpened()
+                await subscriptions.loadProducts()
+            }
+            .task(id: readinessSession) {
+                guard let generation = readinessSession else { return }
+                await monitorPurchaseReadiness(generation: generation)
             }
             .onChange(of: scenePhase) { _, phase in
                 subscriptions.recordPaywallScene(String(describing: phase))
@@ -318,26 +331,40 @@ struct SubscriptionPaywallView: View {
         }
     }
 
-    private func loadPaywall() async {
-        guard !loaded else { return }
-        loaded = true
-        subscriptions.recordPaywallOpened()
-        async let products: Void = subscriptions.loadProducts()
-        await verifyPurchaseReadiness()
-        await products
+    private func monitorPurchaseReadiness(generation: UInt64) async {
+        var cadence = AppleEntitlementPolicy.ReadinessCadence()
+        let clock = ContinuousClock()
+        while !Task.isCancelled, readinessSession == generation {
+            if isCheckingAccount || subscriptions.isPurchasing || subscriptions.isRestoring || processingProductID != nil {
+                do { try await clock.sleep(for: .seconds(2)) } catch { return }
+                continue
+            }
+            let started = clock.now
+            await verifyPurchaseReadiness(readinessOnly: true)
+            guard !Task.isCancelled, readinessSession == generation else { return }
+            let delay = cadence.nextDelay(transientFailure: profileFailureIsTransient
+                                          || subscriptions.readinessFailureIsTransient)
+            let deadline = delay == AppleEntitlementPolicy.ReadinessCadence.interval
+                ? started.advanced(by: delay) : clock.now.advanced(by: delay)
+            do { try await clock.sleep(until: deadline) } catch { return }
+        }
     }
 
-    private func verifyPurchaseReadiness() async {
-        guard !isCheckingAccount else { return }
+    private func verifyPurchaseReadiness(readinessOnly: Bool = false) async {
+        guard !Task.isCancelled, !isCheckingAccount,
+              !subscriptions.isPurchasing, !subscriptions.isRestoring else { return }
         isCheckingAccount = true
         defer { isCheckingAccount = false }
-        await subscriptions.syncEntitlementsWithServer(accessToken: accessToken)
+        let generation = AuthSessionCoordinator.shared.sessionGeneration
+        await subscriptions.syncEntitlementsWithServer(accessToken: accessToken, readinessOnly: readinessOnly)
+        guard !Task.isCancelled, AuthSessionCoordinator.shared.isCurrentSession(generation) else { return }
         await loadServerPlan()
     }
 
     private func loadServerPlan() async {
         guard let accessToken, !accessToken.isEmpty else { account.fail(); return }
         let generation = AuthSessionCoordinator.shared.sessionGeneration
+        profileFailureIsTransient = false
         account.begin()
         subscriptions.recordProfileCheck("started")
         do {
@@ -356,6 +383,7 @@ struct SubscriptionPaywallView: View {
         } catch {
             guard AuthSessionCoordinator.shared.isCurrentSession(generation) else { return }
             account.fail()
+            profileFailureIsTransient = AppleEntitlementPolicy.CheckFailure.classify(error).isTransient
             subscriptions.recordProfileCheck("unavailable")
             serverPlanError = "Could not verify server plan."
         }

@@ -78,8 +78,12 @@ struct ContentView: View {
                 restoreSessionIfAvailable()
             }
             .onChange(of: isLoggedIn) { _, signedIn in
-                guard signedIn else { return }
-                Task { await SubscriptionManager.shared.recoverUnfinishedPurchases() }
+                guard signedIn, let token = AuthSessionCoordinator.shared.currentAccessToken else { return }
+                let generation = AuthSessionCoordinator.shared.sessionGeneration
+                Task { @MainActor in
+                    guard AuthSessionCoordinator.shared.isCurrentSession(generation) else { return }
+                    await SubscriptionManager.shared.syncEntitlementsWithServer(accessToken: token, readinessOnly: true)
+                }
             }
             .onChange(of: alertNavigation.pendingRoute) {
                 routePendingTradeAlertIfPossible()

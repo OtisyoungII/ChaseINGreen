@@ -38,6 +38,22 @@ enum AppleSubscriptionContract {
 
 /// Local StoreKit evidence is purchase UX only. Server capabilities come from `/me`.
 enum AppleEntitlementPolicy {
+    struct ReadinessCadence {
+        static let interval = Duration.seconds(15 * 60)
+        private var consecutiveRetries = 0
+        private static let backoff: [Duration] = [.seconds(3), .seconds(15), .seconds(60)]
+
+        mutating func nextDelay(transientFailure: Bool) -> Duration {
+            guard transientFailure else {
+                consecutiveRetries = 0
+                return Self.interval
+            }
+            guard consecutiveRetries < Self.backoff.count else { return Self.interval }
+            defer { consecutiveRetries += 1 }
+            return Self.backoff[consecutiveRetries]
+        }
+    }
+
     enum PurchaseEvidence: Equatable {
         case none, activeBound, bindingConflict, unverified
 
@@ -53,7 +69,9 @@ enum AppleEntitlementPolicy {
     }
 
     enum CheckFailure: String, Error {
-        case authentication, accessDenied, accountMissing, invalidBinding, network, service
+        case authentication, accessDenied, accountMissing, invalidBinding, invalidResponse, network, service
+
+        var isTransient: Bool { self == .network || self == .service }
 
         static func classify(_ error: Error) -> Self {
             let error = error as NSError
@@ -63,9 +81,11 @@ enum AppleEntitlementPolicy {
                 case 401: return .authentication
                 case 403: return .accessDenied
                 case 404: return .accountMissing
-                default: return .service
+                case 408, 429, 500...599: return .service
+                default: return .invalidResponse
                 }
             }
+            if error.domain == NSCocoaErrorDomain { return .invalidResponse }
             return error.domain == NSURLErrorDomain ? .network : .service
         }
 
@@ -75,6 +95,7 @@ enum AppleEntitlementPolicy {
             case .accessDenied: return "This ChaseINGreen account cannot purchase Gold."
             case .accountMissing: return "Your ChaseINGreen account could not be found. Sign in again or contact support."
             case .invalidBinding: return "ChaseINGreen could not confirm the Apple purchase binding for this account. Retry account verification."
+            case .invalidResponse: return "ChaseINGreen received an unexpected verification response. Retry verification or contact support."
             case .network: return "ChaseINGreen could not connect. Check your connection and retry verification."
             case .service: return "ChaseINGreen verification is temporarily unavailable. Retry verification."
             }
