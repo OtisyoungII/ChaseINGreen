@@ -118,4 +118,35 @@ final class AppleEntitlementPolicyTests: XCTestCase {
         XCTAssertEqual(delivery("no_entitlement", gold: false, locallyActive: false), .inactive)
         XCTAssertEqual(delivery("rejected", success: false, gold: false), .retry)
     }
+
+    func testFreePurchaseCanResumeAfterContextRecoveryWithoutExistingEvidence() throws {
+        var account = SubscriptionAccountPresentation()
+        try account.accept(plan: "free", gold: false, admin: false, secret: false, banned: false)
+        let expired = AppleEntitlementPolicy.PurchaseEvidence.classify(verified: true,
+            currentlyActive: false, transactionAccount: owner, signedInAccount: owner)
+        XCTAssertFalse(account.mayPurchase(contextReady: false, localGold: expired.blocksPurchase))
+        XCTAssertTrue(account.mayPurchase(contextReady: true, localGold: expired.blocksPurchase))
+    }
+
+    func testAnExistingPurchaseRequiresBindingAndVerificationBeforeAnotherPurchase() {
+        typealias Evidence = AppleEntitlementPolicy.PurchaseEvidence
+        XCTAssertEqual(Evidence.classify(verified: true, currentlyActive: true,
+            transactionAccount: nil, signedInAccount: owner), .bindingConflict)
+        XCTAssertEqual(Evidence.classify(verified: true, currentlyActive: true,
+            transactionAccount: UUID(), signedInAccount: owner), .bindingConflict)
+        XCTAssertTrue(Evidence.classify(verified: true, currentlyActive: true,
+            transactionAccount: owner, signedInAccount: owner).blocksPurchase)
+        XCTAssertTrue(Evidence.classify(verified: false, currentlyActive: true,
+            transactionAccount: owner, signedInAccount: owner).blocksPurchase)
+    }
+
+    func testReadinessFailuresDistinguishHTTPAndConnectionErrors() {
+        typealias Failure = AppleEntitlementPolicy.CheckFailure
+        XCTAssertEqual(Failure.classify(NSError(domain: "APIService", code: 401)), .authentication)
+        XCTAssertEqual(Failure.classify(NSError(domain: "AuthSessionCoordinator", code: 401)), .authentication)
+        XCTAssertEqual(Failure.classify(NSError(domain: "APIService", code: 403)), .accessDenied)
+        XCTAssertEqual(Failure.classify(NSError(domain: "APIService", code: 404)), .accountMissing)
+        XCTAssertEqual(Failure.classify(NSError(domain: "APIService", code: 503)), .service)
+        XCTAssertEqual(Failure.classify(URLError(.notConnectedToInternet)), .network)
+    }
 }

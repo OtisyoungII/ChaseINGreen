@@ -16,6 +16,20 @@ final class SubscriptionManager: ObservableObject {
 
     func recordPaywallOpened() {
         diagnostics.notice("gold_paywall_opened")
+        guard !didCheckAppStoreEnvironment else { return }
+        didCheckAppStoreEnvironment = true
+        Task {
+            do {
+                if case .verified(let appTransaction) = try await AppTransaction.shared {
+                    diagnostics.notice("gold_app_store_environment environment=\(appTransaction.environment.rawValue, privacy: .public)")
+                } else {
+                    diagnostics.notice("gold_app_store_environment_unverified")
+                }
+            } catch {
+                didCheckAppStoreEnvironment = false
+                diagnostics.notice("gold_app_store_environment_unavailable")
+            }
+        }
     }
 
     func recordProfileCheck(_ result: String) {
@@ -51,6 +65,8 @@ final class SubscriptionManager: ObservableObject {
     @Published private(set) var lastErrorMessage: String?
     @Published private(set) var productLoadMessage: String?
     @Published private(set) var purchaseContextReady = false
+    @Published private(set) var hasConflictingPurchaseEvidence = false
+    @Published private(set) var canRetryEntitlementVerification = false
     @Published private(set) var appleEvidenceMessage = "Apple subscription: Not yet verified"
     @Published private(set) var awaitingDelivery = false
     @Published private(set) var purchasePending = false
@@ -62,12 +78,15 @@ final class SubscriptionManager: ObservableObject {
     private var entitlementSyncTask: Task<Void, Never>?
     private var entitlementSyncGeneration: UInt64?
     private var lastDeliveredTransactionID: UInt64?
+    private var didCheckAppStoreEnvironment = false
 
     func resetForAccountChange() {
         appAccountToken = nil
         accountGeneration = nil
         purchasedProductIDs = []
         purchaseContextReady = false
+        hasConflictingPurchaseEvidence = false
+        canRetryEntitlementVerification = false
         appleEvidenceMessage = "Apple subscription: Not yet verified"
         lastErrorMessage = nil
         awaitingDelivery = false
@@ -82,8 +101,14 @@ final class SubscriptionManager: ObservableObject {
         let generation = AuthSessionCoordinator.shared.sessionGeneration
         let data = try await APIService.shared.sendRequest(
             path: AppleSubscriptionContract.contextPath, method: "GET",
-            accessToken: accessToken, label: "appleSubscriptionContext")
-        let context = try JSONDecoder().decode(AppleSubscriptionContract.ContextResponse.self, from: data)
+            accessToken: accessToken, label: "appleSubscriptionContext",
+            expectedAuthGeneration: generation)
+        let context: AppleSubscriptionContract.ContextResponse
+        do {
+            context = try JSONDecoder().decode(AppleSubscriptionContract.ContextResponse.self, from: data)
+        } catch {
+            throw AppleEntitlementPolicy.CheckFailure.invalidBinding
+        }
         guard AuthSessionCoordinator.shared.isCurrentSession(generation) else { throw CancellationError() }
         if appAccountToken != context.app_account_token { purchasedProductIDs = [] }
         appAccountToken = context.app_account_token
@@ -214,7 +239,7 @@ final class SubscriptionManager: ObservableObject {
     }
 
     func purchase(_ product: Product, accessToken: String?) async -> Bool {
-        guard !awaitingDelivery, !purchasePending else { return false }
+        guard !awaitingDelivery, !purchasePending, !hasConflictingPurchaseEvidence else { return false }
         guard operationGate.begin("purchase") else { return false }
         diagnostics.notice("gold_purchase_tapped")
         isPurchasing = true
@@ -234,12 +259,12 @@ final class SubscriptionManager: ObservableObject {
         } catch {
             if AuthSessionCoordinator.shared.isCurrentSession(generation) {
                 diagnostics.notice("gold_purchase_preflight_failed")
-                lastErrorMessage = "ChaseINGreen could not check account eligibility. Retry account verification."
+                lastErrorMessage = checkFailure(error).message
             }
             return false
         }
         guard AuthSessionCoordinator.shared.isCurrentSession(generation), let appAccountToken,
-              !awaitingDelivery, !purchasePending else { return false }
+              !awaitingDelivery, !purchasePending, !hasConflictingPurchaseEvidence else { return false }
         do {
             purchaseProgress = "Connecting to App Store"
             diagnostics.notice("gold_purchase_initiated")
@@ -362,12 +387,28 @@ final class SubscriptionManager: ObservableObject {
             return
         }
         diagnostics.notice("gold_entitlement_sync_started")
+        canRetryEntitlementVerification = false
         do {
             try await prepareAccount(accessToken: accessToken)
             var unfinished: [UInt64: Transaction] = [:]
             var candidate: (Transaction, String)?
+            var otherEvidence: AppleEntitlementPolicy.PurchaseEvidence = .none
+            var activeOwnedProducts = Set<String>()
             func consider(_ result: VerificationResult<Transaction>, needsFinish: Bool) {
-                guard case .verified(let transaction) = result, owns(transaction) else { return }
+                guard case .verified(let transaction) = result else {
+                    if case .unverified(let transaction, _) = result,
+                       otherEvidence == .none, recognizedGoldEntitlementIDs.contains(transaction.productID) {
+                        otherEvidence = .unverified
+                    }
+                    return
+                }
+                guard recognizedGoldEntitlementIDs.contains(transaction.productID) else { return }
+                let evidence = AppleEntitlementPolicy.PurchaseEvidence.classify(verified: true,
+                    currentlyActive: transaction.revocationDate == nil && (transaction.expirationDate ?? .distantPast) > Date(),
+                    transactionAccount: transaction.appAccountToken, signedInAccount: appAccountToken)
+                if evidence == .bindingConflict { otherEvidence = evidence }
+                guard owns(transaction) else { return }
+                if evidence == .activeBound { activeOwnedProducts.insert(transaction.productID) }
                 if needsFinish { unfinished[transaction.id] = transaction }
                 guard let selected = candidate?.0 else {
                     candidate = (transaction, result.jwsRepresentation)
@@ -385,8 +426,24 @@ final class SubscriptionManager: ObservableObject {
             for await result in Transaction.unfinished { consider(result, needsFinish: true) }
             for await result in Transaction.currentEntitlements { consider(result, needsFinish: false) }
             guard AuthSessionCoordinator.shared.isCurrentSession(generation) else { return }
+            hasConflictingPurchaseEvidence = otherEvidence.blocksPurchase
+            purchasedProductIDs = activeOwnedProducts
             guard let (transaction, signedTransaction) = candidate else {
                 await refreshPurchasedProducts()
+                guard AuthSessionCoordinator.shared.isCurrentSession(generation) else { return }
+                if awaitingDelivery {
+                    canRetryEntitlementVerification = true
+                    appleEvidenceMessage = "Your purchase is still being verified"
+                } else if otherEvidence == .bindingConflict {
+                    canRetryEntitlementVerification = true
+                    appleEvidenceMessage = "This Apple subscription is linked to a different ChaseINGreen account or has no account binding."
+                } else if otherEvidence == .unverified {
+                    canRetryEntitlementVerification = true
+                    appleEvidenceMessage = "Apple could not verify an existing subscription. Retry verification or restore purchases."
+                } else {
+                    appleEvidenceMessage = "No existing Apple Gold subscription found"
+                    lastErrorMessage = nil
+                }
                 return
             }
             if submittedPurchase != nil, unfinished.count <= 1,
@@ -400,13 +457,24 @@ final class SubscriptionManager: ObservableObject {
             let body = try JSONEncoder().encode(AppleSubscriptionContract.SyncRequest(signed_transaction: signedTransaction))
             let data = try await APIService.shared.sendRequest(
                 path: AppleSubscriptionContract.syncPath, method: "POST", accessToken: accessToken,
-                body: body, label: "syncAppleSubscription")
+                body: body, label: "syncAppleSubscription", expectedAuthGeneration: generation)
             let response = try JSONDecoder().decode(AppleSubscriptionContract.SyncResponse.self, from: data)
             guard AuthSessionCoordinator.shared.isCurrentSession(generation) else { return }
             let delivery = AppleEntitlementPolicy.delivery(for: response,
                 transactionEnvironment: transaction.environment.rawValue, sameSession: owns(transaction),
                 locallyActive: accepts(transaction))
-            guard delivery != .retry else { throw CocoaError(.coderReadCorrupt) }
+            guard delivery != .retry else {
+                let reason = response.subscription.status == "rejected" ? "rejected" : "unavailable"
+                diagnostics.notice("gold_receipt_verification_outcome reason=\(reason, privacy: .public)")
+                canRetryEntitlementVerification = true
+                appleEvidenceMessage = awaitingDelivery
+                    ? "Unable to verify purchase — retry verification"
+                    : "No active purchase found. Previous Apple subscription could not be verified."
+                lastErrorMessage = reason == "rejected"
+                    ? "ChaseINGreen could not accept this Apple transaction for the current account or store environment."
+                    : "Apple verification is unavailable. Use Retry Verification to check the purchase."
+                return
+            }
 
             // The server verified the Apple chain and committed the account state.
             // StoreKit retains unfinished evidence if the app stops before this point.
@@ -435,15 +503,21 @@ final class SubscriptionManager: ObservableObject {
             }
         } catch {
             guard AuthSessionCoordinator.shared.isCurrentSession(generation) else { return }
-            diagnostics.notice("gold_entitlement_sync_failed")
-            purchaseContextReady = false
+            let failure = checkFailure(error)
+            diagnostics.notice("gold_entitlement_sync_failed reason=\(failure.rawValue, privacy: .public)")
+            if failure == .authentication || failure == .accessDenied || failure == .accountMissing {
+                purchaseContextReady = false
+            }
+            canRetryEntitlementVerification = true
             appleEvidenceMessage = awaitingDelivery
                 ? "Unable to verify purchase — retry verification"
                 : "Apple subscription verification is unavailable"
-            lastErrorMessage = awaitingDelivery
-                ? "Your purchase is still being verified. Use Retry Verification to check Gold activation."
-                : "ChaseINGreen could not verify subscription status. Retry verification."
+            lastErrorMessage = failure.message
         }
+    }
+
+    private func checkFailure(_ error: Error) -> AppleEntitlementPolicy.CheckFailure {
+        (error as? AppleEntitlementPolicy.CheckFailure) ?? .classify(error)
     }
 
     private func listenForTransactionUpdates() -> Task<Void, Never> {

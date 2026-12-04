@@ -21,7 +21,7 @@ enum AppleSubscriptionContract {
     }
 
     struct SyncRequest: Encodable, Equatable {
-        let signed_transaction: String?
+        let signed_transaction: String
     }
 
     struct SyncResponse: Decodable, Equatable {
@@ -38,6 +38,49 @@ enum AppleSubscriptionContract {
 
 /// Local StoreKit evidence is purchase UX only. Server capabilities come from `/me`.
 enum AppleEntitlementPolicy {
+    enum PurchaseEvidence: Equatable {
+        case none, activeBound, bindingConflict, unverified
+
+        var blocksPurchase: Bool { self != .none }
+
+        static func classify(verified: Bool, currentlyActive: Bool,
+                             transactionAccount: UUID?, signedInAccount: UUID?) -> Self {
+            if !verified { return .unverified }
+            guard currentlyActive else { return .none }
+            guard let signedInAccount, transactionAccount == signedInAccount else { return .bindingConflict }
+            return .activeBound
+        }
+    }
+
+    enum CheckFailure: String, Error {
+        case authentication, accessDenied, accountMissing, invalidBinding, network, service
+
+        static func classify(_ error: Error) -> Self {
+            let error = error as NSError
+            if error.domain == "AuthSessionCoordinator", error.code == 401 { return .authentication }
+            if error.domain == "APIService" {
+                switch error.code {
+                case 401: return .authentication
+                case 403: return .accessDenied
+                case 404: return .accountMissing
+                default: return .service
+                }
+            }
+            return error.domain == NSURLErrorDomain ? .network : .service
+        }
+
+        var message: String {
+            switch self {
+            case .authentication: return "Your ChaseINGreen session expired. Sign in again."
+            case .accessDenied: return "This ChaseINGreen account cannot purchase Gold."
+            case .accountMissing: return "Your ChaseINGreen account could not be found. Sign in again or contact support."
+            case .invalidBinding: return "ChaseINGreen could not confirm the Apple purchase binding for this account. Retry account verification."
+            case .network: return "ChaseINGreen could not connect. Check your connection and retry verification."
+            case .service: return "ChaseINGreen verification is temporarily unavailable. Retry verification."
+            }
+        }
+    }
+
     enum Delivery: Equatable {
         case retry, active, inactive
     }

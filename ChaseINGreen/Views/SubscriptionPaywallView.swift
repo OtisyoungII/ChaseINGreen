@@ -26,7 +26,7 @@ struct SubscriptionPaywallView: View {
 
     private var mayPurchase: Bool {
         verifiedAccountGeneration == AuthSessionCoordinator.shared.sessionGeneration
-            && !subscriptions.awaitingDelivery && !subscriptions.purchasePending
+            && !subscriptions.awaitingDelivery && !subscriptions.purchasePending && !subscriptions.hasConflictingPurchaseEvidence
             && account.mayPurchase(contextReady: subscriptions.purchaseContextReady, localGold: subscriptions.hasGold)
     }
 
@@ -103,8 +103,10 @@ struct SubscriptionPaywallView: View {
                 .foregroundStyle(AppTheme.secondaryText)
                 .multilineTextAlignment(.center)
 
-            if !account.current || !subscriptions.purchaseContextReady || subscriptions.awaitingDelivery {
-                Button(subscriptions.awaitingDelivery ? "Retry Verification" : "Retry Account Verification") {
+            if !account.current || !subscriptions.purchaseContextReady || subscriptions.awaitingDelivery
+                || subscriptions.canRetryEntitlementVerification {
+                Button(subscriptions.awaitingDelivery || subscriptions.canRetryEntitlementVerification
+                       ? "Retry Verification" : "Retry Account Verification") {
                     Task { await verifyPurchaseReadiness() }
                 }
                 .disabled(isCheckingAccount || processingProductID != nil || subscriptions.isRestoring)

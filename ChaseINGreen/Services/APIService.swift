@@ -1283,8 +1283,17 @@ final class APIService {
         body: Data? = nil,
         label: String,
         timeoutInterval: TimeInterval = 30,
-        allowsAuthRefresh: Bool = true
+        allowsAuthRefresh: Bool = true,
+        expectedAuthGeneration: UInt64? = nil
     ) async throws -> Data {
+        func checkExpectedSession() throws {
+            if let expectedAuthGeneration,
+               !AuthSessionCoordinator.shared.isCurrentSession(expectedAuthGeneration) {
+                throw CancellationError()
+            }
+        }
+
+        try checkExpectedSession()
         let url = try makeURL(path: path)
         let requestID = UUID().uuidString.prefix(8)
         let startedAt = Date()
@@ -1310,6 +1319,7 @@ final class APIService {
         }
 
         let requestToken: String?
+        try checkExpectedSession()
         if !allowsAuthRefresh {
             requestToken = accessToken
         } else if accessToken != nil {
@@ -1324,6 +1334,7 @@ final class APIService {
         }
 
         do {
+            try checkExpectedSession()
             var (data, response) = try await URLSession.shared.data(for: request)
             if allowsAuthRefresh, let httpResponse = response as? HTTPURLResponse,
                AuthRequestRecoveryPolicy.shouldRetry(
@@ -1331,11 +1342,13 @@ final class APIService {
                    hasAuthenticatedRequest: requestToken != nil,
                    unauthorizedRetries: 0
                ) {
+                try checkExpectedSession()
                 let refreshedToken = try await AuthSessionCoordinator.shared
                     .renewAfterUnauthorized(
                         endpoint: path,
                         rejectedToken: requestToken ?? ""
                     )
+                try checkExpectedSession()
                 print("[AuthRefresh] request=\(path) action=retry")
                 request.setValue(
                     "Bearer \(refreshedToken)",
