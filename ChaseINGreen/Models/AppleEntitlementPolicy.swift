@@ -230,6 +230,30 @@ struct SubscriptionAccountPresentation: Equatable {
         return state.gold ? "Gold product access is verified by Chase. Apple billing status is shown separately."
             : "Chase currently grants Free product access. Apple billing verification is shown separately."
     }
+    /// The same reason drives both the disabled control and its adjacent explanation.
+    /// No environment or administrative privilege is required for ordinary Free purchases.
+    func purchaseBlocker(signedIn: Bool, currentSession: Bool, checking: Bool,
+                         purchasing: Bool, restoring: Bool, pending: Bool,
+                         awaitingDelivery: Bool, conflictingEvidence: Bool,
+                         contextReady: Bool, localGold: Bool) -> String? {
+        if !signedIn { return "Sign in to your ChaseINGreen account to subscribe." }
+        if purchasing { return "A purchase is in progress. Complete or cancel Apple's confirmation before trying again." }
+        if restoring { return "Restoring your purchases. Please wait for the result." }
+        if pending { return "Apple approval is pending. Do not purchase again; access will update after approval." }
+        if awaitingDelivery { return "Your purchase is awaiting verification. Use Retry Verification; do not purchase again." }
+        if conflictingEvidence { return "An existing Apple purchase could not be matched to this account. Use Retry Verification or sign in to the original ChaseINGreen account." }
+        if checking { return "Checking your account. Purchasing becomes available when this check finishes." }
+        guard currentSession, current, let state = lastVerified else {
+            return "Account verification is unavailable. Use Retry Account Verification below the account status."
+        }
+        if state.banned { return "This account is restricted. Contact support; purchasing cannot remove the restriction." }
+        if state.internalAccess { return "Internal account access is managed separately; no Gold purchase is needed here." }
+        if state.gold { return "Gold is already active. Use Manage Subscription to review your Apple billing." }
+        if localGold { return "Apple reports an existing Gold subscription. Use Retry Verification or Restore Purchases instead of buying again." }
+        if !contextReady { return "Secure purchase setup is unavailable. Use Retry Account Verification to retry without a charge." }
+        return nil
+    }
+
     func mayPurchase(contextReady: Bool, localGold: Bool) -> Bool {
         guard current, let state = lastVerified else { return false }
         return contextReady && !localGold && !state.gold && !state.internalAccess && !state.banned
