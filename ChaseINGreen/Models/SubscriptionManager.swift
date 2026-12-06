@@ -475,11 +475,13 @@ final class SubscriptionManager: ObservableObject {
                 let reason = response.subscription.status == "rejected" ? "rejected" : "unavailable"
                 diagnostics.notice("gold_receipt_verification_outcome reason=\(reason, privacy: .public)")
                 canRetryEntitlementVerification = true
-                readinessFailureIsTransient = reason == "unavailable"
+                readinessFailureIsTransient = response.subscription.failureIsTransient
                 appleEvidenceMessage = awaitingDelivery
                     ? "Unable to verify purchase — retry verification"
                     : "No active purchase found. Previous Apple subscription could not be verified."
-                lastErrorMessage = reason == "rejected"
+                lastErrorMessage = response.subscription.reason_code != nil
+                    ? response.subscription.failureMessage
+                    : reason == "rejected"
                     ? "ChaseINGreen could not accept this Apple transaction for the current account or store environment."
                     : "Apple verification is unavailable. Use Retry Verification to check the purchase."
                 return

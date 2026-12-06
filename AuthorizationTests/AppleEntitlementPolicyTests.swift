@@ -2,6 +2,29 @@ import XCTest
 @testable import ChaseINGreenAuthorization
 
 final class AppleEntitlementPolicyTests: XCTestCase {
+    func testSandboxPolicyFailureIsVisibleAndDoesNotTriggerFastRetryOrDelivery() throws {
+        let data = Data(#"{"success":false,"is_gold":false,"subscription":{"status":"rejected","environment":null,"reason_code":"sandbox_not_authorized"}}"#.utf8)
+        let response = try JSONDecoder().decode(AppleSubscriptionContract.SyncResponse.self, from: data)
+        XCTAssertTrue(response.subscription.failureMessage.contains("TestFlight"))
+        XCTAssertFalse(response.subscription.failureIsTransient)
+        XCTAssertEqual(AppleEntitlementPolicy.delivery(for: response, transactionEnvironment: "Sandbox",
+                                                       sameSession: true, locallyActive: true), .retry)
+    }
+
+    func testLegacyFailureResponseStillDecodesAndTransientRecoveryRemainsAvailable() throws {
+        let data = Data(#"{"success":false,"subscription":{"status":"verification_unavailable","environment":null}}"#.utf8)
+        let response = try JSONDecoder().decode(AppleSubscriptionContract.SyncResponse.self, from: data)
+        XCTAssertNil(response.subscription.reason_code)
+        XCTAssertTrue(response.subscription.failureIsTransient)
+    }
+
+    func testServerConfigurationFailureDoesNotPromptRepurchase() {
+        let status = AppleSubscriptionContract.SyncResponse.SubscriptionStatus(
+            status: "verification_unavailable", environment: nil, reason_code: "apple_server_credentials_rejected")
+        XCTAssertFalse(status.failureIsTransient)
+        XCTAssertTrue(status.failureMessage.contains("do not purchase again"))
+    }
+
     func testReadinessRetriesAreBoundedAndSuccessResetsBackoff() {
         var cadence = AppleEntitlementPolicy.ReadinessCadence()
         XCTAssertEqual(cadence.nextDelay(transientFailure: true), .seconds(3))

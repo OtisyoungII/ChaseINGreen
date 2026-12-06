@@ -32,6 +32,29 @@ enum AppleSubscriptionContract {
         struct SubscriptionStatus: Decodable, Equatable {
             let status: String
             let environment: String?
+            var reason_code: String? = nil
+
+            var failureMessage: String {
+                switch reason_code {
+                case "sandbox_not_authorized":
+                    return "This TestFlight purchase needs sandbox test access for your ChaseINGreen account. Contact support; do not purchase again. Public App Store purchases do not require test access."
+                case "identity_or_product_mismatch", "transaction_mismatch":
+                    return "This Apple purchase does not match the signed-in ChaseINGreen account or subscription. Sign in to the account used for the purchase, then restore."
+                case "apple_server_credentials_rejected", "apple_configuration_unavailable", "status_app_mismatch":
+                    return "ChaseINGreen’s Apple verification service needs attention. Your purchase has not been delivered; do not purchase again. Contact support."
+                case "signed_transaction_unverified":
+                    return "Apple purchase evidence could not be verified. Use Restore Purchases or contact support. Gold has not been activated."
+                default:
+                    return "Apple verification is unavailable. Use Retry Verification to check the purchase."
+                }
+            }
+
+            var failureIsTransient: Bool {
+                guard status != "rejected" else { return false }
+                guard let reason_code else { return true }
+                return ["apple_verification_retryable", "apple_status_unavailable",
+                        "apple_verification_unavailable"].contains(reason_code)
+            }
         }
     }
 }
