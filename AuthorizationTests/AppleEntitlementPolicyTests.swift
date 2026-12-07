@@ -2,6 +2,22 @@ import XCTest
 @testable import ChaseINGreenAuthorization
 
 final class AppleEntitlementPolicyTests: XCTestCase {
+    func testRejectedTransactionDoesNotLoopOrInviteDuplicatePurchase() {
+        var backoff = SubscriptionReconciliationBackoff()
+        let now = Date(timeIntervalSince1970: 1000)
+        let key = "owner-generation:Sandbox:transaction"
+        backoff.rejected(key: key, now: now)
+        for seconds in [0.0, 3, 15, 60, 899] {
+            XCTAssertFalse(backoff.shouldAttempt(key: key, explicitRetry: false, now: now.addingTimeInterval(seconds)))
+        }
+        XCTAssertTrue(backoff.shouldAttempt(key: key, explicitRetry: false, now: now.addingTimeInterval(900)))
+        XCTAssertTrue(backoff.shouldAttempt(key: key, explicitRetry: true, now: now))
+        XCTAssertTrue(backoff.shouldAttempt(key: "new-owner:Sandbox:transaction", explicitRetry: false, now: now))
+        XCTAssertTrue(backoff.shouldAttempt(key: "owner-generation:Production:new-transaction", explicitRetry: false, now: now))
+        backoff.clear()
+        XCTAssertTrue(backoff.shouldAttempt(key: key, explicitRetry: false, now: now))
+    }
+
     func testSandboxPolicyFailureIsVisibleAndDoesNotTriggerFastRetryOrDelivery() throws {
         let data = Data(#"{"success":false,"is_gold":false,"subscription":{"status":"rejected","environment":null,"reason_code":"sandbox_not_authorized"}}"#.utf8)
         let response = try JSONDecoder().decode(AppleSubscriptionContract.SyncResponse.self, from: data)

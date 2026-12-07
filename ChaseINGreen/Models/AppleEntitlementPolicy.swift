@@ -259,3 +259,19 @@ struct SubscriptionAccountPresentation: Equatable {
         return contextReady && !localGold && !state.gold && !state.internalAccess && !state.banned
     }
 }
+
+/// A permanent delivery rejection is not repaired by replaying the same receipt
+/// on every foreground/StoreKit update. Keep evidence, then retry at a bounded
+/// interval or after an explicit owner Retry; never initiate another purchase.
+struct SubscriptionReconciliationBackoff {
+    private var rejectedKey: String?
+    private var retryAfter: Date?
+    mutating func rejected(key: String, now: Date = Date()) {
+        rejectedKey = key
+        retryAfter = now.addingTimeInterval(15 * 60)
+    }
+    func shouldAttempt(key: String, explicitRetry: Bool, now: Date = Date()) -> Bool {
+        explicitRetry || key != rejectedKey || now >= (retryAfter ?? .distantPast)
+    }
+    mutating func clear() { rejectedKey = nil; retryAfter = nil }
+}

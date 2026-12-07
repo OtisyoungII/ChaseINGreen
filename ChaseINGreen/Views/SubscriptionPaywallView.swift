@@ -373,7 +373,7 @@ struct SubscriptionPaywallView: View {
         isCheckingAccount = true
         defer { isCheckingAccount = false }
         let generation = AuthSessionCoordinator.shared.sessionGeneration
-        await subscriptions.syncEntitlementsWithServer(accessToken: accessToken, readinessOnly: readinessOnly)
+        await subscriptions.syncEntitlementsWithServer(accessToken: accessToken, readinessOnly: readinessOnly, explicitRetry: !readinessOnly)
         guard !Task.isCancelled, AuthSessionCoordinator.shared.isCurrentSession(generation) else { return }
         await loadServerPlan()
     }

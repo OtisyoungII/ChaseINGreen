@@ -80,8 +80,10 @@ final class SubscriptionManager: ObservableObject {
     private var entitlementSyncGeneration: UInt64?
     private var lastDeliveredTransactionID: UInt64?
     private var didCheckAppStoreEnvironment = false
+    private var reconciliationBackoff = SubscriptionReconciliationBackoff()
 
     func resetForAccountChange() {
+        reconciliationBackoff.clear()
         appAccountToken = nil
         accountGeneration = nil
         purchasedProductIDs = []
@@ -356,13 +358,13 @@ final class SubscriptionManager: ObservableObject {
 
     func syncEntitlementsWithServer(accessToken: String?,
                                    submittedPurchase: VerificationResult<Transaction>? = nil,
-                                   readinessOnly: Bool = false) async {
+                                   readinessOnly: Bool = false, explicitRetry: Bool = false) async {
         let generation = AuthSessionCoordinator.shared.sessionGeneration
         if let entitlementSyncTask, entitlementSyncGeneration == generation {
             diagnostics.notice("gold_entitlement_sync_joined")
             await entitlementSyncTask.value
             if let submittedPurchase, AuthSessionCoordinator.shared.isCurrentSession(generation) {
-                await syncEntitlementsWithServer(accessToken: accessToken, submittedPurchase: submittedPurchase)
+                await syncEntitlementsWithServer(accessToken: accessToken, submittedPurchase: submittedPurchase, explicitRetry: explicitRetry)
             }
             return
         }
@@ -375,7 +377,7 @@ final class SubscriptionManager: ObservableObject {
                 }
             }
             await self.performEntitlementSync(accessToken: accessToken, generation: generation,
-                                              submittedPurchase: submittedPurchase, readinessOnly: readinessOnly)
+                                              submittedPurchase: submittedPurchase, readinessOnly: readinessOnly, explicitRetry: explicitRetry)
         }
         entitlementSyncTask = task
         entitlementSyncGeneration = generation
@@ -384,7 +386,7 @@ final class SubscriptionManager: ObservableObject {
 
     private func performEntitlementSync(accessToken: String?, generation: UInt64,
                                         submittedPurchase: VerificationResult<Transaction>?,
-                                        readinessOnly: Bool) async {
+                                        readinessOnly: Bool, explicitRetry: Bool) async {
         guard AuthSessionCoordinator.shared.sessionGeneration == generation else { return }
         guard let accessToken, !accessToken.isEmpty else {
             resetForAccountChange()
@@ -457,10 +459,15 @@ final class SubscriptionManager: ObservableObject {
             if readinessOnly, unfinished.isEmpty, lastDeliveredTransactionID == transaction.id,
                accepts(transaction), !awaitingDelivery { return }
 
+            let reconciliationKey = "\(generation):\(transaction.environment.rawValue):\(transaction.id)"
+            guard reconciliationBackoff.shouldAttempt(key: reconciliationKey, explicitRetry: explicitRetry) else {
+                diagnostics.notice("gold_reconciliation_deferred reason=unchanged_rejection")
+                return
+            }
             awaitingDelivery = accepts(transaction)
             if awaitingDelivery {
                 purchasePending = false
-                appleEvidenceMessage = "Purchase verified — activating Gold"
+                appleEvidenceMessage = "Checking your existing Apple purchase — Gold is not yet activated"
             }
             let body = try JSONEncoder().encode(AppleSubscriptionContract.SyncRequest(signed_transaction: signedTransaction))
             let data = try await APIService.shared.sendRequest(
@@ -476,6 +483,7 @@ final class SubscriptionManager: ObservableObject {
                 diagnostics.notice("gold_receipt_verification_outcome reason=\(reason, privacy: .public)")
                 canRetryEntitlementVerification = true
                 readinessFailureIsTransient = response.subscription.failureIsTransient
+                if !readinessFailureIsTransient { reconciliationBackoff.rejected(key: reconciliationKey) }
                 appleEvidenceMessage = awaitingDelivery
                     ? "Unable to verify purchase — retry verification"
                     : "No active purchase found. Previous Apple subscription could not be verified."
@@ -496,6 +504,7 @@ final class SubscriptionManager: ObservableObject {
                 diagnostics.notice("gold_transaction_finished source=server_ack")
             }
             guard AuthSessionCoordinator.shared.isCurrentSession(generation) else { return }
+            reconciliationBackoff.clear()
             lastDeliveredTransactionID = transaction.id
             awaitingDelivery = false
             purchasePending = false
