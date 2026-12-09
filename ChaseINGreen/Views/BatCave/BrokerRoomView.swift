@@ -81,7 +81,9 @@ struct BrokerRoomView: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         Button("All Positions · Universal", systemImage: "globe") { showingUniversal = true }
-                        NavigationLink { OpportunityScreenerView(accessToken: accessToken) } label: { Label("Discovery", systemImage: "safari") }
+                        if internalAccess {
+                            NavigationLink { OpportunityScreenerView(accessToken: accessToken) } label: { Label("Discovery", systemImage: "safari") }
+                        }
                         Button("Watchlist", systemImage: "star") { showingWatchlist = true }
                         NavigationLink { TradingCalendarView(accessToken: accessToken) } label: { Label("Journal & performance", systemImage: "calendar") }
                         if EpisodeReplayAccess.permits(session.capabilityProfile) {

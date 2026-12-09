@@ -31,6 +31,8 @@ struct SessionCapabilityProfile: Equatable {
     var hasGold: Bool { !isBanned && isGold }
     var canAccessBatCave: Bool { !isBanned && (isSecret || isAdmin) }
     var canUseCustomerChartTools: Bool { hasGold || canAccessBatCave }
+    var canUseBasicAI: Bool { hasGold || canAccessBatCave }
+    var canUseDiscovery: Bool { canAccessBatCave }
     var canUseAdvancedAI: Bool { canAccessBatCave }
     var canUseQuantChartWorkbench: Bool { canAccessBatCave }
 }

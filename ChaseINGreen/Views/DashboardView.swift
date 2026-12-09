@@ -224,7 +224,7 @@ struct DashboardView: View {
     }
 
     private var canUseTradeAI: Bool {
-        isSecretOrAdmin
+        AuthSessionCoordinator.shared.capabilityProfile?.canUseBasicAI == true
     }
 
     private var canUsePaidTradeAlerts: Bool {
@@ -1105,10 +1105,12 @@ struct DashboardView: View {
     
     private var selectedWatchlistShortcutSection: some View {
         VStack(alignment: .leading, spacing: 12) {
+            if AuthSessionCoordinator.shared.capabilityProfile?.canUseDiscovery == true {
             NavigationLink {
                 OpportunityScreenerView(accessToken: accessToken)
             } label: {
                 Label("Discover opportunities", systemImage: "binoculars")
+            }
             }
 
             HStack {

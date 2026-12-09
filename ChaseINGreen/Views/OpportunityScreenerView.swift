@@ -1,6 +1,8 @@
 import SwiftUI
 
 struct OpportunityScreenerView: View {
+    @ObservedObject private var session = AuthSessionCoordinator.shared
+    private var permitted: Bool { session.capabilityProfile?.canUseDiscovery == true }
     let accessToken: String
     @Environment(\.scenePhase) private var scenePhase
     @State private var generation: ScreenerGeneration?
@@ -15,6 +17,13 @@ struct OpportunityScreenerView: View {
                           ("INDEX", "Indices"), ("CRYPTO", "Crypto"), ("COMMODITY", "Commodities")]
 
     var body: some View {
+        Group {
+            if permitted { discovery }
+            else { ContentUnavailableView("Unavailable", systemImage: "lock") }
+        }
+    }
+
+    private var discovery: some View {
         List {
             Section {
                 Picker("Asset class", selection: $asset) {
@@ -108,7 +117,7 @@ struct OpportunityScreenerView: View {
     }
 
     @MainActor private func load() async {
-        guard !loading else { return }
+        guard permitted, !loading else { return }
         loading = true
         defer { loading = false }
         do {

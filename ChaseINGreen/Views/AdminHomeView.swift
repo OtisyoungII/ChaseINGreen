@@ -219,7 +219,7 @@ struct AdminHomeView: View {
                 }
 
                 HStack(spacing: 12) {
-                    statCard("Gold", "\(counts.gold)")
+                    statCard("Gold access", "\(counts.gold)")
                     statCard("Secret Users", "\(counts.secretNonAdminCount ?? counts.secret)")
                 }
 
