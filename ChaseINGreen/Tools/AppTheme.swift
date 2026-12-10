@@ -39,10 +39,9 @@ enum AppTheme {
 
     static let deepBlack = Color(red: 0.025, green: 0.025, blue: 0.035)
     #if os(macOS)
-    // Desktop surfaces follow the window appearance; fixed black remains a
-    // contrast color for gold badges rather than an application background.
-    static let midnight = Color(nsColor: .windowBackgroundColor)
-    static let cardBlack = Color(nsColor: .controlBackgroundColor)
+    // Native controls use the app-local dark appearance; the system setting is unchanged.
+    static let midnight = Color(red: 0.055, green: 0.055, blue: 0.075)
+    static let cardBlack = Color(red: 0.10, green: 0.10, blue: 0.13)
     static let primaryText = Color(nsColor: .labelColor)
     static let secondaryText = Color(nsColor: .secondaryLabelColor)
     static let mutedText = Color(nsColor: .secondaryLabelColor)
@@ -73,7 +72,7 @@ enum AppTheme {
     static let titleFont = Font.system(size: 30, weight: .black, design: .rounded)
     
     #if os(macOS)
-    static let background = Color(nsColor: .windowBackgroundColor)
+    static let background = deepBlack
     #else
     static let background = deepBlack
     #endif

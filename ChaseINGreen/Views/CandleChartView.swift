@@ -599,6 +599,34 @@ struct CandleChartView: View {
         }
     }
 
+    private func priceLabelY(_ value: Double, fallback: CGFloat, size: CGSize) -> CGFloat {
+        let transformed = transformedCandles
+        let visible = viewport.range(loadedCount: transformed.count)
+        let prices = allVisiblePrices(from: Array(transformed[visible]), range: visible, snapshot: indicatorSnapshot)
+        let low = prices.min() ?? 0, high = prices.max() ?? 1
+        let padding = max((high - low) * 0.08, 0.01)
+        #if os(macOS)
+        let scale = priceScale
+        #else
+        let scale = 1.0
+        #endif
+        let middle = (low + high) / 2
+        let half = ((high - low) / 2 + padding) / scale
+        let minimum = middle - half
+        let span = max(half * 2, 0.01)
+        var levels = Array(draftProtection.values) + Array((replayOverlay?.levels ?? [:]).values)
+        if let currentPrice { levels.append(currentPrice) }
+        if showAILevels, let context {
+            levels += [context.resistanceLevel, context.supportLevel, context.breakoutAbove, context.breakdownBelow, context.target1].compactMap { $0 }
+        }
+        levels += patternAnnotations.filter { $0.annotationType == .horizontalLevel }.compactMap(\.price)
+        let desired = Dictionary(uniqueKeysWithValues: Set(levels.filter(\.isFinite)).map { price in
+            (price, Double(topPadding + (1 - (price - minimum) / span) * (size.height - topPadding - bottomPadding) - 10))
+        })
+        let placed = ChartPriceLabelLayout.positions(desired, top: Double(topPadding), bottom: Double(size.height - bottomPadding))
+        return CGFloat(placed[value] ?? Double(fallback))
+    }
+
     private func priceLine(
         title: String,
         value: Double,
@@ -615,13 +643,13 @@ struct CandleChartView: View {
             .stroke(color.opacity(0.78), style: StrokeStyle(lineWidth: 1, dash: solid ? [] : [5, 5]))
 
             Text(title.isEmpty ? formatPrice(value) : "\(title) \(formatPrice(value))")
-                .font(.system(size: 9, weight: .bold))
+                .font(.system(size: 11, weight: .bold))
                 .foregroundStyle(color)
                 .padding(.horizontal, 5)
                 .padding(.vertical, 2)
                 .background(AppTheme.deepBlack.opacity(0.92))
                 .clipShape(Capsule())
-                .position(x: max(size.width - rightPadding - 42, 55), y: y - 10)
+                .position(x: max(size.width - rightPadding - 60, 75), y: priceLabelY(value, fallback: y - 10, size: size))
         }
     }
 

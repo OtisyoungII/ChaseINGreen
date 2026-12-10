@@ -563,10 +563,10 @@ struct MarketDetailView: View {
                 .fill(authoritative ? Color.green : Color.orange)
                 .frame(width: 8, height: 8)
             VStack(alignment: .leading, spacing: 2) {
-                Text("\(CustomerPresentation.patternType(pattern.patternType).title) · \(CustomerPresentation.marketState(pattern.state).title)")
+                Text("\(CustomerPresentation.patternType(pattern.patternType).title) · \(pattern.presentationState)")
                     .font(.caption.bold())
                     .foregroundStyle(AppTheme.primaryText)
-                Text(authoritative ? "Closed, available market evidence" : "Developing or observational evidence")
+                Text(pattern.presentationDetail)
                     .font(.caption2)
                     .foregroundStyle(AppTheme.secondaryText)
             }

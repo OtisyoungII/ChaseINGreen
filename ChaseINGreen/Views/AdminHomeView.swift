@@ -19,7 +19,7 @@ struct AdminHomeView: View {
     @State private var usersWidth: CGFloat = 600
     private var filteredUsers: [AdminUserResponse] {
         users.filter { user in
-            let search = userSearch.isEmpty || (user.email ?? "").localizedCaseInsensitiveContains(userSearch) || (user.alias ?? "").localizedCaseInsensitiveContains(userSearch)
+            let search = userSearch.isEmpty || user.accountReference.localizedCaseInsensitiveContains(userSearch) || (user.email ?? "").localizedCaseInsensitiveContains(userSearch) || (user.alias ?? "").localizedCaseInsensitiveContains(userSearch)
             let filter: Bool
             switch userFilter {
             case "Recent": filter = user.recentlyActive == true
@@ -254,9 +254,28 @@ struct AdminHomeView: View {
         return "\(users.count) users · \(users.filter { $0.entitlementSource == "production_apple_recorded" }.count) recorded Production Apple · \(users.filter { $0.entitlementSource == "sandbox_apple_recorded" }.count) recorded Sandbox"
     }
 
+    private var customerOverview: some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 145), alignment: .leading)], alignment: .leading, spacing: 12) {
+            statCard("Loaded accounts", "\(users.count)")
+            statCard("Free access", "\(users.filter { $0.plan == "free" }.count)")
+            statCard("Gold access", "\(users.filter { $0.isGold }.count)")
+            statCard("Apple identities", "\(users.filter { $0.identityProvider == "apple" }.count)")
+            statCard("Google identities", "\(users.filter { $0.identityProvider == "google" }.count)")
+            statCard("Auth0 database", "\(users.filter { $0.identityProvider == "auth0" }.count)")
+            statCard("Admin grants", "\(users.filter { ["gold", "admin"].contains($0.adminPlanOverride ?? "") }.count)")
+            statCard("Restricted", "\(users.filter { $0.isBanned }.count)")
+            statCard("Recent activity", users.allSatisfy { $0.recentlyActive != nil } ? "\(users.filter { $0.recentlyActive == true }.count)" : "Unavailable")
+            statCard("Production Apple", users.allSatisfy { $0.entitlementSource != nil } ? "\(users.filter { $0.entitlementSource == "production_apple_recorded" }.count) recorded" : "Unavailable")
+            statCard("Sandbox Apple", users.allSatisfy { $0.entitlementSource != nil } ? "\(users.filter { $0.entitlementSource == "sandbox_apple_recorded" }.count) recorded" : "Unavailable")
+        }
+    }
+
     private var usersSection: some View {
         VStack(alignment: .leading, spacing: 12) {
             sectionTitle("Users")
+            #if os(macOS)
+            customerOverview
+            #endif
             Text(subscriptionSummary).font(.caption).foregroundStyle(AppTheme.secondaryText)
             Text("Counts describe available stored evidence, not revenue or current Apple verification. Missing source remains unavailable.")
                 .font(.caption).foregroundStyle(AppTheme.secondaryText)
@@ -265,7 +284,7 @@ struct AdminHomeView: View {
                 unavailableCard("No users found yet. Users appear after logging in.")
             }
 
-            TextField("Search name or email", text: $userSearch).textFieldStyle(.roundedBorder)
+            TextField("Search alias, email or account reference", text: $userSearch).textFieldStyle(.roundedBorder)
             Picker("Filter", selection: $userFilter) {
                 ForEach(["All", "Recent", "Free", "Gold", "Production Apple", "Sandbox Apple", "Administrative", "Unverified", "Secret/Admin", "Banned"], id: \.self) { Text($0) }
             }.pickerStyle(.menu)
@@ -278,10 +297,11 @@ struct AdminHomeView: View {
                             replaceUser(updated)
                         }
                     } label: {
-                        Text(user.alias?.isEmpty == false ? user.alias! : (user.email ?? "Unnamed user"))
+                        Text(user.displayIdentity)
                             .lineLimit(1)
                     }
                 }
+                TableColumn("Provider") { user in Text(user.providerLabel) }.width(min: 75, ideal: 95, max: 130)
                 TableColumn("Access", value: \.plan) { user in Text(user.plan.capitalized) }.width(min: 65, ideal: 80, max: 100)
                 if usersWidth >= 760 {
                     TableColumn("Subscription source") { user in Text(user.subscriptionSourceLabel) }.width(min: 170, ideal: 190)
@@ -314,7 +334,7 @@ struct AdminHomeView: View {
 
     private func userRow(_ user: AdminUserResponse) -> some View {
         VStack(alignment: .leading, spacing: 5) {
-            Text(user.alias?.isEmpty == false ? user.alias! : (user.email ?? "Unnamed user")).font(.headline).lineLimit(1)
+            Text(user.displayIdentity).font(.headline).lineLimit(1)
             HStack {
                 badgeRow(user.adminBadges)
                 Spacer()

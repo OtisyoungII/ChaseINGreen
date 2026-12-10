@@ -87,7 +87,19 @@ struct AdminUserResponse: Identifiable, Codable {
     var cancellationAt: String? = nil
     var revocationAt: String? = nil
 
-    var displayIdentity: String { alias?.isEmpty == false ? alias! : (email ?? "Unnamed user") }
+    var accountReference: String { "CIG-" + id.uuidString.prefix(8) }
+    var displayIdentity: String {
+        if let alias = alias?.trimmingCharacters(in: .whitespacesAndNewlines), !alias.isEmpty { return alias }
+        if let email = email?.trimmingCharacters(in: .whitespacesAndNewlines), !email.isEmpty { return email }
+        return accountReference
+    }
+    var emailDescription: String {
+        guard let email = email?.trimmingCharacters(in: .whitespacesAndNewlines), !email.isEmpty else { return "Email unavailable" }
+        return email.lowercased().hasSuffix("@privaterelay.appleid.com") ? "Apple private relay email" : "Email recorded"
+    }
+    var providerLabel: String {
+        switch identityProvider { case "apple": return "Apple"; case "google": return "Google"; case "auth0": return "Auth0 database"; default: return "Provider unavailable" }
+    }
     var subscriptionSourceLabel: String {
         if adminPlanOverride == "gold" || adminPlanOverride == "admin" { return "Administrative access" }
         switch entitlementSource {

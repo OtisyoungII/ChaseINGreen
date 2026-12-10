@@ -93,8 +93,18 @@ struct MarketPatternDTO: Decodable, Identifiable, Equatable {
     let transition: String?
 
     var id: String { patternID }
+    var evidenceUnavailable: Bool {
+        patternType == "volume_evidence_unavailable" || ["missing", "unavailable", "insufficient", "unknown"].contains(dataStatus.lowercased())
+    }
+    var evidenceConflicting: Bool { dataStatus.lowercased() == "conflicting" || state.lowercased() == "conflicting" }
+    var presentationState: String { evidenceUnavailable ? "Unavailable" : evidenceConflicting ? "Conflicting" : CustomerPresentation.marketState(state).title }
+    var presentationDetail: String {
+        if evidenceUnavailable { return "Required provider evidence unavailable; no confirmation" }
+        if evidenceConflicting { return "Conflicting evidence; no confirmation" }
+        return isAuthoritativePresentation ? "Closed, available market evidence" : "Developing or observational evidence"
+    }
     var isAuthoritativePresentation: Bool {
-        decisionAuthority == false
+        !evidenceUnavailable && !evidenceConflicting && decisionAuthority == false
             && (state == "confirmed" || state == "continuing")
             && finality == "closed" && dataStatus == "available"
             && lifecycleEventAuthority == "authoritative_closed_available"
@@ -447,5 +457,24 @@ enum ChartInspectionPolicy {
         guard x.isFinite, plotStart.isFinite, plotWidth.isFinite, plotWidth > 0,
               count > 0, x >= plotStart, x <= plotStart + plotWidth else { return nil }
         return min(count - 1, max(0, Int(((x - plotStart) / plotWidth * Double(count - 1)).rounded())))
+    }
+}
+
+/// Separates nearby labels without changing their source prices or plotted lines.
+enum ChartPriceLabelLayout {
+    static func positions(_ desired: [Double: Double], top: Double, bottom: Double, spacing: Double = 24) -> [Double: Double] {
+        let ordered = desired.filter { $0.key.isFinite && $0.value.isFinite }.sorted {
+            $0.value == $1.value ? $0.key < $1.key : $0.value < $1.value
+        }
+        guard !ordered.isEmpty else { return [:] }
+        var result: [Double] = []
+        for item in ordered { result.append(max(top, item.value, (result.last ?? (top - spacing)) + spacing)) }
+        if let last = result.last, last > bottom {
+            result[result.count - 1] = bottom
+            for index in stride(from: result.count - 2, through: 0, by: -1) {
+                result[index] = min(result[index], result[index + 1] - spacing)
+            }
+        }
+        return Dictionary(uniqueKeysWithValues: zip(ordered.map(\.key), result))
     }
 }

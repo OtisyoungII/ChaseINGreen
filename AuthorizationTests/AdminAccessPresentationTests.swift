@@ -62,6 +62,20 @@ final class AdminAccessPresentationTests: XCTestCase {
         XCTAssertEqual(user.subscriptionSourceLabel, "Production Apple · recorded")
     }
 
+    func testMissingIdentityUsesLocalReferenceWithoutSubjectDisclosure() {
+        let user = makeUser(subject: "apple|private-provider-identifier", email: nil, alias: nil)
+        XCTAssertEqual(user.displayIdentity, user.accountReference)
+        XCTAssertFalse(user.displayIdentity.contains("private-provider"))
+        XCTAssertEqual(user.providerLabel, "Apple")
+        XCTAssertEqual(user.emailDescription, "Email unavailable")
+        XCTAssertTrue(user.accountReference.hasPrefix("CIG-"))
+    }
+    func testRelayEmailIsAvailableAndAliasWinsDisplay() {
+        let user = makeUser(subject: "apple|one", email: "test@privaterelay.appleid.com", alias: "Tester")
+        XCTAssertEqual(user.emailDescription, "Apple private relay email")
+        XCTAssertEqual(user.displayIdentity, "Tester")
+    }
+
     private func makeUser(
         subject: String = "auth0|tester",
         email: String? = "tester@example.com",

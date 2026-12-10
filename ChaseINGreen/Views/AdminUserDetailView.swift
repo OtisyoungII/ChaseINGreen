@@ -125,11 +125,11 @@ struct AdminUserDetailView: View {
 
     private var headerSection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(user.email ?? "No Email")
+            Text(user.displayIdentity)
                 .font(.title2.bold())
                 .foregroundStyle(AppTheme.primaryText)
 
-            Text(user.auth0UserId)
+            Text("\(user.accountReference) · \(user.providerLabel) · \(user.emailDescription)")
                 .font(.caption)
                 .foregroundStyle(AppTheme.secondaryText)
 
