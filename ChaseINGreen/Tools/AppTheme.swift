@@ -28,6 +28,11 @@ enum AppKeyboard {
 }
 
 enum AppTheme {
+    #if os(macOS)
+    static let desktopCompactTitle = Font.title3.bold()
+    #else
+    static let desktopCompactTitle = Font.largeTitle.bold()
+    #endif
     static let gold = Color(red: 0.86, green: 0.65, blue: 0.25)
     static let softGold = Color(red: 0.98, green: 0.84, blue: 0.48)
     static let richGold = Color(red: 1.00, green: 0.72, blue: 0.20)

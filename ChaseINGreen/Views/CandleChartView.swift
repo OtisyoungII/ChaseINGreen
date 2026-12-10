@@ -31,6 +31,9 @@ struct CandleChartView: View {
     @Binding var viewport: ChartViewport
     @State private var dragStartViewport: ChartViewport?
     @State private var zoomStartViewport: ChartViewport?
+    @State private var hoverPoint: CGPoint?
+    @State private var priceScale = 1.0
+    @State private var desktopHeight = 360.0
     private let indicatorSnapshot: QuantIndicatorSnapshot
 
     init(
@@ -60,6 +63,7 @@ struct CandleChartView: View {
         self.enabledIndicators = enabledIndicators
         self.interactiveWorkbench = interactiveWorkbench
         self.chartHeight = chartHeight
+        _desktopHeight = State(initialValue: min(720, max(360, Double(chartHeight))))
         _viewport = viewport
         self.replayOverlay = replayOverlay
         self.emaPeriods = emaPeriods
@@ -72,10 +76,53 @@ struct CandleChartView: View {
     private let bottomPadding: CGFloat = 28
 
     var body: some View {
+        #if os(macOS)
+        VStack(alignment: .leading, spacing: 8) {
+            if interactiveWorkbench {
+                ViewThatFits(in: .horizontal) {
+                    HStack { desktopTimeControls; desktopPriceControls }
+                    VStack(alignment: .leading) { desktopTimeControls; desktopPriceControls }
+                }
+                HStack {
+                    Text("Chart height").font(.caption)
+                    Slider(value: $desktopHeight, in: 220...720, step: 20).frame(maxWidth: 180)
+                    Text("Drag to pan · pinch to zoom · hover to inspect").font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            chartSurface
+        }
+        #else
+        chartSurface
+        #endif
+    }
+
+    #if os(macOS)
+    private var desktopTimeControls: some View {
+        HStack {
+            Button("Time −") { viewport.zoom(scale: 0.8, loadedCount: candles.count) }
+            Button("Time +") { viewport.zoom(scale: 1.25, loadedCount: candles.count) }
+            Button("Latest") { viewport.reset() }
+            Button("Reset / Auto-fit") { viewport = ChartViewport(); priceScale = 1; hoverPoint = nil }
+        }.buttonStyle(.bordered).disabled(candles.isEmpty)
+    }
+    private var desktopPriceControls: some View {
+        HStack {
+            Text("Price scale").font(.caption)
+            Slider(value: $priceScale, in: 0.25...4).frame(minWidth: 80, maxWidth: 150)
+            Button("Auto") { priceScale = 1 }
+        }.disabled(candles.isEmpty)
+    }
+    #endif
+
+    private var chartSurface: some View {
         GeometryReader { proxy in
             ZStack {
                 RoundedRectangle(cornerRadius: 18)
+                    #if os(macOS)
+                    .fill(AppTheme.background)
+                    #else
                     .fill(AppTheme.deepBlack.opacity(0.82))
+                    #endif
 
                 if candles.isEmpty {
                     emptyChart
@@ -87,8 +134,25 @@ struct CandleChartView: View {
             .allowsHitTesting(interactiveWorkbench)
             .simultaneousGesture(panGesture(plotWidth: max(proxy.size.width - leftPadding - rightPadding, 1)))
             .simultaneousGesture(zoomGesture)
+            #if os(macOS)
+            .simultaneousGesture(SpatialTapGesture().onEnded { value in
+                guard interactiveWorkbench else { return }
+                hoverPoint = value.location
+            })
+            .onContinuousHover { phase in
+                guard interactiveWorkbench else { return }
+                switch phase {
+                case .active(let point): hoverPoint = point
+                case .ended: hoverPoint = nil
+                }
+            }
+            #endif
         }
+        #if os(macOS)
+        .frame(height: interactiveWorkbench ? desktopHeight : chartHeight)
+        #else
         .frame(height: chartHeight)
+        #endif
         .clipShape(RoundedRectangle(cornerRadius: 18))
         .onAppear {
             var next = viewport
@@ -127,8 +191,15 @@ struct CandleChartView: View {
         let minPrice = prices.min() ?? 0
         let maxPrice = prices.max() ?? 1
         let rangePadding = max((maxPrice - minPrice) * 0.08, 0.01)
-        let chartMin = minPrice - rangePadding
-        let chartMax = maxPrice + rangePadding
+        #if os(macOS)
+        let scale = priceScale
+        #else
+        let scale = 1.0
+        #endif
+        let middle = (minPrice + maxPrice) / 2
+        let halfRange = ((maxPrice - minPrice) / 2 + rangePadding) / scale
+        let chartMin = middle - halfRange
+        let chartMax = middle + halfRange
         let range = max(chartMax - chartMin, 0.01)
 
         func xPosition(_ index: Int) -> CGFloat {
@@ -186,6 +257,30 @@ struct CandleChartView: View {
                 yPosition: yPosition, size: size)
 
             replayPrimitives(candles: sourceCandles, xPosition: xPosition, yPosition: yPosition, size: size)
+
+            #if os(macOS)
+            if let point = hoverPoint,
+               let local = ChartInspectionPolicy.localIndex(x: Double(point.x),
+                    plotStart: Double(leftPadding), plotWidth: Double(size.width - leftPadding - rightPadding),
+                    count: sourceCandles.count) {
+                let candle = sourceCandles[local]
+                Path { path in
+                    path.move(to: CGPoint(x: xPosition(local), y: topPadding))
+                    path.addLine(to: CGPoint(x: xPosition(local), y: size.height - bottomPadding))
+                    path.move(to: CGPoint(x: leftPadding, y: min(max(point.y, topPadding), size.height - bottomPadding)))
+                    path.addLine(to: CGPoint(x: size.width - rightPadding, y: min(max(point.y, topPadding), size.height - bottomPadding)))
+                }.stroke(AppTheme.secondaryText, style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(candle.timestamp.formatted(.iso8601)).font(.caption.monospaced())
+                    Text("O \(candle.open.formatted(.number.precision(.fractionLength(0...8))))  H \(candle.high.formatted(.number.precision(.fractionLength(0...8))))")
+                    Text("L \(candle.low.formatted(.number.precision(.fractionLength(0...8))))  C \(candle.close.formatted(.number.precision(.fractionLength(0...8))))")
+                    Text("Source OHLC · \(candle.finality) · \(candle.provider ?? "provider unavailable")")
+                }.font(.caption.monospacedDigit()).padding(8)
+                    .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: 8))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .padding(8).allowsHitTesting(false)
+            }
+            #endif
 
             rightAxisLabels(
                 high: chartMax,

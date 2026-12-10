@@ -25,3 +25,28 @@ Tests: /tmp/cig-subscription-tests-20261210.log and /tmp/cig-entitlement-backend
 Targeted production entitlement trace; full controlled lifecycle matrix; desktop navigation/sidebar, compact branding, carousel sizing and charts; all requested window sizes and appearances; iPhone/iPad physical regression checks. Existing CandleChartView already has pan and magnification, which must be reused rather than replaced. No claim of completed desktop redesign or operational trading acceptance.
 
 Held public release, frozen AWS candidate, production entitlements, broker grants and automation are unchanged. No deployment, upload, purchase or broker mutation occurred.
+
+## Continued implementation — December 10, 2026, approximately 01:05 EST
+
+Local source extends the existing Users destination and detail route, not subscription authority. Added sortable macOS identity/access columns, source filters, adaptive secondary columns, bounded table height, a responsive diagnostic grid, administrative-change confirmation, and retained access-history display. Legacy backend fields decode as unavailable. Administrative, recorded Production Apple and recorded Sandbox evidence are distinct; these are not revenue totals. Platform/version comes only from observed client event metadata, never the admin-assigned version label.
+
+The companion backend branch `repair/admin-subscription-diagnostics-20261210`, based on `0cd1515b852269011e88500ac99f8a44ab5fe85d`, adds optional stored verification/environment fields, latest owner-scoped client activity metadata, and bounded Admin-only access history. Access edits append an atomic audit event to the existing event store. No migration, new entitlement authority, Apple purchase/cancellation, or production change is included. Start, renewal, cancellation and revocation dates are not persisted by the existing verifier and remain unavailable. Per-account trading grants are not yet exposed in this inspector and remain explicitly unavailable; membership is not trading permission.
+
+### Actual read-only account evidence
+Authenticated Mac Admin inspection found the candidate tester with no administrative override (Automatic), recorded Gold, an Apple monthly product and recorded expiration 2026-12-10 16:26 UTC / 11:26 EST. That expiration was future at inspection. This is not proof of current Apple status: the deployed Admin contract omits environment and verification timestamp. Owner confirmation that this is the affected Free-iPhone identity is still pending. No account was changed. The available local read-only database connection failed before querying because its configured role cannot log in; no role repair or write was attempted.
+
+No confirmed cause of the reported iPhone Gold defect can yet be assigned. The inspected account does not support an administrative-override explanation. Missing server notifications remain the previously recorded lifecycle gap, not proof of this symptom. Safe next action is identity confirmation and read-only evidence through an approved diagnostics deployment or a working authorized read connection; no downgrade is justified by these observations.
+
+### Desktop behavior and qualification
+- Compact Mac branding/actions, bounded dashboard width and wide two-column content; mobile branch retained.
+- Uniform bounded carousel card dimensions, expanded detail width capped. Full physical carousel matrix remains open.
+- Existing CandleChartView pan/magnification retained; Mac time zoom, price scale, chart height, auto-fit, and source-candle inspection added.
+- Native runtime confirmed a selected real loaded ABTC candle at 2026-12-03T15:30:00Z with exact source OHLC, closed status and Yahoo provenance. This historical analytical candle is not executable broker pricing.
+- Native light appearance Users search/detail and readable rows verified. Dark appearance detail and Trade Home were inspected earlier in this continuation; system appearance restored to Light.
+- Half-screen arrangement observed. An attempted corner resize did not resize the window: minimum/intermediate/full-screen matrix is NOT marked passed. Device iPhone/iPad physical regression remains open.
+- Screenshots are retained in the tool transcript (Trade Home, Users, customer detail light/dark, chart and crosshair). No standalone screenshot file is claimed.
+
+### Regression evidence
+Swift package: 490 tests, 1 skipped, 0 failures (`/tmp/cig-desktop-tests-final-20261210.log`), including legacy Admin payload handling, environment labels, candle edge/empty/viewport selection tests. Backend: 24 passed (`/tmp/cig-admin-backend-final-20261210.log`), covering source classification, expiration, read-only projection, Admin-only bounded history, owner-isolated activity and audit preservation of Apple subscription identifiers. These are software checks, not fresh Apple lifecycle or broker execution acceptance.
+
+Final native macOS and generic iOS/iPadOS builds both succeeded, including the diagnostic-grid layout change; logs are `/tmp/cig-admin-grid-mac-20261210.log` and `/tmp/cig-admin-grid-ios-20261210.log`. No deployment, iPhone installation, App Store upload/submission, purchase, customer entitlement edit, broker mutation or automation activation.

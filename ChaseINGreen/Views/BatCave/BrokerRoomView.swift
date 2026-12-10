@@ -209,8 +209,15 @@ struct BrokerRoomView: View {
     }
 
     private func stage(size: CGSize) -> some View {
+        #if os(macOS)
+        let height = expanded ? max(300, size.height - 12) : 380
+        let width = min(300, size.width * 0.72)
+        let expandedWidth = min(1000, max(0, size.width - 32))
+        #else
         let height = expanded ? max(300, size.height - 12) : max(330, size.height - 240)
         let width = min(280, size.width * 0.72)
+        let expandedWidth = size.width - 24
+        #endif
         return ZStack {
             ForEach(brokers.indices, id: \.self) { index in
                 let offset = roomOffset(index)
@@ -236,7 +243,7 @@ struct BrokerRoomView: View {
                     }.padding(expanded && front ? 25 : 22)
                 }
                 .scrollDisabled(!expanded || !front)
-                .frame(width: expanded && front ? size.width - 24 : width, height: height)
+                .frame(width: expanded && front ? expandedWidth : width, height: height)
                 .background(surfaceBackground)
                 .clipShape(RoundedRectangle(cornerRadius: 25))
                 .overlay(RoundedRectangle(cornerRadius: 25).stroke(.white.opacity(0.27), lineWidth: 1))

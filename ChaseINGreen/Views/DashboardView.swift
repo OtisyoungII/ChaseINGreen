@@ -754,6 +754,32 @@ struct DashboardView: View {
         let dashboard: DashboardView
 
         var body: some View {
+            #if os(macOS)
+            GeometryReader { geometry in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) {
+                        dashboard.brandHeroSection
+                        if dashboard.currentTradeAlert?.flashAlert == true { dashboard.emergencyTopStrip }
+                        dashboard.headerSection
+                        dashboard.symbolSearchSection
+                        dashboard.symbolShortcutSection
+                        dashboard.selectedWatchlistShortcutSection
+                        if geometry.size.width >= 840 {
+                            HStack(alignment: .top, spacing: 20) {
+                                desktopMarket.frame(maxWidth: .infinity)
+                                desktopPositions.frame(width: min(380, geometry.size.width * 0.34))
+                            }
+                        } else {
+                            desktopMarket
+                            desktopPositions
+                        }
+                    }
+                    .frame(maxWidth: 1440)
+                    .padding(20)
+                    .frame(maxWidth: .infinity, alignment: .top)
+                }
+            }
+            #else
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     dashboard.brandHeroSection
@@ -781,16 +807,56 @@ struct DashboardView: View {
                 }
                 .padding()
             }
+            #endif
+        }
+
+        private var desktopMarket: some View {
+            VStack(alignment: .leading, spacing: 16) {
+                dashboard.quoteSection
+                dashboard.pnlSummarySection
+                if dashboard.canUseTradeAI {
+                    dashboard.preTradeContextSection
+                    dashboard.tradeOpportunitySection
+                }
+                dashboard.tradeAlertSection
+            }
+        }
+
+        private var desktopPositions: some View {
+            VStack(alignment: .leading, spacing: 16) {
+                dashboard.activeTradesSection
+                DisclosureGroup("Accounts · grouped positions & P/L") { dashboard.accountGroupsSection }
+                dashboard.calendarShortcutSection
+                DisclosureGroup("Performance summary") { dashboard.tradeStatsSection }
+            }
         }
     }
 
     private var headerSection: some View {
         VStack(alignment: .leading, spacing: 12) {
+            #if os(macOS)
+            HStack(alignment: .center) { headerIdentitySection; Spacer(); headerStatusSection }
+            #else
             headerIdentitySection
             headerStatusSection
+            #endif
+            #if os(macOS)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) { headerAdminLink; headerWorkspaceLink }.frame(maxWidth: 720)
+                VStack(alignment: .leading, spacing: 8) { headerAdminLink; headerWorkspaceLink }
+            }
+            #else
             headerAdminLink
             headerWorkspaceLink
+            #endif
+            #if os(macOS)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) { workstationDestinations }
+                VStack(alignment: .leading, spacing: 8) { workstationDestinations }
+            }
+            #else
             workstationDestinations
+            #endif
             headerStatsSection
             if !BrokerRoomAccessPolicy.permits(AuthSessionCoordinator.shared.capabilityProfile) { headerQuickEntryButton }
             headerBrokerAccountsLink
@@ -812,7 +878,7 @@ struct DashboardView: View {
 
             VStack(alignment: .leading, spacing: 2) {
                 Text("TradeChaser")
-                    .font(.largeTitle.bold())
+                    .font(AppTheme.desktopCompactTitle)
                     .foregroundStyle(AppTheme.primaryText)
 
                 Text(Date.now.formatted(date: .abbreviated, time: .shortened))
@@ -938,6 +1004,12 @@ struct DashboardView: View {
     }
 
     private var headerStatsSection: some View {
+        #if os(macOS)
+        HStack(spacing: 20) {
+            Label("\(trades.count) open trades", systemImage: "chart.line.uptrend.xyaxis")
+            Label("Watching \(selectedSymbol.displayName)", systemImage: selectedSymbol.systemImage)
+        }.font(.callout).padding(.vertical, 4)
+        #else
         HStack(spacing: 12) {
             statCard(
                 title: "Open Trades",
@@ -951,6 +1023,7 @@ struct DashboardView: View {
                 systemImage: selectedSymbol.systemImage
             )
         }
+        #endif
     }
 
     private var headerQuickEntryButton: some View {
@@ -3795,6 +3868,14 @@ struct DashboardView: View {
     }
 
     private var brandHeroSection: some View {
+        #if os(macOS)
+        HStack(spacing: 10) {
+            Image("ChaseINGreenIcon").resizable().scaledToFit().frame(width: 32, height: 32)
+            Text("ChaseINGreen").font(.title3.bold()).foregroundStyle(AppTheme.primaryText)
+            Text("Trade smarter. Protect profits.").font(.caption).foregroundStyle(.secondary)
+            Spacer(minLength: 0)
+        }.padding(.vertical, 4)
+        #else
         HStack(spacing: 14) {
             Image("ChaseINGreenIcon")
                 .resizable()
@@ -3840,6 +3921,7 @@ struct DashboardView: View {
         }
         .clipShape(RoundedRectangle(cornerRadius: 24))
         .shadow(color: AppTheme.gold.opacity(0.18), radius: 18, x: 0, y: 10)
+        #endif
     }
 
     private var emergencyTopStrip: some View {

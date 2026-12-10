@@ -15,6 +15,8 @@ struct AdminHomeView: View {
     @State private var userSearch = ""
     @State private var userFilter = "All"
     @State private var userLimit = 30
+    @State private var userSort = [KeyPathComparator(\AdminUserResponse.displayIdentity)]
+    @State private var usersWidth: CGFloat = 600
     private var filteredUsers: [AdminUserResponse] {
         users.filter { user in
             let search = userSearch.isEmpty || (user.email ?? "").localizedCaseInsensitiveContains(userSearch) || (user.alias ?? "").localizedCaseInsensitiveContains(userSearch)
@@ -25,10 +27,14 @@ struct AdminHomeView: View {
             case "Gold": filter = user.isGold
             case "Secret/Admin": filter = user.isSecret || user.isAdmin
             case "Banned": filter = user.isBanned
+            case "Production Apple": filter = user.entitlementSource == "production_apple_recorded"
+            case "Sandbox Apple": filter = user.entitlementSource == "sandbox_apple_recorded"
+            case "Administrative": filter = user.adminPlanOverride == "gold" || user.adminPlanOverride == "admin"
+            case "Unverified": filter = user.entitlementSource == nil || user.entitlementSource == "unverified_or_expired"
             default: filter = true
             }
             return search && filter
-        }
+        }.sorted(using: userSort)
     }
 
     @State private var product: ProductIntelligenceResponse?
@@ -89,7 +95,11 @@ struct AdminHomeView: View {
                         NavigationLink("Event collection") { ScrollView { productIntelligenceSection.padding() }.navigationTitle("Event collection") }
                     }
                 }
+                #if os(macOS)
+                .frame(maxWidth: 960, alignment: .leading)
+                #endif
                 .padding()
+                .frame(maxWidth: .infinity, alignment: .top)
             }
         }
         .task(id: productWindow) { await loadProductIntelligence() }
@@ -236,9 +246,20 @@ struct AdminHomeView: View {
         }
     }
 
+    private var subscriptionSummary: String {
+        guard !users.isEmpty else { return "No user records loaded" }
+        guard users.allSatisfy({ $0.entitlementSource != nil && $0.entitlementSource != "unavailable" }) else {
+            return "\(users.count) users · Apple environment counts unavailable from this backend"
+        }
+        return "\(users.count) users · \(users.filter { $0.entitlementSource == "production_apple_recorded" }.count) recorded Production Apple · \(users.filter { $0.entitlementSource == "sandbox_apple_recorded" }.count) recorded Sandbox"
+    }
+
     private var usersSection: some View {
         VStack(alignment: .leading, spacing: 12) {
             sectionTitle("Users")
+            Text(subscriptionSummary).font(.caption).foregroundStyle(AppTheme.secondaryText)
+            Text("Counts describe available stored evidence, not revenue or current Apple verification. Missing source remains unavailable.")
+                .font(.caption).foregroundStyle(AppTheme.secondaryText)
 
             if users.isEmpty && !isLoading {
                 unavailableCard("No users found yet. Users appear after logging in.")
@@ -246,12 +267,12 @@ struct AdminHomeView: View {
 
             TextField("Search name or email", text: $userSearch).textFieldStyle(.roundedBorder)
             Picker("Filter", selection: $userFilter) {
-                ForEach(["All", "Recent", "Free", "Gold", "Secret/Admin", "Banned"], id: \.self) { Text($0) }
+                ForEach(["All", "Recent", "Free", "Gold", "Production Apple", "Sandbox Apple", "Administrative", "Unverified", "Secret/Admin", "Banned"], id: \.self) { Text($0) }
             }.pickerStyle(.menu)
             Text("Recent means qualifying observed activity within 24 hours; not online presence.").font(.caption)
             #if os(macOS)
-            Table(Array(filteredUsers.prefix(userLimit))) {
-                TableColumn("User") { user in
+            Table(Array(filteredUsers.prefix(userLimit)), sortOrder: $userSort) {
+                TableColumn("User", value: \.displayIdentity) { user in
                     NavigationLink {
                         AdminUserDetailView(accessToken: accessToken, user: user) { updated in
                             replaceUser(updated)
@@ -261,13 +282,17 @@ struct AdminHomeView: View {
                             .lineLimit(1)
                     }
                 }
-                TableColumn("Access") { user in Text(user.plan.capitalized) }
-                TableColumn("Status") { user in Text(user.isBanned ? "Banned" : "Not banned") }
-                TableColumn("Recent activity") { user in
-                    Text(user.recentlyActive.map { $0 ? "Within 24 hours" : "No recent activity" } ?? "Unavailable")
+                TableColumn("Access", value: \.plan) { user in Text(user.plan.capitalized) }.width(min: 65, ideal: 80, max: 100)
+                if usersWidth >= 760 {
+                    TableColumn("Subscription source") { user in Text(user.subscriptionSourceLabel) }.width(min: 170, ideal: 190)
+                    TableColumn("Status") { user in Text(user.isBanned ? "Banned" : "Not banned") }.width(min: 80, ideal: 90, max: 110)
                 }
             }
-            .frame(minHeight: 320, idealHeight: 480, maxHeight: 640)
+            .frame(height: min(520, max(180, CGFloat(min(filteredUsers.count, userLimit)) * 28 + 40)))
+            .background(GeometryReader { geometry in
+                Color.clear.onAppear { usersWidth = geometry.size.width }
+                    .onChange(of: geometry.size.width) { _, width in usersWidth = width }
+            })
             #else
             ForEach(Array(filteredUsers.prefix(userLimit))) { user in
                 NavigationLink {

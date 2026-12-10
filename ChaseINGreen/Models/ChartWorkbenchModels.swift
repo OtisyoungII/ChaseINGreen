@@ -439,3 +439,13 @@ enum QuantIndicatorEngine {
         }
     }
 }
+
+/// Maps desktop pointer coordinates to an existing visible candle, never an
+/// interpolated or generated observation. Outside the plot has no inspection.
+enum ChartInspectionPolicy {
+    static func localIndex(x: Double, plotStart: Double, plotWidth: Double, count: Int) -> Int? {
+        guard x.isFinite, plotStart.isFinite, plotWidth.isFinite, plotWidth > 0,
+              count > 0, x >= plotStart, x <= plotStart + plotWidth else { return nil }
+        return min(count - 1, max(0, Int(((x - plotStart) / plotWidth * Double(count - 1)).rounded())))
+    }
+}

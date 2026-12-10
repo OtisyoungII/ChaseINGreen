@@ -75,6 +75,31 @@ struct AdminUserResponse: Identifiable, Codable {
     var loginCount: Int? = nil
     var recentlyActive: Bool? = nil
     var activityDefinition: String? = nil
+    var appleSubscriptionEnvironment: String? = nil
+    var appleSubscriptionVerificationStatus: String? = nil
+    var appleSubscriptionVerifiedAt: String? = nil
+    var entitlementSource: String? = nil
+    var observedPlatform: String? = nil
+    var observedAppVersion: String? = nil
+    var observedBuild: String? = nil
+    var subscriptionStartedAt: String? = nil
+    var autoRenewEnabled: Bool? = nil
+    var cancellationAt: String? = nil
+    var revocationAt: String? = nil
+
+    var displayIdentity: String { alias?.isEmpty == false ? alias! : (email ?? "Unnamed user") }
+    var subscriptionSourceLabel: String {
+        if adminPlanOverride == "gold" || adminPlanOverride == "admin" { return "Administrative access" }
+        switch entitlementSource {
+        case "production_apple_recorded": return "Production Apple · recorded"
+        case "sandbox_apple_recorded": return "Sandbox Apple · recorded"
+        case "administrative": return "Administrative access"
+        case "free": return "Free"
+        case "unverified_or_expired": return "Unverified / expired evidence"
+        default: return "Source unavailable"
+        }
+    }
+
 
     enum CodingKeys: String, CodingKey {
         case id
@@ -102,6 +127,18 @@ struct AdminUserResponse: Identifiable, Codable {
         case loginCount = "login_count"
         case recentlyActive = "recently_active"
         case activityDefinition = "activity_definition"
+        case appleSubscriptionEnvironment = "apple_subscription_environment"
+        case appleSubscriptionVerificationStatus = "apple_subscription_verification_status"
+        case appleSubscriptionVerifiedAt = "apple_subscription_verified_at"
+        case entitlementSource = "entitlement_source"
+        case observedPlatform = "observed_platform"
+        case observedAppVersion = "observed_app_version"
+        case observedBuild = "observed_build"
+        case subscriptionStartedAt = "subscription_started_at"
+        case autoRenewEnabled = "auto_renew_enabled"
+        case cancellationAt = "cancellation_at"
+        case revocationAt = "revocation_at"
+
     }
 
     var identityProvider: String {
@@ -248,4 +285,24 @@ struct ProductIntelligenceResponse: Decodable {
     let brokers: [String: BrokerMetrics]
     let same_request_mark_pl_disagreements: Int
     let limitations: [String]
+}
+
+struct AdminAccessHistory: Decodable {
+    let retention: String
+    let events: [Event]
+    struct Event: Decodable, Identifiable {
+        let id: String
+        let at: String
+        let changes: Changes
+    }
+    struct Changes: Decodable {
+        let actor_alias: String
+        let before: Access
+        let after: Access
+    }
+    struct Access: Decodable {
+        let override: String?
+        let secret: Bool
+        let banned: Bool
+    }
 }

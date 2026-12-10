@@ -373,6 +373,9 @@ struct ChaseINGreenApp: App {
                     }
             } else {
                 ContentView()
+                    #if os(macOS)
+                    .frame(minWidth: 600, minHeight: 440)
+                    #endif
                     .onAppear {
                         print("[Lifecycle] processLaunch=\(processLaunchID)")
                     }

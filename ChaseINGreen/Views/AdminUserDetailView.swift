@@ -26,6 +26,9 @@ struct AdminUserDetailView: View {
 
     @State private var isSaving = false
     @State private var errorMessage: String?
+    @State private var confirmAccessChange = false
+    @State private var accessHistory: AdminAccessHistory?
+    @State private var historyUnavailable = false
     
     private var testerGroupTextField: some View {
         let field = TextField("Tester Group ex: beta-a", text: $testerGroup)
@@ -86,6 +89,7 @@ struct AdminUserDetailView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     headerSection
+                    diagnosticSection
                     editSection
                     dangerSection
                     saveButton
@@ -96,10 +100,24 @@ struct AdminUserDetailView: View {
                             .foregroundStyle(.red)
                     }
                 }
+                #if os(macOS)
+                .frame(maxWidth: 760, alignment: .leading)
+                #endif
                 .padding()
+                .frame(maxWidth: .infinity, alignment: .top)
             }
         }
         .navigationTitle("User Control")
+        .task(id: user.id) {
+            do { accessHistory = try await APIService.shared.adminAccessHistory(userId: user.id, accessToken: accessToken) }
+            catch { historyUnavailable = true }
+        }
+        .confirmationDialog("Confirm administrative access change", isPresented: $confirmAccessChange, titleVisibility: .visible) {
+            Button("Confirm these account changes") { Task { await saveChanges() } }
+            Button("Cancel", role: .cancel) { }
+        } message: {
+            Text("\(user.email ?? user.displayIdentity)\nOverride: \(user.adminPlanOverride ?? "automatic") → \(selectedPlan)\nSecret: \(user.isSecret ? "on" : "off") → \(hasSecretAccess ? "on" : "off")\nRestricted: \(user.isBanned ? "yes" : "no") → \(isBanned ? "yes" : "no")\nThis changes application access, not Apple billing. It does not cancel, refund or renew an Apple subscription.")
+        }
         #if os(iOS)
         .appInlineNavigationTitle()
         #endif
@@ -119,14 +137,14 @@ struct AdminUserDetailView: View {
                 .font(.caption.bold())
                 .foregroundStyle(AppTheme.softGold)
 
-            Text("Effective access: \(user.plan.capitalized)")
+            Text("Recorded effective access: \(user.plan.capitalized)")
                 .font(.caption.bold())
                 .foregroundStyle(AppTheme.primaryText)
 
             Text(
                 user.appleSubscriptionActive == true
-                    ? "Apple Gold subscription active"
-                    : "No active Apple Gold subscription"
+                    ? "Apple active flag recorded"
+                    : "No active Apple flag recorded"
             )
             .font(.caption.bold())
             .foregroundStyle(
@@ -134,6 +152,14 @@ struct AdminUserDetailView: View {
                     ? .green
                     : AppTheme.secondaryText
             )
+            if let product = user.appleSubscriptionProductId {
+                Text("Apple product: \(product)").font(.caption).textSelection(.enabled)
+            }
+            if let expiry = user.appleSubscriptionExpiresAt {
+                Text("Recorded Apple expiry: \(expiry)").font(.caption).textSelection(.enabled)
+            }
+            Text("Stored account metadata; an active flag alone does not establish current Apple entitlement. Account authorization verifies Apple status separately.")
+                .font(.caption).foregroundStyle(AppTheme.secondaryText)
         }
         .padding()
         .background(AppTheme.cardBlack)
@@ -142,6 +168,50 @@ struct AdminUserDetailView: View {
                 .stroke(AppTheme.cardStroke, lineWidth: 1)
         }
         .clipShape(RoundedRectangle(cornerRadius: 18))
+    }
+
+    private func diagnosticRow(_ label: String, _ value: String?) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(label).font(.caption).foregroundStyle(AppTheme.secondaryText)
+            Text(value ?? "Unavailable").font(.callout).textSelection(.enabled)
+        }.frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var diagnosticSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            sectionTitle("Entitlement evidence")
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 240), alignment: .topLeading)], alignment: .leading, spacing: 14) {
+            diagnosticRow("Source", user.subscriptionSourceLabel)
+            diagnosticRow("Apple environment", user.appleSubscriptionEnvironment)
+            diagnosticRow("Last verification result", user.appleSubscriptionVerificationStatus)
+            diagnosticRow("Last successful verification (UTC)", user.appleSubscriptionVerifiedAt)
+            diagnosticRow("Subscription started", user.subscriptionStartedAt)
+            diagnosticRow("Recorded expiration (UTC)", user.appleSubscriptionExpiresAt)
+            diagnosticRow("Automatic renewal", user.autoRenewEnabled.map { $0 ? "Enabled" : "Disabled" })
+            diagnosticRow("Cancellation", user.cancellationAt)
+            diagnosticRow("Revocation", user.revocationAt)
+            diagnosticRow("Last observed activity", user.lastObservedAppActivityAt)
+            diagnosticRow("Observed platform", user.observedPlatform)
+            diagnosticRow("Observed app version / build", user.observedAppVersion.map { "\($0) / \(user.observedBuild ?? "unavailable")" })
+            diagnosticRow("Admin-assigned version label (not device evidence)", user.appVersionLabel)
+            diagnosticRow("Trading permission", nil)
+            }
+            Text("Trading requires separate account-scoped authorization and runtime checks. Membership does not authorize broker execution.").font(.caption)
+            DisclosureGroup("Administrative change history") {
+                if let history = accessHistory {
+                    Text(history.retention).font(.caption)
+                    if history.events.isEmpty { Text("No retained change events available.").font(.caption) }
+                    ForEach(history.events) { event in
+                        VStack(alignment: .leading) {
+                            Text(event.at).font(.caption)
+                            Text("Override: \(event.changes.before.override ?? "automatic") → \(event.changes.after.override ?? "automatic")")
+                            Text("Secret: \(event.changes.before.secret ? "on" : "off") → \(event.changes.after.secret ? "on" : "off") · Restricted: \(event.changes.before.banned ? "yes" : "no") → \(event.changes.after.banned ? "yes" : "no")").font(.caption)
+                            Text("Actor reference: \(event.changes.actor_alias)").font(.caption)
+                        }
+                    }
+                } else { Text(historyUnavailable ? "History unavailable from this backend revision." : "Loading history…").font(.caption) }
+            }
+        }.padding().background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: 16))
     }
 
     private var editSection: some View {
@@ -223,9 +293,9 @@ struct AdminUserDetailView: View {
 
     private var saveButton: some View {
         Button {
-            Task {
-                await saveChanges()
-            }
+            if selectedPlan != (user.adminPlanOverride ?? "automatic") || hasSecretAccess != user.isSecret || isBanned != user.isBanned {
+                confirmAccessChange = true
+            } else { Task { await saveChanges() } }
         } label: {
             HStack {
                 if isSaving {

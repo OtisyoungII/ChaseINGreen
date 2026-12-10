@@ -48,6 +48,20 @@ final class AdminAccessPresentationTests: XCTestCase {
         XCTAssertEqual(user.rosterAccent, .banned)
     }
 
+    func testLegacyGoldDoesNotBecomeVerifiedProductionRevenue() {
+        let user = makeUser(plan: "gold", isGold: true)
+        XCTAssertNil(user.entitlementSource)
+        XCTAssertEqual(user.subscriptionSourceLabel, "Source unavailable")
+    }
+
+    func testRecordedSandboxIsLabeledSeparatelyFromProduction() {
+        var user = makeUser(plan: "gold", isGold: true)
+        user.entitlementSource = "sandbox_apple_recorded"
+        XCTAssertEqual(user.subscriptionSourceLabel, "Sandbox Apple · recorded")
+        user.entitlementSource = "production_apple_recorded"
+        XCTAssertEqual(user.subscriptionSourceLabel, "Production Apple · recorded")
+    }
+
     private func makeUser(
         subject: String = "auth0|tester",
         email: String? = "tester@example.com",

@@ -495,6 +495,12 @@ final class APIService {
         return try decoder.decode(AccountDeletionResponse.self, from: data)
     }
 
+    func adminAccessHistory(userId: UUID, accessToken: String) async throws -> AdminAccessHistory {
+        let data = try await sendRequest(path: "/admin/users/\(userId.uuidString)/access-history",
+            method: "GET", accessToken: accessToken, label: "adminAccessHistory")
+        return try decoder.decode(AdminAccessHistory.self, from: data)
+    }
+
     func updateAdminUser(
         userId: UUID,
         payload: AdminUserUpdateRequest,
