@@ -53,7 +53,11 @@ struct BrokerRoomView: View {
         #if os(iOS)
         .toolbarColorScheme(.dark, for: .navigationBar)
         #endif
+        #if os(macOS)
+        .navigationTitle("")
+        #else
         .navigationTitle("Batcave")
+        #endif
         .appInlineNavigationTitle()
         #if os(iOS)
         .toolbarBackground(.hidden, for: .navigationBar)
@@ -66,6 +70,11 @@ struct BrokerRoomView: View {
             }
         })
         .toolbar {
+            #if os(macOS)
+            ToolbarItem(placement: .principal) {
+                Text("Batcave").font(.headline).foregroundStyle(.white)
+            }
+            #endif
             if expanded {
                 ToolbarItem(placement: AppToolbar.leading) {
                     Button { animate { expanded = false } } label: {
@@ -213,10 +222,12 @@ struct BrokerRoomView: View {
         let height = expanded ? max(300, size.height - 12) : 380
         let width = min(300, size.width * 0.72)
         let expandedWidth = min(1000, max(0, size.width - 32))
+        let neighborDistance = min(size.width * 0.525, 330)
         #else
         let height = expanded ? max(300, size.height - 12) : max(330, size.height - 240)
         let width = min(280, size.width * 0.72)
         let expandedWidth = size.width - 24
+        let neighborDistance = size.width * 0.525
         #endif
         return ZStack {
             ForEach(brokers.indices, id: \.self) { index in
@@ -250,7 +261,7 @@ struct BrokerRoomView: View {
                 .shadow(color: .black.opacity(0.4), radius: 24, y: 24)
                 .scaleEffect(front ? 1 : 0.70, anchor: .bottom)
                 .rotation3DEffect(.degrees(front ? 0 : Double(-offset) * 20), axis: (x: 0, y: 1, z: 0), perspective: 0.35)
-                .offset(x: front ? 0 : CGFloat(offset) * size.width * 0.525, y: front ? 0 : -20)
+                .offset(x: front ? 0 : CGFloat(offset) * neighborDistance, y: front ? 0 : -20)
                 .opacity(expanded && !front || abs(offset) > 1 ? 0 : front ? 1 : 0.9)
                 .zIndex(front ? 5 : 1)
                 .allowsHitTesting(!expanded || front)
