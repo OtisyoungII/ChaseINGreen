@@ -79,6 +79,7 @@ struct AdminUserResponse: Identifiable, Codable {
     var appleSubscriptionVerificationStatus: String? = nil
     var appleSubscriptionVerifiedAt: String? = nil
     var entitlementSource: String? = nil
+    var membershipReporting: [String: Bool]? = nil
     var observedPlatform: String? = nil
     var observedAppVersion: String? = nil
     var observedBuild: String? = nil
@@ -104,6 +105,24 @@ struct AdminUserResponse: Identifiable, Codable {
     var providerLabel: String {
         switch identityProvider { case "apple": return "Apple"; case "google": return "Google"; case "auth0": return "Auth0 database"; default: return "Provider unavailable" }
     }
+    var reportedMembershipLabel: String {
+        guard let report = membershipReporting else { return "Unavailable" }
+        if report["administrator"] == true { return "Admin" }
+        if isBanned { return "Restricted" }
+        if report["gold_member"] == true { return "Gold" }
+        if report["free_member"] == true { return "Free" }
+        return "Unavailable"
+    }
+
+    var appleEvidenceLabel: String {
+        guard let report = membershipReporting else { return "Apple classification unavailable" }
+        if report["expired_subscription"] == true { return "Recorded Apple subscription expired" }
+        if report["production_subscriber"] == true { return "Verified Production subscription · recorded" }
+        if report["sandbox_subscriber"] == true { return "Verified Sandbox subscription · not revenue" }
+        if appleSubscriptionVerificationStatus == "revoked" { return "Apple subscription revoked" }
+        return "No current verified Apple subscription recorded"
+    }
+
     var subscriptionSourceLabel: String {
         if adminPlanOverride == "gold" || adminPlanOverride == "admin" { return "Administrative access" }
         switch entitlementSource {
@@ -147,6 +166,7 @@ struct AdminUserResponse: Identifiable, Codable {
         case appleSubscriptionVerificationStatus = "apple_subscription_verification_status"
         case appleSubscriptionVerifiedAt = "apple_subscription_verified_at"
         case entitlementSource = "entitlement_source"
+        case membershipReporting = "membership_reporting"
         case observedPlatform = "observed_platform"
         case observedAppVersion = "observed_app_version"
         case observedBuild = "observed_build"
@@ -185,11 +205,11 @@ struct AdminUserResponse: Identifiable, Codable {
 
     var adminBadges: [AdminUserBadgeKind] {
         var result: [AdminUserBadgeKind] = []
-        if isAdmin {
+        if membershipReporting?["administrator"] ?? isAdmin {
             result.append(.admin)
-        } else if isGold || plan.lowercased() == "gold" {
+        } else if membershipReporting?["gold_member"] ?? (isGold || plan.lowercased() == "gold") {
             result.append(.gold)
-        } else {
+        } else if membershipReporting == nil || membershipReporting?["free_member"] == true {
             result.append(.free)
         }
         if isSecret { result.append(.secret) }
@@ -203,9 +223,9 @@ struct AdminUserResponse: Identifiable, Codable {
 
     var rosterAccent: AdminUserBadgeKind {
         if isBanned { return .banned }
-        if isAdmin { return .admin }
+        if membershipReporting?["administrator"] ?? isAdmin { return .admin }
         if isSecret { return .secret }
-        if isGold { return .gold }
+        if membershipReporting?["gold_member"] ?? isGold { return .gold }
         return .free
     }
 }

@@ -141,21 +141,13 @@ struct AdminUserDetailView: View {
                 .font(.caption.bold())
                 .foregroundStyle(AppTheme.softGold)
 
-            Text("Recorded effective access: \(user.plan.capitalized)")
+            Text("Reported membership: \(user.reportedMembershipLabel)")
                 .font(.caption.bold())
                 .foregroundStyle(AppTheme.primaryText)
 
-            Text(
-                user.appleSubscriptionActive == true
-                    ? "Apple active flag recorded"
-                    : "No active Apple flag recorded"
-            )
-            .font(.caption.bold())
-            .foregroundStyle(
-                user.appleSubscriptionActive == true
-                    ? .green
-                    : AppTheme.secondaryText
-            )
+            Text(user.appleEvidenceLabel)
+                .font(.caption.bold())
+                .foregroundStyle(AppTheme.secondaryText)
             if let product = user.appleSubscriptionProductId {
                 Text("Apple product: \(product)").font(.caption).textSelection(.enabled)
             }

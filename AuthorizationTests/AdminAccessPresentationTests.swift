@@ -2,6 +2,19 @@ import XCTest
 @testable import ChaseINGreenAuthorization
 
 final class AdminAccessPresentationTests: XCTestCase {
+    func testSubscriptionClassificationDoesNotInferRevenueFromGold() throws {
+        var user = makeUser(plan: "admin", isGold: true, isAdmin: true)
+        XCTAssertEqual(user.appleEvidenceLabel, "Apple classification unavailable")
+        user.membershipReporting = ["administrator": true, "gold_member": false,
+            "production_subscriber": false, "sandbox_subscriber": true, "expired_subscription": false]
+        XCTAssertTrue(user.appleEvidenceLabel.contains("not revenue"))
+        let decoded = try JSONDecoder().decode(AdminUserResponse.self, from: JSONEncoder().encode(user))
+        XCTAssertEqual(decoded.membershipReporting?["gold_member"], false)
+        XCTAssertEqual(user.reportedMembershipLabel, "Admin")
+        user.membershipReporting?["expired_subscription"] = true
+        XCTAssertEqual(user.appleEvidenceLabel, "Recorded Apple subscription expired")
+    }
+
     func testCapturedProfileNameAndRegistrationSummary() throws {
         var user = makeUser(email: nil, alias: nil)
         user.profileName = "Available Apple Name"

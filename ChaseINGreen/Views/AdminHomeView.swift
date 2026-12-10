@@ -23,14 +23,16 @@ struct AdminHomeView: View {
             let filter: Bool
             switch userFilter {
             case "Recent": filter = user.recentlyActive == true
-            case "Free": filter = !user.isGold && !user.isSecret && !user.isAdmin
-            case "Gold": filter = user.isGold
+            case "Free": filter = user.membershipReporting?["free_member"] == true
+            case "Gold": filter = user.membershipReporting?["gold_member"] == true
             case "Secret/Admin": filter = user.isSecret || user.isAdmin
             case "Banned": filter = user.isBanned
-            case "Production Apple": filter = user.entitlementSource == "production_apple_recorded"
-            case "Sandbox Apple": filter = user.entitlementSource == "sandbox_apple_recorded"
-            case "Administrative": filter = user.adminPlanOverride == "gold" || user.adminPlanOverride == "admin"
-            case "Unverified": filter = user.entitlementSource == nil || user.entitlementSource == "unverified_or_expired"
+            case "Production Apple": filter = user.membershipReporting?["production_subscriber"] == true
+            case "Sandbox Apple": filter = user.membershipReporting?["sandbox_subscriber"] == true
+            case "Administrators": filter = user.membershipReporting?["administrator"] == true
+            case "Complimentary": filter = user.membershipReporting?["complimentary"] == true
+            case "Expired Apple": filter = user.membershipReporting?["expired_subscription"] == true
+            case "Unverified": filter = user.membershipReporting == nil || user.membershipReporting?["unverified_member"] == true
             default: filter = true
             }
             return search && filter
@@ -229,7 +231,7 @@ struct AdminHomeView: View {
                 }
 
                 HStack(spacing: 12) {
-                    statCard("Gold access", "\(counts.gold)")
+            statCard("Gold members", membershipCount("gold_member"))
                     statCard("Secret Users", "\(counts.secretNonAdminCount ?? counts.secret)")
                 }
 
@@ -246,28 +248,36 @@ struct AdminHomeView: View {
         }
     }
 
+    private func membershipCount(_ key: String) -> String {
+        guard !users.isEmpty, users.allSatisfy({ $0.membershipReporting?[key] != nil }) else { return "Unavailable" }
+        return "\(users.filter { $0.membershipReporting?[key] == true }.count) loaded"
+    }
+
     private var subscriptionSummary: String {
-        guard !users.isEmpty else { return "No user records loaded" }
-        guard users.allSatisfy({ $0.entitlementSource != nil && $0.entitlementSource != "unavailable" }) else {
-            return "\(users.count) users · Apple environment counts unavailable from this backend"
+        guard users.allSatisfy({ $0.membershipReporting != nil }), !users.isEmpty else {
+            return "Membership classification unavailable from this backend; user records remain accessible under All."
         }
-        return "\(users.count) users · \(users.filter { $0.entitlementSource == "production_apple_recorded" }.count) recorded Production Apple · \(users.filter { $0.entitlementSource == "sandbox_apple_recorded" }.count) recorded Sandbox"
+        return "Access and Apple subscriptions are separate categories and may overlap. Counts cover loaded accounts."
     }
 
     private var customerOverview: some View {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 145), alignment: .leading)], alignment: .leading, spacing: 12) {
             statCard("Loaded accounts", "\(users.count)")
             statCard("Registered · 7 days", AdminRegistrationSummary.recentCount(users).map { "\($0) loaded" } ?? "Unavailable")
-            statCard("Free access", "\(users.filter { $0.plan == "free" }.count)")
-            statCard("Gold access", "\(users.filter { $0.isGold }.count)")
+            statCard("Free members", membershipCount("free_member"))
+            statCard("Gold members", membershipCount("gold_member"))
             statCard("Apple identities", "\(users.filter { $0.identityProvider == "apple" }.count)")
             statCard("Google identities", "\(users.filter { $0.identityProvider == "google" }.count)")
             statCard("Auth0 database", "\(users.filter { $0.identityProvider == "auth0" }.count)")
-            statCard("Admin grants", "\(users.filter { ["gold", "admin"].contains($0.adminPlanOverride ?? "") }.count)")
+            statCard("Administrators", membershipCount("administrator"))
+            statCard("Complimentary access", membershipCount("complimentary"))
+            statCard("Expired Apple", membershipCount("expired_subscription"))
+            statCard("Unverified membership", membershipCount("unverified_member"))
             statCard("Restricted", "\(users.filter { $0.isBanned }.count)")
             statCard("Recent activity", users.allSatisfy { $0.recentlyActive != nil } ? "\(users.filter { $0.recentlyActive == true }.count)" : "Unavailable")
-            statCard("Production Apple", users.allSatisfy { $0.entitlementSource != nil } ? "\(users.filter { $0.entitlementSource == "production_apple_recorded" }.count) recorded" : "Unavailable")
-            statCard("Sandbox Apple", users.allSatisfy { $0.entitlementSource != nil } ? "\(users.filter { $0.entitlementSource == "sandbox_apple_recorded" }.count) recorded" : "Unavailable")
+            statCard("Production Apple", membershipCount("production_subscriber"))
+            statCard("Sandbox Apple", membershipCount("sandbox_subscriber"))
+            statCard("Sales / proceeds", "Unavailable")
         }
     }
 
@@ -287,7 +297,7 @@ struct AdminHomeView: View {
 
             TextField("Search alias, email or account reference", text: $userSearch).textFieldStyle(.roundedBorder)
             Picker("Filter", selection: $userFilter) {
-                ForEach(["All", "Recent", "Free", "Gold", "Production Apple", "Sandbox Apple", "Administrative", "Unverified", "Secret/Admin", "Banned"], id: \.self) { Text($0) }
+                ForEach(["All", "Recent", "Free", "Gold", "Production Apple", "Sandbox Apple", "Administrators", "Complimentary", "Expired Apple", "Unverified", "Secret/Admin", "Banned"], id: \.self) { Text($0) }
             }.pickerStyle(.menu)
             Text("Recent means qualifying observed activity within 24 hours; not online presence.").font(.caption)
             #if os(macOS)
@@ -303,7 +313,7 @@ struct AdminHomeView: View {
                     }
                 }
                 TableColumn("Provider") { user in Text(user.providerLabel) }.width(min: 75, ideal: 95, max: 130)
-                TableColumn("Access", value: \.plan) { user in Text(user.plan.capitalized) }.width(min: 65, ideal: 80, max: 100)
+                TableColumn("Access", value: \.reportedMembershipLabel) { user in Text(user.reportedMembershipLabel) }.width(min: 65, ideal: 80, max: 100)
                 if usersWidth >= 760 {
                     TableColumn("Subscription source") { user in Text(user.subscriptionSourceLabel) }.width(min: 170, ideal: 190)
                     TableColumn("Status") { user in Text(user.isBanned ? "Banned" : "Not banned") }.width(min: 80, ideal: 90, max: 110)

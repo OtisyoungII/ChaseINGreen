@@ -1,0 +1,68 @@
+warning: 'chaseingreen': found 26 file(s) which are unhandled; explicitly declare them as resources or exclude from the target
+    /Users/otisyoung/.codex/worktrees/manual-platform-qualification/ChaseINGreen/ChaseINGreen/Models/BrokerConnectionHealthModels.swift
+    /Users/otisyoung/.codex/worktrees/manual-platform-qualification/ChaseINGreen/ChaseINGreen/Models/BrokerLoginModels.swift
+    /Users/otisyoung/.codex/worktrees/manual-platform-qualification/ChaseINGreen/ChaseINGreen/Models/BrokerPreset.swift
+    /Users/otisyoung/.codex/worktrees/manual-platform-qualification/ChaseINGreen/ChaseINGreen/Models/MLInsightsResponse.swift
+    /Users/otisyoung/.codex/worktrees/manual-platform-qualification/ChaseINGreen/ChaseINGreen/Models/PatternDiscoveryResponse.swift
+    /Users/otisyoung/.codex/worktrees/manual-platform-qualification/ChaseINGreen/ChaseINGreen/Models/PositionSizeResponse.swift
+    /Users/otisyoung/.codex/worktrees/manual-platform-qualification/ChaseINGreen/ChaseINGreen/Models/ProfitProtectionModels.swift
+    /Users/otisyoung/.codex/worktrees/manual-platform-qualification/ChaseINGreen/ChaseINGreen/Models/SetupModel.swift
+    /Users/otisyoung/.codex/worktrees/manual-platform-qualification/ChaseINGreen/ChaseINGreen/Models/SubscriptionManager.swift
+    /Users/otisyoung/.codex/worktrees/manual-platform-qualification/ChaseINGreen/ChaseINGreen/Models/TradeAlertCard.swift
+    /Users/otisyoung/.codex/worktrees/manual-platform-qualification/ChaseINGreen/ChaseINGreen/Models/TradeIntelligenceModels.swift
+    /Users/otisyoung/.codex/worktrees/manual-platform-qualification/ChaseINGreen/ChaseINGreen/Models/TradeModels.swift
+    /Users/otisyoung/.codex/worktrees/manual-platform-qualification/ChaseINGreen/ChaseINGreen/Models/TradeOpportunityModels.swift
+    /Users/otisyoung/.codex/worktrees/manual-platform-qualification/ChaseINGreen/ChaseINGreen/Models/TradeReviewAnalyzeResponse.swift
+    /Users/otisyoung/.codex/worktrees/manual-platform-qualification/ChaseINGreen/ChaseINGreen/Models/TraderDashboardResponse.swift
+    /Users/otisyoung/.codex/worktrees/manual-platform-qualification/ChaseINGreen/ChaseINGreen/Models/TraderMemoryResponse.swift
+    /Users/otisyoung/.codex/worktrees/manual-platform-qualification/ChaseINGreen/ChaseINGreen/Models/TraderProfileResponse.swift
+    /Users/otisyoung/.codex/worktrees/manual-platform-qualification/ChaseINGreen/ChaseINGreen/Models/TraderReview.swift
+    /Users/otisyoung/.codex/worktrees/manual-platform-qualification/ChaseINGreen/ChaseINGreen/Models/TradingCalendar.swift
+    /Users/otisyoung/.codex/worktrees/manual-platform-qualification/ChaseINGreen/ChaseINGreen/Models/TradingCalendarResponse.swift
+    /Users/otisyoung/.codex/worktrees/manual-platform-qualification/ChaseINGreen/ChaseINGreen/Models/TradingCalendarViewModel.swift
+    /Users/otisyoung/.codex/worktrees/manual-platform-qualification/ChaseINGreen/ChaseINGreen/Models/TradingJournal.swift
+    /Users/otisyoung/.codex/worktrees/manual-platform-qualification/ChaseINGreen/ChaseINGreen/Models/TradingWorkspace.swift
+    /Users/otisyoung/.codex/worktrees/manual-platform-qualification/ChaseINGreen/ChaseINGreen/Models/TradingWorkspaceViewModel.swift
+    /Users/otisyoung/.codex/worktrees/manual-platform-qualification/ChaseINGreen/ChaseINGreen/Models/WatchSymbol.swift
+    /Users/otisyoung/.codex/worktrees/manual-platform-qualification/ChaseINGreen/ChaseINGreen/Models/WatchlistModel.swift
+Building for debugging...
+[2 / 11] ChaseINGreenAuthorization
+[4 / 13] ChaseINGreenAuthorization
+[10 / 15] ChaseINGreenAuthorization
+[11 / 14] ChaseINGreenAuthorizationTests-product
+[13 / 16] ChaseINGreenAuthorizationTests-product
+[18 / 20] ChaseINGreenAuthorizationTests-product
+Build complete! (2.11 sec)
+Test Suite 'Selected tests' started at 2026-12-10 07:38:19.301.
+Test Suite 'ChaseINGreenAuthorizationTests.xctest' started at 2026-12-10 07:38:19.302.
+Test Suite 'AdminAccessPresentationTests' started at 2026-12-10 07:38:19.302.
+Test Case '-[ChaseINGreenAuthorizationTests.AdminAccessPresentationTests testAdminSecretShowsAuthorityAndPrivateAccess]' started.
+Test Case '-[ChaseINGreenAuthorizationTests.AdminAccessPresentationTests testAdminSecretShowsAuthorityAndPrivateAccess]' passed (0.000 seconds).
+Test Case '-[ChaseINGreenAuthorizationTests.AdminAccessPresentationTests testAppleMissingEmailUsesAliasThenStableSubject]' started.
+Test Case '-[ChaseINGreenAuthorizationTests.AdminAccessPresentationTests testAppleMissingEmailUsesAliasThenStableSubject]' passed (0.000 seconds).
+Test Case '-[ChaseINGreenAuthorizationTests.AdminAccessPresentationTests testBannedStateIsIndependentAndHighestRowAccent]' started.
+Test Case '-[ChaseINGreenAuthorizationTests.AdminAccessPresentationTests testBannedStateIsIndependentAndHighestRowAccent]' passed (0.000 seconds).
+Test Case '-[ChaseINGreenAuthorizationTests.AdminAccessPresentationTests testCapturedProfileNameAndRegistrationSummary]' started.
+Test Case '-[ChaseINGreenAuthorizationTests.AdminAccessPresentationTests testCapturedProfileNameAndRegistrationSummary]' passed (0.002 seconds).
+Test Case '-[ChaseINGreenAuthorizationTests.AdminAccessPresentationTests testFreeSecretKeepsIndependentBadgesAndAccent]' started.
+Test Case '-[ChaseINGreenAuthorizationTests.AdminAccessPresentationTests testFreeSecretKeepsIndependentBadgesAndAccent]' passed (0.000 seconds).
+Test Case '-[ChaseINGreenAuthorizationTests.AdminAccessPresentationTests testGoldSecretShowsBothBadges]' started.
+Test Case '-[ChaseINGreenAuthorizationTests.AdminAccessPresentationTests testGoldSecretShowsBothBadges]' passed (0.000 seconds).
+Test Case '-[ChaseINGreenAuthorizationTests.AdminAccessPresentationTests testLegacyGoldDoesNotBecomeVerifiedProductionRevenue]' started.
+Test Case '-[ChaseINGreenAuthorizationTests.AdminAccessPresentationTests testLegacyGoldDoesNotBecomeVerifiedProductionRevenue]' passed (0.000 seconds).
+Test Case '-[ChaseINGreenAuthorizationTests.AdminAccessPresentationTests testMissingIdentityUsesLocalReferenceWithoutSubjectDisclosure]' started.
+Test Case '-[ChaseINGreenAuthorizationTests.AdminAccessPresentationTests testMissingIdentityUsesLocalReferenceWithoutSubjectDisclosure]' passed (0.000 seconds).
+Test Case '-[ChaseINGreenAuthorizationTests.AdminAccessPresentationTests testRecordedSandboxIsLabeledSeparatelyFromProduction]' started.
+Test Case '-[ChaseINGreenAuthorizationTests.AdminAccessPresentationTests testRecordedSandboxIsLabeledSeparatelyFromProduction]' passed (0.000 seconds).
+Test Case '-[ChaseINGreenAuthorizationTests.AdminAccessPresentationTests testRelayEmailIsAvailableAndAliasWinsDisplay]' started.
+Test Case '-[ChaseINGreenAuthorizationTests.AdminAccessPresentationTests testRelayEmailIsAvailableAndAliasWinsDisplay]' passed (0.000 seconds).
+Test Case '-[ChaseINGreenAuthorizationTests.AdminAccessPresentationTests testSubscriptionClassificationDoesNotInferRevenueFromGold]' started.
+Test Case '-[ChaseINGreenAuthorizationTests.AdminAccessPresentationTests testSubscriptionClassificationDoesNotInferRevenueFromGold]' passed (0.000 seconds).
+Test Case '-[ChaseINGreenAuthorizationTests.AdminAccessPresentationTests testTesterBadgeRequiresRealTesterMetadata]' started.
+Test Case '-[ChaseINGreenAuthorizationTests.AdminAccessPresentationTests testTesterBadgeRequiresRealTesterMetadata]' passed (0.000 seconds).
+Test Suite 'AdminAccessPresentationTests' passed at 2026-12-10 07:38:19.306.
+	 Executed 12 tests, with 0 failures (0 unexpected) in 0.004 (0.004) seconds
+Test Suite 'ChaseINGreenAuthorizationTests.xctest' passed at 2026-12-10 07:38:19.306.
+	 Executed 12 tests, with 0 failures (0 unexpected) in 0.004 (0.004) seconds
+Test Suite 'Selected tests' passed at 2026-12-10 07:38:19.306.
+	 Executed 12 tests, with 0 failures (0 unexpected) in 0.004 (0.005) seconds
