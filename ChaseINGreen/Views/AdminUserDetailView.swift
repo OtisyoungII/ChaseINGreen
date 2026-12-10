@@ -133,6 +133,10 @@ struct AdminUserDetailView: View {
                 .font(.caption)
                 .foregroundStyle(AppTheme.secondaryText)
 
+            if user.profileName != nil {
+                Text("Profile name · \(user.profileNameSource ?? "source unavailable")")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             Text("Created: \(String(user.createdAt.prefix(10)))")
                 .font(.caption.bold())
                 .foregroundStyle(AppTheme.softGold)

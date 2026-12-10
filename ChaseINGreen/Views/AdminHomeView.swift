@@ -19,7 +19,7 @@ struct AdminHomeView: View {
     @State private var usersWidth: CGFloat = 600
     private var filteredUsers: [AdminUserResponse] {
         users.filter { user in
-            let search = userSearch.isEmpty || user.accountReference.localizedCaseInsensitiveContains(userSearch) || (user.email ?? "").localizedCaseInsensitiveContains(userSearch) || (user.alias ?? "").localizedCaseInsensitiveContains(userSearch)
+            let search = userSearch.isEmpty || user.displayIdentity.localizedCaseInsensitiveContains(userSearch) || user.accountReference.localizedCaseInsensitiveContains(userSearch) || (user.email ?? "").localizedCaseInsensitiveContains(userSearch) || (user.alias ?? "").localizedCaseInsensitiveContains(userSearch)
             let filter: Bool
             switch userFilter {
             case "Recent": filter = user.recentlyActive == true
@@ -257,6 +257,7 @@ struct AdminHomeView: View {
     private var customerOverview: some View {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 145), alignment: .leading)], alignment: .leading, spacing: 12) {
             statCard("Loaded accounts", "\(users.count)")
+            statCard("Registered · 7 days", AdminRegistrationSummary.recentCount(users).map { "\($0) loaded" } ?? "Unavailable")
             statCard("Free access", "\(users.filter { $0.plan == "free" }.count)")
             statCard("Gold access", "\(users.filter { $0.isGold }.count)")
             statCard("Apple identities", "\(users.filter { $0.identityProvider == "apple" }.count)")

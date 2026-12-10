@@ -86,10 +86,14 @@ struct AdminUserResponse: Identifiable, Codable {
     var autoRenewEnabled: Bool? = nil
     var cancellationAt: String? = nil
     var revocationAt: String? = nil
+    var profileName: String? = nil
+    var profileNameSource: String? = nil
+    var profileNameCapturedAt: String? = nil
 
     var accountReference: String { "CIG-" + id.uuidString.prefix(8) }
     var displayIdentity: String {
         if let alias = alias?.trimmingCharacters(in: .whitespacesAndNewlines), !alias.isEmpty { return alias }
+        if let name = profileName?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty { return name }
         if let email = email?.trimmingCharacters(in: .whitespacesAndNewlines), !email.isEmpty { return email }
         return accountReference
     }
@@ -150,6 +154,9 @@ struct AdminUserResponse: Identifiable, Codable {
         case autoRenewEnabled = "auto_renew_enabled"
         case cancellationAt = "cancellation_at"
         case revocationAt = "revocation_at"
+        case profileName = "profile_name"
+        case profileNameSource = "profile_name_source"
+        case profileNameCapturedAt = "profile_name_captured_at"
 
     }
 
@@ -316,5 +323,26 @@ struct AdminAccessHistory: Decodable {
         let override: String?
         let secret: Bool
         let banned: Bool
+    }
+}
+
+// Counts only loaded records with parseable authoritative creation timestamps.
+enum AdminRegistrationSummary {
+    static func recentCount(_ users: [AdminUserResponse], now: Date = Date()) -> Int? {
+        let formatter = ISO8601DateFormatter()
+        var count = 0
+        for user in users {
+            var value = user.createdAt
+            if !value.hasSuffix("Z") && !value.dropFirst(10).contains("+") && !value.dropFirst(10).contains("-") { value += "Z" }
+            formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+            var date = formatter.date(from: value)
+            if date == nil {
+                formatter.formatOptions = [.withInternetDateTime]
+                date = formatter.date(from: value)
+            }
+            guard let date, date <= now else { return nil }
+            if date >= now.addingTimeInterval(-7 * 24 * 60 * 60) { count += 1 }
+        }
+        return count
     }
 }

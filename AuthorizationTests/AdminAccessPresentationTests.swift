@@ -2,6 +2,25 @@ import XCTest
 @testable import ChaseINGreenAuthorization
 
 final class AdminAccessPresentationTests: XCTestCase {
+    func testCapturedProfileNameAndRegistrationSummary() throws {
+        var user = makeUser(email: nil, alias: nil)
+        user.profileName = "Available Apple Name"
+        XCTAssertEqual(user.displayIdentity, "Available Apple Name")
+        let encoded = try JSONEncoder().encode(user)
+        var object = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        object["created_at"] = "2026-12-10T12:00:00.123456"
+        let recent = try JSONDecoder().decode(AdminUserResponse.self, from: JSONSerialization.data(withJSONObject: object))
+        let now = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-12-11T12:00:00Z"))
+        XCTAssertEqual(AdminRegistrationSummary.recentCount([recent], now: now), 1)
+        object["created_at"] = "unavailable"
+        let missing = try JSONDecoder().decode(AdminUserResponse.self, from: JSONSerialization.data(withJSONObject: object))
+        XCTAssertNil(AdminRegistrationSummary.recentCount([missing], now: now))
+        object.removeValue(forKey: "profile_name")
+        let legacy = try JSONDecoder().decode(AdminUserResponse.self, from: JSONSerialization.data(withJSONObject: object))
+        XCTAssertNil(legacy.profileName)
+        XCTAssertEqual(legacy.displayIdentity, legacy.accountReference)
+    }
+
     func testFreeSecretKeepsIndependentBadgesAndAccent() {
         let user = makeUser(plan: "free", isGold: false, isSecret: true)
         XCTAssertEqual(user.adminBadges, [.free, .secret])
