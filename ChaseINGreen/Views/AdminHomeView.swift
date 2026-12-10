@@ -65,7 +65,7 @@ struct AdminHomeView: View {
                             .font(.headline).foregroundStyle(AppTheme.gold).padding(.vertical, 8)
                     }
                     adminGroup("Overview") {
-                        NavigationLink("Users · \(users.count)") { ScrollView { LazyVStack { usersSection }.padding() }.navigationTitle("Users") }
+                        NavigationLink("Users · \(users.count)") { AppBackground { ScrollView { LazyVStack { usersSection }.frame(maxWidth: 1100).padding().frame(maxWidth: .infinity) } }.navigationTitle("Users") }
                         NavigationLink("Subscriptions & account overview") { ScrollView { dashboardSection.padding() }.navigationTitle("Overview") }
                         NavigationLink("Observed app activity") { ScrollView { productIntelligenceSection.padding() }.navigationTitle("App activity") }
                     }
@@ -249,6 +249,26 @@ struct AdminHomeView: View {
                 ForEach(["All", "Recent", "Free", "Gold", "Secret/Admin", "Banned"], id: \.self) { Text($0) }
             }.pickerStyle(.menu)
             Text("Recent means qualifying observed activity within 24 hours; not online presence.").font(.caption)
+            #if os(macOS)
+            Table(Array(filteredUsers.prefix(userLimit))) {
+                TableColumn("User") { user in
+                    NavigationLink {
+                        AdminUserDetailView(accessToken: accessToken, user: user) { updated in
+                            replaceUser(updated)
+                        }
+                    } label: {
+                        Text(user.alias?.isEmpty == false ? user.alias! : (user.email ?? "Unnamed user"))
+                            .lineLimit(1)
+                    }
+                }
+                TableColumn("Access") { user in Text(user.plan.capitalized) }
+                TableColumn("Status") { user in Text(user.isBanned ? "Banned" : "Not banned") }
+                TableColumn("Recent activity") { user in
+                    Text(user.recentlyActive.map { $0 ? "Within 24 hours" : "No recent activity" } ?? "Unavailable")
+                }
+            }
+            .frame(minHeight: 320, idealHeight: 480, maxHeight: 640)
+            #else
             ForEach(Array(filteredUsers.prefix(userLimit))) { user in
                 NavigationLink {
                     AdminUserDetailView(
@@ -262,6 +282,7 @@ struct AdminHomeView: View {
                 }
                 .buttonStyle(.plain)
             }
+            #endif
             if filteredUsers.count > userLimit { Button("Load 30 more users") { userLimit += 30 } }
         }
     }

@@ -151,7 +151,7 @@ struct AdminUserDetailView: View {
             TextField("Alias ex: mom", text: $alias)
                 .appTextField()
 
-            Picker("Plan", selection: $selectedPlan) {
+            Picker("Administrative access", selection: $selectedPlan) {
                 ForEach(plans, id: \.self) { plan in
                     Text(
                         plan == "automatic"
@@ -162,7 +162,7 @@ struct AdminUserDetailView: View {
                 }
             }
 
-            Text("Automatic respects an active Apple Gold subscription; otherwise the user is Free. Internal Secret access is managed separately below.")
+            Text("Automatic uses verified Apple subscription access. Selecting Gold here grants an administrative override until removed; it does not purchase a subscription or represent paid revenue. Internal Secret access is managed separately below.")
             .font(.caption)
             .foregroundStyle(AppTheme.secondaryText)
 

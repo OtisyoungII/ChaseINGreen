@@ -33,19 +33,30 @@ enum AppTheme {
     static let richGold = Color(red: 1.00, green: 0.72, blue: 0.20)
 
     static let deepBlack = Color(red: 0.025, green: 0.025, blue: 0.035)
+    #if os(macOS)
+    // Desktop surfaces follow the window appearance; fixed black remains a
+    // contrast color for gold badges rather than an application background.
+    static let midnight = Color(nsColor: .windowBackgroundColor)
+    static let cardBlack = Color(nsColor: .controlBackgroundColor)
+    static let primaryText = Color(nsColor: .labelColor)
+    static let secondaryText = Color(nsColor: .secondaryLabelColor)
+    static let mutedText = Color(nsColor: .secondaryLabelColor)
+    static let faintText = Color(nsColor: .tertiaryLabelColor)
+    static let fieldText = Color(nsColor: .textColor)
+    static let fieldBackground = Color(nsColor: .textBackgroundColor)
+    static let fieldPlaceholder = Color(nsColor: .placeholderTextColor)
+    #else
     static let midnight = Color(red: 0.055, green: 0.055, blue: 0.075)
     static let cardBlack = Color(red: 0.10, green: 0.10, blue: 0.13)
-
-    static let cardStroke = gold.opacity(0.42)
-
     static let primaryText = Color.white
     static let secondaryText = Color.white.opacity(0.86)
     static let mutedText = Color.white.opacity(0.72)
     static let faintText = Color.white.opacity(0.58)
-
     static let fieldText = Color.black
     static let fieldBackground = Color.white
     static let fieldPlaceholder = Color.black.opacity(0.45)
+    #endif
+    static let cardStroke = gold.opacity(0.42)
 
     static let success = Color(red: 0.32, green: 0.86, blue: 0.40)
     static let danger = Color(red: 1.00, green: 0.32, blue: 0.32)
@@ -56,7 +67,11 @@ enum AppTheme {
     static let headlineFont = Font.system(size: 21, weight: .bold, design: .rounded)
     static let titleFont = Font.system(size: 30, weight: .black, design: .rounded)
     
+    #if os(macOS)
+    static let background = Color(nsColor: .windowBackgroundColor)
+    #else
     static let background = deepBlack
+    #endif
     static let cardBackground = cardBlack
 }
 
@@ -69,6 +84,9 @@ struct AppBackground<Content: View>: View {
 
     var body: some View {
         ZStack {
+            #if os(macOS)
+            AppTheme.background.ignoresSafeArea()
+            #else
             LinearGradient(
                 colors: [
                     AppTheme.deepBlack,
@@ -91,10 +109,14 @@ struct AppBackground<Content: View>: View {
             )
             .ignoresSafeArea()
 
+            #endif
+
             content
                 .foregroundStyle(AppTheme.primaryText)
         }
+        #if !os(macOS)
         .preferredColorScheme(.dark)
+        #endif
     }
 }
 
