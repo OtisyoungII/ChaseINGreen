@@ -7,6 +7,7 @@ struct ManualPositionManagementView: View {
     let accessToken: String
     var initialPositionID: String? = nil
     var pendingOnly = false
+    var initialInstrument: String? = nil
     @ObservedObject private var session = AuthSessionCoordinator.shared
     @Environment(\.scenePhase) private var scenePhase
     @State private var context: ManualManagementContext?
@@ -79,7 +80,7 @@ struct ManualPositionManagementView: View {
                         if busy { ProgressView() }
                         if let message { Text(message).font(.callout).accessibilityIdentifier("manual-management-status") }
                         if let unresolved {
-                            Text("Submission or reconciliation unresolved. Do not resubmit.").foregroundStyle(.orange)
+                            Text("Action outcome needs checking. Do not resubmit until its saved status is known.").foregroundStyle(.orange)
                             Button("Check broker result — never resend", systemImage: "checkmark.shield") {
                                 start { await submit(unresolved, reconcileOnly: true) }
                             }.buttonStyle(.bordered).disabled(busy)
@@ -99,39 +100,16 @@ struct ManualPositionManagementView: View {
                                 if let initialPositionID, !context.positions.contains(where: { $0.id == initialPositionID }) {
                                     Text("Selected position is absent from this broker read. No other position was substituted.").foregroundStyle(.orange)
                                 }
-                                ForEach(context.positions.filter { initialPositionID == nil || $0.id == initialPositionID }) { position in
+                                ForEach(context.positions.filter { (initialPositionID == nil || $0.id == initialPositionID) && (initialInstrument == nil || $0.symbol == initialInstrument) }) { position in
                                     targetRow(position, pending: false, context: context)
                                 }
                             }
                             Text("Pending orders").font(.headline)
                             if context.pending.isEmpty { Text("Broker confirmed no pending orders in this read.") }
-                            ForEach(context.pending) { order in targetRow(order, pending: true, context: context) }
+                            ForEach(context.pending.filter { initialInstrument == nil || $0.symbol == initialInstrument }) { order in targetRow(order, pending: true, context: context) }
                         }
                         if let selectedTarget {
-                            Divider()
-                            Text("\(action.label) · \(selectedTarget.symbol)").font(.headline).id("selected-operation")
-                            Text("1 · Permission   2 · Review order   3 · Broker result").font(.caption)
-                            Text("Aqua \(account.accountId) · Position \(selectedTarget.id)").font(.caption)
-                            Text("Quantity \(selectedTarget.volume.text) · \(selectedTarget.side)").font(.subheadline)
-                            if authorizationState?.permits(account: account.id, connection: connection, action: action.rawValue, target: selectedTarget.id, symbol: selectedTarget.symbol) == true {
-                                Label("Permission saved — review this transaction", systemImage: "checkmark.shield")
-                            } else {
-                            Toggle("I confirm this token permits the selected operation in MatchTrader", isOn: $tokenRightsConfirmed)
-                            Button("1 · Review permission for this operation", systemImage: "person.badge.shield.checkmark") {
-                                start { await prepareAuthorization() }
-                            }.buttonStyle(.bordered).disabled(busy || !tokenRightsConfirmed)
-                            Text("Authorization is limited to this account, position and operation for 15 minutes. It does not activate the server or submit a trade.").font(.caption)
-                            }
-                            if action == .protection {
-                                Text("Stop loss and take profit will be reviewed together at broker precision.")
-                            } else if action.needsValue {
-                                TextField(action == .partial ? "Exact quantity to close" : "Protection price", text: $value)
-                                    .textFieldStyle(.roundedBorder).keyboardType(.decimalPad)
-                            }
-                            if action == .breakEven { Text("Stop at recorded entry price; fees, gaps and slippage can still produce a loss.").font(.caption) }
-                            Button("2 · Review exact action", systemImage: "doc.text.magnifyingglass") { start { await prepare() } }
-                                .buttonStyle(.borderedProminent).disabled(busy || unresolved != nil || (action.needsValue && action != .protection && Decimal(string: value) == nil))
-                            Button("Cancel selection", role: .cancel) { self.selectedTarget = nil; preview = nil; value = "" }.buttonStyle(.bordered)
+                            selectedOperationSection(selectedTarget)
                         }
                     }.padding()
                 }
@@ -165,6 +143,8 @@ struct ManualPositionManagementView: View {
                 editorTarget = nil
                 return "Review the selected transaction. Saved account permission is reused; nothing submitted."
             }
+            .presentationDetents([.medium, .large])
+            .presentationDragIndicator(.visible)
         }
         .task {
             if permitted { await checkAuthorization(); await load() }
@@ -183,6 +163,77 @@ struct ManualPositionManagementView: View {
         .toolbar { ToolbarItemGroup(placement: .keyboard) { Spacer(); Button("Done") { UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil) } } }
     }
 
+    @ViewBuilder
+    private func selectedOperationSection(_ target: ManualBrokerTarget) -> some View {
+        Divider()
+        Text("\(action.label) · \(target.symbol)")
+            .font(.headline)
+            .id("selected-operation")
+        Text("1 · Permission   2 · Review order   3 · Broker result").font(.caption)
+        Text("Aqua \(account.accountId) · Position \(target.id)").font(.caption)
+        Text("Quantity \(target.volume.text) · \(target.side)").font(.subheadline)
+        selectedOperationPermission(target)
+        selectedOperationInput
+        Button("2 · Review exact action", systemImage: "doc.text.magnifyingglass") {
+            start { await prepare() }
+        }
+        .buttonStyle(.borderedProminent)
+        .disabled(reviewDisabled(for: target))
+        Button("Cancel selection", role: .cancel) {
+            selectedTarget = nil; preview = nil; value = ""
+        }.buttonStyle(.bordered)
+    }
+
+    @ViewBuilder
+    private func selectedOperationPermission(_ target: ManualBrokerTarget) -> some View {
+        if hasPermission(for: target) {
+            Label("Permission saved — review this transaction", systemImage: "checkmark.shield")
+        } else {
+            Toggle("I confirm this token permits the selected operation in MatchTrader", isOn: $tokenRightsConfirmed)
+            Button("1 · Review permission for this operation", systemImage: "person.badge.shield.checkmark") {
+                start { await prepareAuthorization() }
+            }.buttonStyle(.bordered).disabled(busy || !tokenRightsConfirmed)
+            Text("Authorization is limited to this account, position and operation for 15 minutes. It does not activate the server or submit a trade.").font(.caption)
+        }
+    }
+
+    @ViewBuilder
+    private var selectedOperationInput: some View {
+        if action == .protection {
+            Text("Stop loss and take profit will be reviewed together at broker precision.")
+        } else if action.needsValue {
+            TextField(action == .partial ? "Exact quantity to close" : "Protection price", text: $value)
+                .textFieldStyle(.roundedBorder).keyboardType(.decimalPad)
+        }
+        if action == .breakEven {
+            Text("Stop at recorded entry price; fees, gaps and slippage can still produce a loss.").font(.caption)
+        }
+    }
+
+    private func hasPermission(for target: ManualBrokerTarget) -> Bool {
+        authorizationState?.permits(account: account.id, connection: connection,
+            action: action.rawValue, target: target.id, symbol: target.symbol) == true
+    }
+
+    private func reviewDisabled(for target: ManualBrokerTarget) -> Bool {
+        if busy { return true }
+        if blockedByUnresolved(target: target.id, action: action) { return true }
+        let needsNumericValue: Bool = action.needsValue && action != .protection
+        let hasNumericValue: Bool = Decimal(string: value) != nil
+        return needsNumericValue && !hasNumericValue
+    }
+
+    private func blockedByUnresolved(target: String?, action: ManualManagementAction) -> Bool {
+        let pending = (context?.unresolved ?? []) + (unresolved.map { [$0] } ?? [])
+        guard !pending.isEmpty || unresolvedBatch != nil else { return false }
+        guard unresolvedBatch == nil, let target, [.partial, .close, .cancel].contains(action) else { return true }
+        return pending.contains { item in
+            UUID(uuidString: item.account_id) != account.id || UUID(uuidString: item.connection_id) != connection
+                || item.target_id.isEmpty || item.target_id == target
+                || ManualManagementAction(rawValue: item.action) == nil
+        }
+    }
+
     private func targetRow(_ target: ManualBrokerTarget, pending: Bool, context: ManualManagementContext) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("\(target.symbol) · \(target.side) · quantity \(target.volume.text)").font(.headline)
@@ -195,7 +246,7 @@ struct ManualPositionManagementView: View {
             ForEach(pending ? [.cancel] : [.stop, .target, .breakEven, .partial, .close]) { (choice: ManualManagementAction) in
                 Button(choice.label) { selectedTarget = target; action = choice; value = ""; preview = nil; tokenRightsConfirmed = false; authorizationPreview = nil }
                     .buttonStyle(.bordered).frame(minHeight: 44)
-                    .disabled(busy || unresolved != nil)
+                    .disabled(busy || blockedByUnresolved(target: target.id, action: choice))
                 if context.actions[choice.rawValue] != true {
                     DisclosureGroup("\(choice.label) availability") {
                         Text((context.action_blockers?[choice.rawValue] ?? [context.disabled_reason ?? "Action authorization unavailable"]).map(ManualPositionManagementPolicy.blockerDescription).joined(separator: " "))
@@ -214,17 +265,18 @@ struct ManualPositionManagementView: View {
                     Text("Aqua / MatchTrader · \(item.native_account_id)\n\(item.before.symbol) · \(item.before.side) · \(item.before.volume.text)\nTarget \(item.target_id)")
                     Text(ManualManagementAction(rawValue: item.action)?.label ?? item.action)
                     Text("Current SL \(item.before.slPrice?.text ?? "not reported") · TP \(item.before.tpPrice?.text ?? "not reported")")
+                    if item.changes["slPrice"] != nil { Text("Changing a stop can increase or decrease potential loss. Review the old and new prices before confirming.").font(.caption) }
                     ForEach(item.changes.keys.sorted(), id: \.self) { key in Text("\(key): \(item.changes[key]!.text)") }
                     Text("Expires \(readable(item.expires_at)). Broker state is reverified before sending. An acknowledgment is not confirmed success.").font(.caption)
                     Text("Partial/full closes realize exposure at broker execution prices; final P/L and costs are unknown until reconciliation.").font(.caption)
-                    if authorizationState?.management_enabled != true || authorizationState?.actions.contains(item.action) != true || context?.actions[item.action] != true {
+                    if authorizationState?.management_enabled != true || !ManualPositionManagementPolicy.authorized(action: item.action, grants: authorizationState?.actions) || context?.actions[item.action] != true {
                         Text((context?.action_blockers?[item.action] ?? [context?.disabled_reason ?? "Verify current broker state before confirmation."])
                             .map(ManualPositionManagementPolicy.blockerDescription).joined(separator: " "))
                             .foregroundStyle(.orange)
                     }
                     Button("Confirm this exact live action", role: .destructive) {
                         preview = nil; start { await submit(item, reconcileOnly: false) }
-                    }.buttonStyle(.borderedProminent).disabled(busy || submitted.contains(item.id) || !permitted || authorizationState?.management_enabled != true || authorizationState?.actions.contains(item.action) != true || context?.actions[item.action] != true)
+                    }.buttonStyle(.borderedProminent).disabled(busy || submitted.contains(item.id) || !permitted || authorizationState?.management_enabled != true || !ManualPositionManagementPolicy.authorized(action: item.action, grants: authorizationState?.actions) || context?.actions[item.action] != true)
                     Button("Cancel", role: .cancel) { preview = nil }.buttonStyle(.bordered)
                 }.padding()
             }.navigationTitle("Review action").navigationBarTitleDisplayMode(.inline)
@@ -370,7 +422,18 @@ struct ManualPositionManagementView: View {
             let result = try await APIService.shared.manualManagementContext(account: account.id, connection: connection, accessToken: accessToken, interactive: true)
             guard current(g,s), ManualPositionManagementPolicy.accepts(account: account.id, connection: connection,
                 responseAccount: result.canonical_account, responseConnection: result.connection, generation: s, currentGeneration: session.sessionGeneration) else { return }
-            context = result; unresolved = result.unresolved.first; message = nil
+            context = result; message = nil
+            if let pending = result.unresolved.first {
+                unresolved = pending
+            } else if let retained = unresolved {
+                // Absence from context is not proof that a timed-out confirmation
+                // never ran. Consult the durable intent before releasing the UI.
+                let status = try await APIService.shared.manualManagementIntentStatus(retained.id, account: account.id, connection: connection, accessToken: accessToken)
+                guard current(g,s), status.intent.id == retained.id,
+                      UUID(uuidString: status.intent.account_id) == account.id, UUID(uuidString: status.intent.connection_id) == connection else { return }
+                if status.safelyUnsubmitted || status.intent.verified { unresolved = nil }
+                else { unresolved = status.intent }
+            }
             if let chosen = selectedTarget { selectedTarget = result.positions.first { $0.id == chosen.id && $0.symbol == chosen.symbol } ?? result.pending.first { $0.id == chosen.id && $0.symbol == chosen.symbol } }
             if !openedInitialEditor, let initialPositionID,
                let exact = result.positions.first(where: { $0.id == initialPositionID }) {
@@ -391,10 +454,17 @@ struct ManualPositionManagementView: View {
             guard status.management_enabled else { message = "Live management is disabled on the server. Permission can be reviewed and saved, but no order can be submitted until scoped activation is approved."; return }
             guard status.permits(account: account.id, connection: connection, action: requestedAction.rawValue, target: selectedTarget.id, symbol: selectedTarget.symbol) else { message = "Review permission for this operation first. No broker request or order submitted."; return }
             let item = try await APIService.shared.previewManualManagement(account: account.id, connection: connection,
-                action: action, target: selectedTarget.id, symbol: selectedTarget.symbol, value: action.needsValue ? value : nil, accessToken: accessToken)
+                action: action, target: selectedTarget.id, symbol: selectedTarget.symbol, value: action.needsValue ? value : nil, accessToken: accessToken,
+                waiting: { seconds in
+                    await MainActor.run {
+                        guard current(g,s) else { return }
+                        message = "Waiting for broker read capacity. Review resumes in \(Int(seconds))s; nothing submitted."
+                    }
+                })
             guard current(g,s), ManualPositionManagementPolicy.accepts(account: account.id, connection: connection,
                 responseAccount: item.account_id, responseConnection: item.connection_id, generation: s, currentGeneration: session.sessionGeneration) else { return }
             guard self.selectedTarget?.id == selectedTarget.id, action == requestedAction, item.target_id == selectedTarget.id, item.action == requestedAction.rawValue else { return }
+            message = nil
             preview = item
         } catch { if current(g,s) { message = "Order review blocked: " + failure(error) + " Nothing submitted." } }
     }
@@ -404,12 +474,35 @@ struct ManualPositionManagementView: View {
         if !reconcileOnly { submitted.insert(item.id); unresolved = item }
         defer { if current(g,s) { busy = false } }
         do {
+            if reconcileOnly {
+                let status = try await APIService.shared.manualManagementIntentStatus(item.id, account: account.id, connection: connection, accessToken: accessToken)
+                guard current(g,s), status.intent.id == item.id,
+                      ManualPositionManagementPolicy.accepts(account: account.id, connection: connection,
+                        responseAccount: status.intent.account_id, responseConnection: status.intent.connection_id,
+                        generation: s, currentGeneration: session.sessionGeneration) else { return }
+                if status.safelyUnsubmitted {
+                    unresolved = nil; context = nil
+                    message = "The server confirms this expired review was never submitted. Refresh the position and review a new action. No broker record was cleared."
+                    return
+                }
+                if !status.submission_attempted {
+                    message = "No submission is recorded yet. The confirmation may still be in flight; check again after the review expires. Nothing has been resent."
+                    return
+                }
+            }
             let result = try await APIService.shared.confirmManualManagement(item, account: account.id, connection: connection,
                 accessToken: accessToken, reconcileOnly: reconcileOnly)
             guard current(g,s), ManualPositionManagementPolicy.accepts(account: account.id, connection: connection,
                 responseAccount: result.account_id, responseConnection: result.connection_id, generation: s, currentGeneration: session.sessionGeneration) else { return }
-            message = result.verified ? "Broker state independently reconciled." : "Unresolved broker result. Do not resubmit."
-            unresolved = result.verified ? nil : item; context = nil; selectedTarget = nil
-        } catch { if current(g,s) { message = "Response interrupted or action blocked. No automatic retry. Check the broker result before any further action." } }
+            message = result.outcomeMessage
+            unresolved = result.verified || result.state == "rejected" ? nil : result; context = nil; selectedTarget = nil
+            if result.verified {
+                let refreshMessage = await APIService.shared.refreshAfterVerifiedAquaAction(account: account.id, accessToken: accessToken)
+                guard current(g,s) else { return }
+                await load()
+                guard current(g,s) else { return }
+                message = result.outcomeMessage + (refreshMessage.map { " " + $0 } ?? "")
+            }
+        } catch { if current(g,s) { message = "Action response: " + failure(error) + " Check saved action status; an error alone does not prove a broker submission. No automatic retry." } }
     }
 }

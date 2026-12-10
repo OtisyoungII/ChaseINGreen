@@ -1,0 +1,15 @@
+{
+  "app_path": "/Users/otisyoung/Library/Developer/Xcode/DerivedData/ChaseINGreen-eyaysjcijvpbtaehmnjfkpaywqov/Build/Products/Debug-iphoneos/ChaseINGreen.app",
+  "bundle": "com.APLDEVO.ChaseINGreen",
+  "version": "1.1",
+  "build": "15",
+  "signature_verified": true,
+  "source_parent": "2b09e2c1aefd793718d364e17af03da105b3883a",
+  "source_tree": "2cda1e00bf668a75c670dd3a73f78d7382fd4fdd",
+  "executable_sha256": "984de70c82cf8d5b30c7a78869956ef661c6f77a625db448877b23cc98143ea4",
+  "installed": false,
+  "app_dylibs": {
+    "__preview.dylib": "ff507be4b19f820303dc55f4d1d3bb40cd2dc6cd3350f9c642c0c84a9630ae15",
+    "ChaseINGreen.debug.dylib": "7ba387809efd76e73576544ee8b001854f633b788e9b1d03b488b470deb84225"
+  }
+}

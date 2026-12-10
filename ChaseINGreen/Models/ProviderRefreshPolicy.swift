@@ -123,3 +123,23 @@ final class RetainedSnapshotStore<Value> {
         }
     }
 }
+
+/// One recovery per failed chart streak; never shorten a provider cooldown.
+enum MarketReadRecoveryPolicy {
+    static func permits(active: Bool, failed: Bool, attempts: Int) -> Bool {
+        active && failed && attempts == 0
+    }
+    static func delay(providerDelay: TimeInterval?) -> TimeInterval {
+        guard let value = providerDelay, value.isFinite, value >= 0 else { return 60 }
+        return max(60, value)
+    }
+    static func retryAfter(_ raw: String?, now: Date = Date()) -> TimeInterval? {
+        guard let raw else { return nil }
+        if let seconds = Double(raw), seconds.isFinite, seconds >= 0 { return seconds }
+        let format = DateFormatter()
+        format.locale = Locale(identifier: "en_US_POSIX")
+        format.timeZone = TimeZone(secondsFromGMT: 0)
+        format.dateFormat = "EEE, dd MMM yyyy HH:mm:ss zzz"
+        return format.date(from: raw).map { max(0, $0.timeIntervalSince(now)) }
+    }
+}

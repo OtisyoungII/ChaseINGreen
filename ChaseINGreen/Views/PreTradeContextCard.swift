@@ -47,13 +47,14 @@ struct PreTradeContextCard: View {
         }
     }
     private var gradeTint: Color {
-        context.entryGrade >= 75 ? .green : (context.entryGrade >= 55 ? .orange : .red)
+        (context.entryGrade ?? 0) >= 75 ? .green : ((context.entryGrade ?? 0) >= 55 ? .orange : .red)
     }
     private var actionRead: String { presentation.action }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             header
+            if context.hasUsableMarketEvidence {
             decisionBlock
 
             Text(actionRead)
@@ -106,6 +107,12 @@ struct PreTradeContextCard: View {
 
             if !context.warnings.isEmpty {
                 bulletSection("Warnings", context.warnings.map { CustomerPresentation.narrative($0, fallback: "Some market evidence is limited.") })
+            }
+
+            } else {
+                Text("Market evidence unavailable").font(.headline)
+                Text("A grade, directional assessment and price levels cannot be established from the available data. This is not a choppy-market assessment.")
+                    .font(.callout).fixedSize(horizontal: false, vertical: true)
             }
 
             if let errorMessage {
@@ -175,8 +182,8 @@ struct PreTradeContextCard: View {
     }
 
     private var pillWrap: some View {
-        HStack(spacing: 8) {
-            pill("Grade \(context.entryGrade)/100", color: gradeTint)
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), alignment: .leading)], alignment: .leading, spacing: 8) {
+            pill("Grade \(context.gradeDisplay)/100", color: gradeTint)
             pill(biasText, color: .blue)
             pill(pressureText, color: toneColor)
             pill(CustomerPresentation.conviction(context.conviction), color: toneColor)
@@ -240,11 +247,13 @@ struct PreTradeContextCard: View {
     private func pill(_ text: String, color: Color) -> some View {
         Text(text)
             .font(.caption.bold())
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 10)
             .padding(.vertical, 6)
             .background(color.opacity(0.15))
             .foregroundStyle(color)
-            .clipShape(Capsule())
+            .clipShape(RoundedRectangle(cornerRadius: 10))
     }
 
     private func format(_ value: Double?) -> String {

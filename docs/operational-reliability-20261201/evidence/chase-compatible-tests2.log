@@ -1,0 +1,14 @@
+........................................................................ [ 40%]
+........................................................................ [ 80%]
+..................................                                       [100%]
+=============================== warnings summary ===============================
+test_broker_aware_market_data.py::test_pre_trade_request_preserves_optional_account_context_without_500
+  /private/var/folders/n9/snv6tlh9563c3qx79jw7vfqw0000gp/T/chase-0739-backend-ydqb81di/test_broker_aware_market_data.py:235: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    connection_name="Fixture", is_active=True, status="connected", last_sync_at=datetime.utcnow())
+
+test_broker_aware_market_data.py::test_kraken_health_uses_actual_connection_sync_state
+  /private/var/folders/n9/snv6tlh9563c3qx79jw7vfqw0000gp/T/chase-0739-backend-ydqb81di/test_broker_aware_market_data.py:442: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    now = datetime.utcnow()
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+178 passed, 2 warnings in 6.34s

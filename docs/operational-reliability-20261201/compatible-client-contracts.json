@@ -1,0 +1,102 @@
+[
+  {
+    "revision": "43f7ac4",
+    "available": true,
+    "grade": [
+      "Int"
+    ],
+    "fetch_error_handling": "non-2xx sendRequest throws; decoder only executes on success",
+    "non_success_validation_present": true,
+    "service_sha256": "c0477cafec3c7649a6adbde9049fd924e272d4a67da5b22baa7e9e3ba5073f09"
+  },
+  {
+    "revision": "0cddd2a",
+    "available": true,
+    "grade": [
+      "Int"
+    ],
+    "fetch_error_handling": "non-2xx sendRequest throws; decoder only executes on success",
+    "non_success_validation_present": true,
+    "service_sha256": "c0477cafec3c7649a6adbde9049fd924e272d4a67da5b22baa7e9e3ba5073f09"
+  },
+  {
+    "revision": "49353a5",
+    "available": true,
+    "grade": [
+      "Int"
+    ],
+    "fetch_error_handling": "non-2xx sendRequest throws; decoder only executes on success",
+    "non_success_validation_present": true,
+    "service_sha256": "c0477cafec3c7649a6adbde9049fd924e272d4a67da5b22baa7e9e3ba5073f09"
+  },
+  {
+    "revision": "865a7cb",
+    "available": true,
+    "grade": [
+      "Int"
+    ],
+    "fetch_error_handling": "non-2xx sendRequest throws; decoder only executes on success",
+    "non_success_validation_present": true,
+    "service_sha256": "c0477cafec3c7649a6adbde9049fd924e272d4a67da5b22baa7e9e3ba5073f09"
+  },
+  {
+    "revision": "370c4aa",
+    "available": true,
+    "grade": [
+      "Int"
+    ],
+    "fetch_error_handling": "non-2xx sendRequest throws; decoder only executes on success",
+    "non_success_validation_present": true,
+    "service_sha256": "c0477cafec3c7649a6adbde9049fd924e272d4a67da5b22baa7e9e3ba5073f09"
+  },
+  {
+    "revision": "68acc52",
+    "available": true,
+    "grade": [
+      "Int"
+    ],
+    "fetch_error_handling": "non-2xx sendRequest throws; decoder only executes on success",
+    "non_success_validation_present": true,
+    "service_sha256": "c0477cafec3c7649a6adbde9049fd924e272d4a67da5b22baa7e9e3ba5073f09"
+  },
+  {
+    "revision": "ee112ec",
+    "available": true,
+    "grade": [
+      "Int"
+    ],
+    "fetch_error_handling": "non-2xx sendRequest throws; decoder only executes on success",
+    "non_success_validation_present": true,
+    "service_sha256": "c0477cafec3c7649a6adbde9049fd924e272d4a67da5b22baa7e9e3ba5073f09"
+  },
+  {
+    "revision": "8940c3",
+    "available": true,
+    "grade": [
+      "Int"
+    ],
+    "fetch_error_handling": "non-2xx sendRequest throws; decoder only executes on success",
+    "non_success_validation_present": true,
+    "service_sha256": "c0477cafec3c7649a6adbde9049fd924e272d4a67da5b22baa7e9e3ba5073f09"
+  },
+  {
+    "revision": "8b5bd5f",
+    "available": true,
+    "grade": [
+      "Int"
+    ],
+    "fetch_error_handling": "non-2xx sendRequest throws; decoder only executes on success",
+    "non_success_validation_present": true,
+    "service_sha256": "c0477cafec3c7649a6adbde9049fd924e272d4a67da5b22baa7e9e3ba5073f09"
+  },
+  {
+    "revision": "d73ddec",
+    "available": true,
+    "grade": [
+      "Int?"
+    ],
+    "fetch_error_handling": "non-2xx sendRequest throws; decoder only executes on success",
+    "non_success_validation_present": true,
+    "service_sha256": "c0477cafec3c7649a6adbde9049fd924e272d4a67da5b22baa7e9e3ba5073f09"
+  }
+]

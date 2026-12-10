@@ -10,7 +10,7 @@ struct ManualAuthorizationStatus: Decodable {
     func permits(account: UUID, connection: UUID, action: String, target: String, symbol: String, now: Date = Date()) -> Bool {
         let formatter = ISO8601DateFormatter(); formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         guard UUID(uuidString: account_id) == account, UUID(uuidString: connection_id) == connection,
-              state == "APPROVED", actions.contains(action), let expiry = expires_at,
+              state == "APPROVED", ManualPositionManagementPolicy.authorized(action: action, grants: actions), let expiry = expires_at,
               let date = formatter.date(from: expiry) ?? ISO8601DateFormatter().date(from: expiry), date > now else { return false }
         if scope_type == "ACCOUNT" { return true }
         return symbols?.contains(symbol) == true && target_ids?.contains(target) == true

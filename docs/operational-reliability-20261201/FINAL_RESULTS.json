@@ -1,0 +1,271 @@
+[
+  {
+    "file": "chase-ops-qualified-1.json",
+    "partial": false,
+    "sampled_seconds": 191.18,
+    "post_restart_phase_only": false,
+    "pre_interruption_peak_rss_mib": null,
+    "complete_run_sampled_peak_rss_mib": 246.54,
+    "complete_run_pool_peak": 5,
+    "sampled_start_rss_mib": 207.59,
+    "sampled_peak_rss_mib": 246.54,
+    "retained_shutdown_rss_mib": 246.54,
+    "last_observed_rss_mib": 246.54,
+    "qualification_failure": null,
+    "sync_recoveries": [],
+    "pending_sync_recoveries": 0,
+    "measurement_overhead": {
+      "measurement_flushes": 14,
+      "measurement_bytes": 4284679,
+      "measurement_cpu_seconds": 0.10999891699999953
+    },
+    "cgroup_peak_mib": 207.83,
+    "average_cpu_percent_one_core": 1.79,
+    "pool_peak": 5,
+    "idle_checked_out": 0,
+    "sampled_database_connections_peak": 5,
+    "database_growth_bytes": 2580480,
+    "database_final_bytes": 12768959,
+    "trades_final": 2042,
+    "sql_statements": {
+      "sql_SET": 308,
+      "sql_ALTER": 2,
+      "sql_SELECT": 7212,
+      "sql_CREATE": 1,
+      "sql_INSERT": 1860,
+      "sql_UPDATE": 396,
+      "sql_SAVEPOINT": 63,
+      "sql_RELEASE": 63
+    },
+    "http_status_counts": {
+      "403": 2,
+      "200": 61,
+      "401": 1,
+      "409": 3
+    },
+    "http_sample_count": 67,
+    "sql_timing_sample_count": 9905,
+    "sql_timing_sample_limit": 50000,
+    "sync_status_counts": {
+      "200": 12
+    },
+    "interactive_editor_failures": [],
+    "all_request_p95_ms": 576.122,
+    "all_request_p99_ms": 747.142,
+    "successful_management_p95_ms": 225.132,
+    "successful_management_p99_ms": 234.921,
+    "confirmation_p95_ms": 234.41,
+    "confirmation_p99_ms": 236.777,
+    "sql_p95_ms": 0.597,
+    "sql_p99_ms": 2.484,
+    "synthetic_mutations": 2,
+    "immediately_verified": 2,
+    "initially_unverified": 0,
+    "final_filled": 2,
+    "eventual_verified_rate": 1.0,
+    "unresolved": 0,
+    "prepare_blocked": 0,
+    "provider_read_outcomes": {
+      "read_result:account:CURRENT:None": 25,
+      "read_result:platform-details:CURRENT:None": 5,
+      "read_result:account-summary:CURRENT:None": 19,
+      "read_result:positions:CURRENT:None": 25,
+      "read_result:pending-orders:CONFIRMED_EMPTY:None": 19,
+      "read_result:closed-positions:CURRENT:None": 6,
+      "read_result:symbols:CURRENT:None": 10,
+      "read_result:candles:CURRENT:None": 8
+    },
+    "admission_exceptions": {
+      "admission_exception:LockNotAvailable:55P03": 1
+    },
+    "restart_verified_without_resubmission": 0
+  },
+  {
+    "file": "chase-ops-qualified-2.json",
+    "partial": false,
+    "sampled_seconds": 256.3,
+    "post_restart_phase_only": false,
+    "pre_interruption_peak_rss_mib": null,
+    "complete_run_sampled_peak_rss_mib": 253.6,
+    "complete_run_pool_peak": 8,
+    "sampled_start_rss_mib": 207.62,
+    "sampled_peak_rss_mib": 253.6,
+    "retained_shutdown_rss_mib": 249.55,
+    "last_observed_rss_mib": 249.55,
+    "qualification_failure": null,
+    "sync_recoveries": [
+      {
+        "owner": 1,
+        "account": "ec9b95bc-c392-5340-bcc5-7a5d4cca6334",
+        "connection": "1e05c677-6147-5bde-9156-f254380233d7",
+        "seconds": 120.2003361799998,
+        "attempts": 1,
+        "cause": "SYNC_PERSISTENCE_BUSY",
+        "result": "fresh_sync_success"
+      }
+    ],
+    "pending_sync_recoveries": 0,
+    "measurement_overhead": {
+      "measurement_flushes": 20,
+      "measurement_bytes": 12466466,
+      "measurement_cpu_seconds": 0.26556062400000124
+    },
+    "cgroup_peak_mib": 221.16,
+    "average_cpu_percent_one_core": 2.66,
+    "pool_peak": 8,
+    "idle_checked_out": 0,
+    "sampled_database_connections_peak": 8,
+    "database_growth_bytes": 4262736,
+    "database_final_bytes": 14451215,
+    "trades_final": 4084,
+    "sql_statements": {
+      "sql_SET": 618,
+      "sql_ALTER": 2,
+      "sql_SELECT": 14328,
+      "sql_CREATE": 1,
+      "sql_INSERT": 3727,
+      "sql_UPDATE": 797,
+      "sql_SAVEPOINT": 129,
+      "sql_RELEASE": 126,
+      "sql_ROLLBACK": 3
+    },
+    "http_status_counts": {
+      "403": 4,
+      "200": 122,
+      "401": 1,
+      "409": 7,
+      "503": 1
+    },
+    "http_sample_count": 135,
+    "sql_timing_sample_count": 19731,
+    "sql_timing_sample_limit": 50000,
+    "sync_status_counts": {
+      "200": 24,
+      "503": 1
+    },
+    "interactive_editor_failures": [],
+    "all_request_p95_ms": 714.865,
+    "all_request_p99_ms": 836.344,
+    "successful_management_p95_ms": 428.489,
+    "successful_management_p99_ms": 470.156,
+    "confirmation_p95_ms": 267.999,
+    "confirmation_p99_ms": 270.693,
+    "sql_p95_ms": 1.033,
+    "sql_p99_ms": 4.4,
+    "synthetic_mutations": 4,
+    "immediately_verified": 4,
+    "initially_unverified": 0,
+    "final_filled": 4,
+    "eventual_verified_rate": 1.0,
+    "unresolved": 0,
+    "prepare_blocked": 0,
+    "provider_read_outcomes": {
+      "read_result:account:CURRENT:None": 51,
+      "read_result:platform-details:CURRENT:None": 10,
+      "read_result:account-summary:CURRENT:None": 39,
+      "read_result:positions:CURRENT:None": 51,
+      "read_result:pending-orders:CONFIRMED_EMPTY:None": 39,
+      "read_result:closed-positions:CURRENT:None": 12,
+      "read_result:symbols:CURRENT:None": 20,
+      "read_result:candles:CURRENT:None": 16
+    },
+    "admission_exceptions": {
+      "admission_exception:LockNotAvailable:55P03": 2
+    },
+    "restart_verified_without_resubmission": 0
+  },
+  {
+    "file": "chase-ops-qualified-5.json",
+    "partial": false,
+    "sampled_seconds": 218.77,
+    "post_restart_phase_only": false,
+    "pre_interruption_peak_rss_mib": null,
+    "complete_run_sampled_peak_rss_mib": 282.08,
+    "complete_run_pool_peak": 15,
+    "sampled_start_rss_mib": 207.61,
+    "sampled_peak_rss_mib": 282.08,
+    "retained_shutdown_rss_mib": 278.16,
+    "last_observed_rss_mib": 278.16,
+    "qualification_failure": null,
+    "sync_recoveries": [
+      {
+        "owner": 2,
+        "account": "8f247294-f3f3-5d72-8659-de6fc05641a0",
+        "connection": "99da6d05-c2f6-51d3-b3c8-5e77d47c3b6e",
+        "seconds": 129.12178915700042,
+        "attempts": 1,
+        "cause": "SYNC_PERSISTENCE_BUSY",
+        "result": "fresh_sync_success"
+      }
+    ],
+    "pending_sync_recoveries": 0,
+    "measurement_overhead": {
+      "measurement_flushes": 17,
+      "measurement_bytes": 22217270,
+      "measurement_cpu_seconds": 0.4256969130000037
+    },
+    "cgroup_peak_mib": 253.38,
+    "average_cpu_percent_one_core": 6.75,
+    "pool_peak": 15,
+    "idle_checked_out": 0,
+    "sampled_database_connections_peak": 15,
+    "database_growth_bytes": 9584640,
+    "database_final_bytes": 19773119,
+    "trades_final": 10210,
+    "sql_statements": {
+      "sql_SET": 1498,
+      "sql_ALTER": 2,
+      "sql_SELECT": 35093,
+      "sql_CREATE": 1,
+      "sql_INSERT": 9305,
+      "sql_UPDATE": 1970,
+      "sql_SAVEPOINT": 315,
+      "sql_RELEASE": 312,
+      "sql_ROLLBACK": 3
+    },
+    "http_status_counts": {
+      "403": 10,
+      "200": 304,
+      "401": 1,
+      "409": 16,
+      "503": 1
+    },
+    "http_sample_count": 332,
+    "sql_timing_sample_count": 48499,
+    "sql_timing_sample_limit": 50000,
+    "sync_status_counts": {
+      "200": 59,
+      "503": 1
+    },
+    "interactive_editor_failures": [],
+    "all_request_p95_ms": 937.81,
+    "all_request_p99_ms": 1236.057,
+    "successful_management_p95_ms": 1281.604,
+    "successful_management_p99_ms": 1392.526,
+    "confirmation_p95_ms": 734.069,
+    "confirmation_p99_ms": 752.377,
+    "sql_p95_ms": 1.667,
+    "sql_p99_ms": 7.531,
+    "synthetic_mutations": 10,
+    "immediately_verified": 10,
+    "initially_unverified": 0,
+    "final_filled": 10,
+    "eventual_verified_rate": 1.0,
+    "unresolved": 0,
+    "prepare_blocked": 0,
+    "provider_read_outcomes": {
+      "read_result:account:CURRENT:None": 125,
+      "read_result:platform-details:CURRENT:None": 25,
+      "read_result:account-summary:CURRENT:None": 95,
+      "read_result:positions:CURRENT:None": 125,
+      "read_result:pending-orders:CONFIRMED_EMPTY:None": 95,
+      "read_result:closed-positions:CURRENT:None": 30,
+      "read_result:symbols:CURRENT:None": 50,
+      "read_result:candles:CURRENT:None": 40
+    },
+    "admission_exceptions": {
+      "admission_exception:LockNotAvailable:55P03": 1
+    },
+    "restart_verified_without_resubmission": 0
+  }
+]

@@ -388,6 +388,27 @@ final class AppRefreshCoordinator {
         }
     }
 
+    private var fullAquaSyncTasks: [String: Task<BrokerSyncResponse, Error>] = [:]
+    private var fullAquaSyncGeneration: UInt64 = 0
+
+    func syncAquaAccount(_ payload: MatchTraderSyncRequest, accessToken: String) async throws -> BrokerSyncResponse {
+        let owner = APIRefreshKey.ownerScope(accessToken: accessToken)
+        let key = "\(owner):\(payload.accountId?.lowercased() ?? "unscoped"):\(payload.broker):\(payload.symbols.sorted().joined(separator: ",")):\(payload.includeEmptyAccounts)"
+        let generation = fullAquaSyncGeneration
+        if let running = fullAquaSyncTasks[key] {
+            let value = try await running.value
+            guard generation == fullAquaSyncGeneration else { throw CancellationError() }
+            return value
+        }
+        guard fullAquaSyncTasks.count < 8 else { throw URLError(.resourceUnavailable) }
+        let task = Task { try await APIService.shared.performFullSyncMatchTrader(payload, accessToken: accessToken) }
+        fullAquaSyncTasks[key] = task
+        defer { if generation == fullAquaSyncGeneration { fullAquaSyncTasks.removeValue(forKey: key) } }
+        let value = try await task.value
+        guard generation == fullAquaSyncGeneration else { throw CancellationError() }
+        return value
+    }
+
     func syncAquaPositions(
         _ payload: MatchTraderSyncRequest,
         accessToken: String
@@ -469,6 +490,19 @@ final class AppRefreshCoordinator {
             }
             throw error
         }
+    }
+
+    func providerRefreshStatus(provider: String, connectionID: String, accessToken: String,
+                               maximumAge: TimeInterval = 90, failureCooldown: TimeInterval = 120) -> String {
+        let key = providerRefreshKey(provider: provider, connectionID: connectionID, accessToken: accessToken)
+        let success = providerRefreshCompletedAt[key]
+        let last = success.map { "Last completed refresh " + $0.formatted(date: .omitted, time: .standard) + ". " } ?? "No completed refresh in this app session. "
+        if providerRefreshInFlight.contains(key) { return "Refreshing this account… " + last }
+        let next = [success?.addingTimeInterval(maximumAge), providerRefreshFailedAt[key]?.addingTimeInterval(failureCooldown)].compactMap { $0 }.max()
+        if let next, next > Date() {
+            return last + "Next automatic refresh eligible at " + next.formatted(date: .omitted, time: .standard) + ". Provider observation time is shown above."
+        }
+        return last + "Ready for refresh. Provider observation time is shown above."
     }
 
     func beginProviderRefresh(
@@ -632,6 +666,9 @@ final class AppRefreshCoordinator {
     }
 
     func clear() {
+        fullAquaSyncGeneration &+= 1
+        fullAquaSyncTasks.values.forEach { $0.cancel() }
+        fullAquaSyncTasks.removeAll()
         RetainedAccountSnapshot.clear()
         ibkrHealthTask?.task.cancel()
         ibkrHealthTask = nil

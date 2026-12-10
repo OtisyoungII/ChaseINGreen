@@ -11,6 +11,9 @@ struct MarketDetailView: View {
     let onTimeframeSelection: ((String) -> Void)?
     let discoverSnapshot: DiscoverSnapshot?
     @State private var discoverRequests = DiscoverRequestLifetime()
+    @State private var managementAccount: BrokerAccountResponse?
+    @State private var openingManagement = false
+    @State private var managementMessage: String?
     @Environment(\.scenePhase) private var scenePhase
     let requestSymbol: String
     let displayName: String
@@ -55,6 +58,15 @@ struct MarketDetailView: View {
         self.matchTraderAccountID = matchTraderAccountID
     }
 
+    private var marketDisplayName: String { isMatchTraderBroker ? (instrumentID ?? requestSymbol) : displayName }
+    @State private var activeLoadTimeframe: String?
+    @State private var contextRequestedFor: UUID?
+    @State private var quoteReceivedFor: UUID?
+    @State private var candlesReceivedFor: UUID?
+    @State private var lastLoadAttempt: Date?
+    @State private var candleLoadFailed = false
+    @State private var nextMarketReadAt: Date?
+    @State private var automaticRecoveryAttempts = 0
     @State private var quote: QuoteResponse?
     @State private var preTradeContext: PreTradeContextResponse?
     @State private var isLoading = false
@@ -128,6 +140,14 @@ struct MarketDetailView: View {
                         insightGateSection
                     }
                     chartSection
+                    if isMatchTraderBroker, accountKey.flatMap(UUID.init(uuidString:)) != nil,
+                       ManualPositionManagementPolicy.permits(authSession.capabilityProfile) {
+                        Button("Manage positions & orders", systemImage: "slider.horizontal.3") {
+                            Task { await openChartManagement() }
+                        }.buttonStyle(.borderedProminent).disabled(openingManagement)
+                        if openingManagement { ProgressView("Checking selected account…") }
+                        if let managementMessage { Text(managementMessage).font(.caption).foregroundStyle(.orange) }
+                    }
                     if canUseCustomerChartTools {
                         MarketPlanningSection(symbol: tradeSymbol, broker: broker, accountKey: accountKey, accessToken: accessToken)
                         DisclosureGroup("Research & learning · setup concepts") {
@@ -162,17 +182,28 @@ struct MarketDetailView: View {
         .task {
             await loadMarketDetail()
         }
+        .task(id: "market-recovery-\(nextMarketReadAt?.timeIntervalSince1970 ?? 0)-\(scenePhase)") {
+            guard scenePhase == .active, let deadline = nextMarketReadAt,
+                  MarketReadRecoveryPolicy.permits(active: scenePhase == .active, failed: candleLoadFailed, attempts: automaticRecoveryAttempts) else { return }
+            do { try await Task.sleep(for: .seconds(max(0, deadline.timeIntervalSinceNow))) }
+            catch { return }
+            guard !Task.isCancelled, scenePhase == .active, candleLoadFailed else { return }
+            automaticRecoveryAttempts += 1
+            await loadMarketDetail(timeframe: selectedTimeframe)
+        }
         .onChange(of: selectedTimeframe) { _, value in
             onTimeframeSelection?(value)
             UserDefaults.standard.set(value, forKey: "chaseingreen.market-selection.timeframe.v1")
         }
         .onDisappear {
             discoverRequests.cancel()
+            activeLoadTimeframe = nil
             latestLoadRequestID = UUID()
         }
         .onChange(of: scenePhase) { _, phase in
             guard phase == .active else {
                 discoverRequests.cancel()
+                activeLoadTimeframe = nil
                 latestLoadRequestID = UUID()
                 return
             }
@@ -190,14 +221,54 @@ struct MarketDetailView: View {
                 accessToken: accessToken
             )
         }
+        .sheet(item: Binding(get: { isChartExpanded ? nil : managementAccount }, set: { managementAccount = $0 })) { account in
+            if let connection = account.brokerConnectionId.flatMap(UUID.init(uuidString:)) {
+                NavigationStack {
+                    ManualPositionManagementView(account: account, connection: connection,
+                        accessToken: accessToken, initialInstrument: tradeSymbol)
+                }
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+            }
+        }
         .fullScreenCover(isPresented: $isChartExpanded) {
             expandedChartWorkspace
+                .sheet(item: $managementAccount) { account in
+                    if let connection = account.brokerConnectionId.flatMap(UUID.init(uuidString:)) {
+                        NavigationStack {
+                            ManualPositionManagementView(account: account, connection: connection,
+                                accessToken: accessToken, initialInstrument: tradeSymbol)
+                        }
+                        .presentationDetents([.medium, .large])
+                        .presentationDragIndicator(.visible)
+                    }
+                }
         }
+    }
+
+    @MainActor private func openChartManagement() async {
+        guard !openingManagement, let id = accountKey.flatMap(UUID.init(uuidString:)),
+              ManualPositionManagementPolicy.permits(authSession.capabilityProfile) else { return }
+        let generation = authSession.sessionGeneration
+        openingManagement = true; managementMessage = nil
+        defer { openingManagement = false }
+        do {
+            let roster = try await AppRefreshCoordinator.shared.brokerAccounts(accessToken: accessToken, force: false, includeInactive: true)
+            guard !Task.isCancelled, authSession.isCurrentSession(generation), scenePhase == .active else { return }
+            guard let account = roster.first(where: { $0.id == id }), account.isEligibleManualOrBrokerAccount,
+                  account.connectionMode == "official_trader_api",
+                  let exactConnection = account.brokerConnectionId.flatMap(UUID.init(uuidString:)),
+                  connectionID.flatMap(UUID.init(uuidString:)).map({ $0 == exactConnection }) ?? true else {
+                managementMessage = "This chart's account connection changed or is unavailable. No account was substituted."
+                return
+            }
+            managementAccount = account
+        } catch { managementMessage = "Selected account is unavailable: " + error.localizedDescription }
     }
 
     private var headerSection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(displayName)
+            Text(marketDisplayName)
                 .font(.largeTitle.bold())
                 .foregroundStyle(AppTheme.primaryText)
 
@@ -205,6 +276,10 @@ struct MarketDetailView: View {
                 .font(.headline.bold())
                 .foregroundStyle(AppTheme.softGold)
 
+            if let nextMarketReadAt, nextMarketReadAt > Date() {
+                Text("Next market refresh eligible at " + nextMarketReadAt.formatted(date: .omitted, time: .standard))
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             Text("Market Detail")
                 .font(.caption.bold())
                 .foregroundStyle(AppTheme.secondaryText)
@@ -230,7 +305,7 @@ struct MarketDetailView: View {
                 VStack(alignment: .leading, spacing: 12) {
                     HStack(alignment: .firstTextBaseline) {
                         VStack(alignment: .leading, spacing: 3) {
-                            Text(displayName)
+                            Text(marketDisplayName)
                                 .font(.title2.bold())
                                 .foregroundStyle(AppTheme.primaryText)
 
@@ -300,7 +375,7 @@ struct MarketDetailView: View {
 
             VStack(alignment: .leading, spacing: 8) {
                 if canUseAILevels {
-                    Text("Support, resistance, zones, and AI reads are gated insight tools.")
+                    Text(preTradeContext?.hasUsableMarketEvidence == true ? "Verified context is available below." : "Price levels unavailable: waiting for verified market evidence.")
                         .font(.caption.bold())
                         .foregroundStyle(AppTheme.primaryText)
 
@@ -379,7 +454,7 @@ struct MarketDetailView: View {
             }
 
             VStack(alignment: .leading, spacing: 10) {
-                Text("\(displayName) • \(selectedTimeframe)")
+                Text("\(marketDisplayName) • \(selectedTimeframe)")
                     .font(.headline.bold())
                     .foregroundStyle(AppTheme.primaryText)
 
@@ -393,6 +468,11 @@ struct MarketDetailView: View {
                     }
                 }
 
+                if candles.isEmpty && candleLoadFailed {
+                    Text("Chart unavailable").font(.headline)
+                    Text(errorMessage ?? "No verified broker candles are available. Refresh will respect the read cooldown.")
+                        .font(.caption).fixedSize(horizontal: false, vertical: true)
+                } else {
                 CandleChartView(
                     candles: candles,
                     currentPrice: quote?.price,
@@ -411,6 +491,7 @@ struct MarketDetailView: View {
                     emaPeriods: canUseCustomerChartTools ? selectedEMAs : []
                 )
 
+                }
                 if canUseCustomerChartTools {
                     quantReadout
                 }
@@ -525,7 +606,7 @@ struct MarketDetailView: View {
                         .tint(AppTheme.gold)
 
                         VStack(alignment: .leading, spacing: 1) {
-                            Text(displayName).font(.headline.bold())
+                            Text(marketDisplayName).font(.headline.bold())
                             Text("\(selectedTimeframe) · Chart Workspace")
                                 .font(.caption).foregroundStyle(AppTheme.secondaryText)
                         }
@@ -562,6 +643,15 @@ struct MarketDetailView: View {
                     emaPeriods: canUseCustomerChartTools ? selectedEMAs : []
                     )
 
+                    if isMatchTraderBroker, accountKey.flatMap(UUID.init(uuidString:)) != nil,
+                       ManualPositionManagementPolicy.permits(authSession.capabilityProfile) {
+                        HStack {
+                            NewTradeButton(accessToken: accessToken, accountID: accountKey.flatMap(UUID.init(uuidString:)), symbol: tradeSymbol)
+                            Button("Manage positions", systemImage: "slider.horizontal.3") { Task { await openChartManagement() } }
+                                .buttonStyle(.borderedProminent).disabled(openingManagement)
+                        }
+                        if let managementMessage { Text(managementMessage).font(.caption).foregroundStyle(.orange) }
+                    }
                     if !landscape, canUseCustomerChartTools { quantReadout }
                 }
                 .padding(.horizontal, landscape ? 10 : 16)
@@ -608,7 +698,10 @@ struct MarketDetailView: View {
     }
 
     private func selectTimeframe(_ timeframe: String) {
+        guard selectedTimeframe != timeframe else { return }
         selectedTimeframe = timeframe
+        lastLoadAttempt = nil
+        candles = []; preTradeContext = nil
         aiLevelsUnlocked = isUnlimitedAI
         patternResponse = nil
         chartViewport = ChartViewport()
@@ -692,7 +785,8 @@ struct MarketDetailView: View {
             PreTradeContextCard(
                 context: preTradeContext,
                 isLoading: isLoading,
-                errorMessage: nil
+                errorMessage: errorMessage,
+                showAdvancedLevels: true
             ) {
                 Task {
                     await loadMarketDetail()
@@ -803,9 +897,52 @@ struct MarketDetailView: View {
         }
     }
 
+    private func loadVerifiedContext(requestID: UUID, requestedTimeframe: String) async {
+        guard canUseAILevels, !candles.isEmpty, quote?.price != nil,
+              latestLoadRequestID == requestID, quoteReceivedFor == requestID,
+              candlesReceivedFor == requestID, contextRequestedFor != requestID,
+              !Task.isCancelled else { return }
+        contextRequestedFor = requestID
+                let request = PreTradeContextRequest(
+                    symbol: requestSymbol,
+                    broker: broker,
+                    accountKey: accountKey,
+                    connectionID: connectionID,
+                    providerSymbol: instrumentID,
+                    useMatchTraderQuote: isMatchTraderBroker,
+                    matchTraderConnectionID: matchTraderConnectionID,
+                    matchTraderAccountID: matchTraderAccountID ?? accountKey,
+                    includeMatchTraderTimeframes: isMatchTraderBroker
+                )
+
+                do {
+                    let loadedContext = try await APIService.shared.fetchPreTradeContext(
+                        request,
+                        accessToken: accessToken
+                    )
+                    guard !Task.isCancelled, latestLoadRequestID == requestID,
+                          selectedTimeframe == requestedTimeframe else { return }
+                    preTradeContext = loadedContext
+                } catch {
+                    // AI context is optional enrichment. A failure must never
+                    // hide a valid public quote or chart.
+                    #if DEBUG
+                    print("[MarketData] stage=ai-context symbol=\(requestSymbol) error=\(error)")
+                    #endif
+                }
+    }
+
     private func loadMarketDetail(
         timeframe: String? = nil
     ) async {
+        if let nextMarketReadAt, nextMarketReadAt > Date() { return }
+        let desired = timeframe ?? selectedTimeframe
+        if activeLoadTimeframe == desired { return }
+        if desired == selectedTimeframe, let lastLoadAttempt,
+           Date().timeIntervalSince(lastLoadAttempt) < (candleLoadFailed ? 60 : 10) { return }
+        activeLoadTimeframe = desired
+        lastLoadAttempt = Date()
+        candleLoadFailed = false
         discoverRequests.cancel()
         let requestID = UUID()
         let requestedTimeframe = timeframe ?? selectedTimeframe
@@ -831,6 +968,7 @@ struct MarketDetailView: View {
                 guard !Task.isCancelled, latestLoadRequestID == requestID else { return }
                 entitlementState = .resolved
                 if isUnlimitedAI { aiLevelsUnlocked = true }
+                await loadVerifiedContext(requestID: requestID, requestedTimeframe: requestedTimeframe)
             } catch {
                 guard !Task.isCancelled, latestLoadRequestID == requestID else { return }
                 entitlementState = .unavailable
@@ -853,7 +991,9 @@ struct MarketDetailView: View {
                 )
                 guard !Task.isCancelled, latestLoadRequestID == requestID else { return }
                 quote = loadedQuote
+                quoteReceivedFor = requestID
                 isLoading = false
+                await loadVerifiedContext(requestID: requestID, requestedTimeframe: requestedTimeframe)
                 #if DEBUG
                 let canonical = WatchSymbol.marketIdentity(symbol: requestSymbol).canonicalSymbol
                 let debugPrice = loadedQuote.price.map { String($0) } ?? "nil"
@@ -885,7 +1025,13 @@ struct MarketDetailView: View {
                 )
                 guard !Task.isCancelled, latestLoadRequestID == requestID,
                       selectedTimeframe == requestedTimeframe else { return }
+                activeLoadTimeframe = nil
                 candles = loadedCandles
+                automaticRecoveryAttempts = 0
+                nextMarketReadAt = nil
+                candlesReceivedFor = requestID
+                isLoading = false
+                await loadVerifiedContext(requestID: requestID, requestedTimeframe: requestedTimeframe)
                 isLoading = false
                 if canUseQuantWorkbench {
                     do {
@@ -928,6 +1074,11 @@ struct MarketDetailView: View {
             } catch {
                 guard !Task.isCancelled, latestLoadRequestID == requestID,
                       selectedTimeframe == requestedTimeframe else { return }
+                activeLoadTimeframe = nil
+                candleLoadFailed = true
+                let providerDelay = (error as NSError).userInfo["retry_after_seconds"] as? Double ?? 0
+                nextMarketReadAt = Date().addingTimeInterval(MarketReadRecoveryPolicy.delay(providerDelay: providerDelay))
+                isLoading = false
                 if candles.isEmpty {
                     let detail = "Chart unavailable: \(error.localizedDescription)"
                     errorMessage = errorMessage.map { "\($0) • \(detail)" } ?? detail
@@ -935,40 +1086,7 @@ struct MarketDetailView: View {
             }
         })
 
-        if canUseAILevels {
-            discoverRequests.add(Task {
-                let request = PreTradeContextRequest(
-                    symbol: requestSymbol,
-                    broker: broker,
-                    accountKey: accountKey,
-                    connectionID: connectionID,
-                    providerSymbol: instrumentID,
-                    useMatchTraderQuote: isMatchTraderBroker,
-                    matchTraderConnectionID: matchTraderConnectionID,
-                    matchTraderAccountID: matchTraderAccountID ?? accountKey,
-                    includeMatchTraderTimeframes: isMatchTraderBroker
-                )
 
-                do {
-                    let loadedContext = try await APIService.shared.fetchPreTradeContext(
-                        request,
-                        accessToken: accessToken
-                    )
-                    guard !Task.isCancelled, latestLoadRequestID == requestID,
-                          selectedTimeframe == requestedTimeframe else { return }
-                    preTradeContext = loadedContext
-                } catch {
-                    // AI context is optional enrichment. A failure must never
-                    // hide a valid public quote or chart.
-                    #if DEBUG
-                    print("[MarketData] stage=ai-context symbol=\(requestSymbol) error=\(error)")
-                    #endif
-                }
-            })
-        } else {
-            preTradeContext = nil
-            aiLevelsUnlocked = false
-        }
     }
 
     private var isMatchTraderBroker: Bool {

@@ -2,6 +2,18 @@ import XCTest
 @testable import ChaseINGreenAuthorization
 
 final class SafeServerErrorResponseTests: XCTestCase {
+    func testManualQuantityValidationIsActionableWithoutEchoingInput() throws {
+        let data = Data(#"{"detail":[{"loc":["body","quantity"],"msg":"Value error, Quantity must be a valid number","input":"private-input","ctx":{"error":"private-context"}}]}"#.utf8)
+        let response = try JSONDecoder().decode(SafeServerErrorResponse.self, from: data)
+        XCTAssertEqual(response.readableMessage, "Quantity must be a valid number")
+        XCTAssertFalse(response.diagnostic(httpStatus: 422).contains("private"))
+    }
+
+    func testUnknownValidationMessagesDoNotEchoProviderOrCredentialDetails() throws {
+        let data = Data(#"{"detail":[{"msg":"secret-input"}]}"#.utf8)
+        let response = try JSONDecoder().decode(SafeServerErrorResponse.self, from: data)
+        XCTAssertEqual(response.readableMessage, "Check the required order fields before review.")
+    }
     func testDecodesNestedFastAPIAquaErrorAndBuildsSafeDiagnostic() throws {
         let data = Data(#"{"detail":{"status":"login_rejected","headline":"Aqua Funding login was not accepted.","message":"Aqua Funding did not accept the login request.","reason":"upstream_bad_request","upstream_status":400}}"#.utf8)
         let response = try JSONDecoder().decode(SafeServerErrorResponse.self, from: data)

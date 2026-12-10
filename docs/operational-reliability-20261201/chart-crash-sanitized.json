@@ -1,0 +1,97 @@
+{
+  "captured_at": "2026-12-01 05:16:47.00 -0500",
+  "version": "1.1",
+  "build": "15",
+  "raw_sha256": "9d95385455e61c5da78cc4aa0ecca17247791148ad4729deb4b2255774582b7d",
+  "exception": {
+    "codes": "0x0000000000000001, 0x000000018528cdf4",
+    "rawCodes": [
+      1,
+      6529011188
+    ],
+    "type": "EXC_BREAKPOINT",
+    "signal": "SIGTRAP"
+  },
+  "termination": {
+    "flags": 0,
+    "code": 5,
+    "namespace": "SIGNAL",
+    "indicator": "Trace/BPT trap: 5",
+    "byProc": "exc handler",
+    "byPid": 15601
+  },
+  "triggered_frames": [
+    {
+      "imageOffset": 2125300,
+      "symbol": "closure #1 in closure #1 in _assertionFailure(_:_:file:line:flags:)",
+      "symbolLocation": 384,
+      "imageIndex": 3
+    },
+    {
+      "imageOffset": 945520,
+      "symbol": "_assertionFailure(_:_:file:line:flags:)",
+      "symbolLocation": 272,
+      "imageIndex": 3
+    },
+    {
+      "imageOffset": 126308,
+      "symbol": "Array._checkSubscript(_:wasNativeTypeChecked:)",
+      "symbolLocation": 156,
+      "imageIndex": 3
+    },
+    {
+      "imageOffset": 339164,
+      "symbol": "Array.subscript.getter",
+      "symbolLocation": 88,
+      "imageIndex": 3
+    },
+    {
+      "imageOffset": 15500420,
+      "symbol": "closure #7 in CandleChartView.allVisiblePrices(from:range:snapshot:)",
+      "symbolLocation": 136,
+      "imageIndex": 1
+    },
+    {
+      "imageOffset": 15500860,
+      "symbol": "partial apply for closure #7 in CandleChartView.allVisiblePrices(from:range:snapshot:)",
+      "symbolLocation": 24,
+      "imageIndex": 1
+    },
+    {
+      "imageOffset": 1401040,
+      "symbol": "Sequence.flatMap<A>(_:)",
+      "symbolLocation": 896,
+      "imageIndex": 3
+    },
+    {
+      "imageOffset": 15473256,
+      "symbol": "CandleChartView.allVisiblePrices(from:range:snapshot:)",
+      "symbolLocation": 3196,
+      "imageIndex": 1
+    },
+    {
+      "imageOffset": 15458544,
+      "symbol": "CandleChartView.chartCanvas(size:)",
+      "symbolLocation": 456,
+      "imageIndex": 1
+    },
+    {
+      "imageOffset": 15457544,
+      "symbol": "closure #1 in closure #1 in CandleChartView.body.getter",
+      "symbolLocation": 1296,
+      "imageIndex": 1
+    }
+  ],
+  "images": [
+    {
+      "name": "ChaseINGreen",
+      "uuid": "b5d2ead9-246d-3676-8916-f481356448b5",
+      "arch": "arm64"
+    },
+    {
+      "name": "ChaseINGreen.debug.dylib",
+      "uuid": "d9f94202-8d7d-338a-b2ee-004f27c526b8",
+      "arch": "arm64"
+    }
+  ]
+}

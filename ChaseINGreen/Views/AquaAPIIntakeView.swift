@@ -19,7 +19,7 @@ struct AquaAPIIntakeView: View {
     var body: some View {
         Form {
             Section("Connect official API key") {
-                Text("Secret/Admin access only. Use your official Trader API key, never your Aqua password. Chase execution remains disabled regardless of token permissions.")
+                Text("Secret/Admin access only. Use your official Trader API key, never your Aqua password. Manual trading uses separate account authorization and operation checks.")
                 if allowed {
                     DisclosureGroup(rows.contains(where: { $0.state == "BOUND" }) ? "Connect another account" : "Enter official API key", isExpanded: $showKeyEntry) {
                     SecureField("Official API key", text: $key)
@@ -46,7 +46,7 @@ struct AquaAPIIntakeView: View {
                     Text(row.state == "BOUND" ? "Account bound · required reads verified" : row.state.replacingOccurrences(of: "_", with: " "))
                     Text("Last verified: \(row.capabilities.last_provider_validation.map(readable) ?? "Unavailable")")
                         .font(.caption).foregroundStyle(.secondary)
-                    Text(row.observation_active ? "Observation active" : "Observation not activated")
+                    Text(row.observation_active ? "Research observation active" : "Research observation inactive · not required for manual trading")
                         .font(.caption)
                     Text("Execution not authorized by onboarding").font(.caption)
                     if let failure = row.failure { Text(failure).foregroundStyle(.orange) }
@@ -81,12 +81,12 @@ struct AquaAPIIntakeView: View {
                     if let resources = row.capabilities.read_resources, !resources.isEmpty {
                         Text("Verified reads: \(resources.joined(separator: ", "))")
                     }
-                    Text("Token trading permissions: unknown. Account access rights do not establish token permissions.").font(.caption)
+                    Text("This read-only intake does not verify token write permissions. Manual authorization is checked separately; broker acceptance establishes the result of each confirmed operation.").font(.caption)
                     }
                     if let failure = row.failure { Text(failure).foregroundStyle(.orange) }
                     if row.credential_retained, let deadline = row.pending_until { Text("Pending key retention deadline: \(readable(deadline))").font(.caption) }
                     Text("Updated: \(readable(row.updated_at))").font(.caption)
-                    Text("Execution disabled · \(row.observation_active ? "Observation active" : "Observation not activated")")
+                    Text("Read-only onboarding status · not the manual execution gate")
                     if row.canValidate {
                         Button("Validate saved key — read-only") { action(row.id, disconnect: false) }.disabled(busy)
                     }

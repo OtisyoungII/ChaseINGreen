@@ -19,7 +19,8 @@ final class OwnerDirectedNavigationTests: XCTestCase {
         XCTAssertTrue(home.contains("MarketDetailView(requestSymbol: trade.brokerInstrumentContext?.canonicalSymbol"))
         XCTAssertTrue(home.contains("ManualPositionManagementView(account: account, connection: connection"))
         let room = try source("BatCave/BrokerRoomView.swift")
-        XCTAssertTrue(room.contains("Sync this Aqua account"))
+        XCTAssertTrue(room.contains("broker-account-provider-sync"))
+        XCTAssertTrue(room.contains("await syncAccount(account, provider: item.rawValue)"))
         XCTAssertTrue(room.contains("BrokerTradingSurface("))
     }
     func testOfficialEditorInterceptsLegacyTransport() throws {

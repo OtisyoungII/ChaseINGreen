@@ -27,13 +27,11 @@ struct CandleChartView: View {
     let chartHeight: CGFloat
     let replayOverlay: CandleReplayOverlay?
     let emaPeriods: Set<Int>
+    let draftProtection: [String: Double]
     @Binding var viewport: ChartViewport
     @State private var dragStartViewport: ChartViewport?
     @State private var zoomStartViewport: ChartViewport?
-    @State private var indicatorSnapshot = QuantIndicatorSnapshot(
-        ema20: [], bollingerUpper: [], bollingerMiddle: [], bollingerLower: [],
-        rsi14: nil, macd: nil, macdSignal: nil, macdHistogram: nil, vwap: []
-    )
+    private let indicatorSnapshot: QuantIndicatorSnapshot
 
     init(
         candles: [MarketCandle],
@@ -48,9 +46,11 @@ struct CandleChartView: View {
         chartHeight: CGFloat = 270,
         viewport: Binding<ChartViewport> = .constant(ChartViewport()),
         replayOverlay: CandleReplayOverlay? = nil,
-        emaPeriods: Set<Int> = []
+        emaPeriods: Set<Int> = [],
+        draftProtection: [String: Double] = [:]
     ) {
         self.candles = candles
+        self.indicatorSnapshot = QuantIndicatorEngine.calculate(candles)
         self.currentPrice = currentPrice
         self.showAILevels = showAILevels
         self.context = context
@@ -63,6 +63,7 @@ struct CandleChartView: View {
         _viewport = viewport
         self.replayOverlay = replayOverlay
         self.emaPeriods = emaPeriods
+        self.draftProtection = draftProtection.filter { $0.value.isFinite && $0.value > 0 }
     }
 
     private let leftPadding: CGFloat = 12
@@ -93,27 +94,12 @@ struct CandleChartView: View {
             var next = viewport
             next.normalize(loadedCount: candles.count)
             viewport = next
-            indicatorSnapshot = QuantIndicatorEngine.calculate(candles)
         }
         .onChange(of: candles.count) { previousCount, loadedCount in
             var next = viewport
             next.reconcileLoadedCount(from: previousCount, to: loadedCount)
             viewport = next
-            indicatorSnapshot = QuantIndicatorEngine.calculate(candles)
         }
-        .onChange(of: indicatorInputVersion) { _, _ in
-            indicatorSnapshot = QuantIndicatorEngine.calculate(candles)
-        }
-    }
-
-    private var indicatorInputVersion: String {
-        guard let last = candles.last else { return "empty" }
-        return [
-            String(candles.count), last.id,
-            String(last.open.bitPattern), String(last.high.bitPattern),
-            String(last.low.bitPattern), String(last.close.bitPattern),
-            String(last.volume?.bitPattern ?? 0)
-        ].joined(separator: "|")
     }
 
     private var emptyChart: some View {
@@ -185,6 +171,12 @@ struct CandleChartView: View {
 
             if showAILevels {
                 aiLevelLines(yPosition: yPosition, size: size)
+            }
+
+            ForEach(draftProtection.keys.sorted(), id: \.self) { label in
+                if let value = draftProtection[label] {
+                    priceLine(title: "Draft \(label)", value: value, y: yPosition(value), color: .orange, size: size)
+                }
             }
 
             indicatorLines(snapshot: indicatorSnapshot, range: visibleRange,
@@ -284,9 +276,10 @@ struct CandleChartView: View {
         var values = visibleCandles.flatMap { [$0.open, $0.high, $0.low, $0.close] }
 
         values.append(contentsOf: replayOverlay?.levels.values.map { $0 } ?? [])
+        values.append(contentsOf: draftProtection.values)
         for period in emaPeriods {
             let series = QuantIndicatorEngine.emaSeries(candles.map(\.close), period: period)
-            values.append(contentsOf: range.compactMap { series[$0] })
+            values.append(contentsOf: QuantIndicatorEngine.visibleValues(series, in: range))
         }
         if let currentPrice {
             values.append(currentPrice)
@@ -311,18 +304,17 @@ struct CandleChartView: View {
             values.append(contentsOf: [annotation.price, annotation.priceLow, annotation.priceHigh].compactMap { $0 })
         }
         if enabledIndicators.contains(.ema) {
-            values.append(contentsOf: range.compactMap { snapshot.ema20[$0] })
+            values.append(contentsOf: QuantIndicatorEngine.visibleValues(snapshot.ema20, in: range))
         }
         if enabledIndicators.contains(.bollinger) {
-            values.append(contentsOf: range.flatMap {
-                [snapshot.bollingerUpper[$0], snapshot.bollingerLower[$0]].compactMap { $0 }
-            })
+            values.append(contentsOf: QuantIndicatorEngine.visibleValues(snapshot.bollingerUpper, in: range)
+                + QuantIndicatorEngine.visibleValues(snapshot.bollingerLower, in: range))
         }
         if enabledIndicators.contains(.vwap) {
-            values.append(contentsOf: range.compactMap { snapshot.vwap[$0] })
+            values.append(contentsOf: QuantIndicatorEngine.visibleValues(snapshot.vwap, in: range))
         }
 
-        return values
+        return values.filter(\.isFinite)
     }
 
     private func patternRegions(

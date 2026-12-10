@@ -2,6 +2,12 @@ import Foundation
 
 /// Manual management never derives authority from an account selection or role alone.
 enum ManualPositionManagementPolicy {
+    static func authorized(action: String, grants: [String]?) -> Bool {
+        guard let grants else { return false }
+        if action == "AMEND_PROTECTION" { return grants.contains("STOP_LOSS") && grants.contains("TAKE_PROFIT") }
+        return grants.contains(action)
+    }
+
     static func nativePositionID(externalID: String?, account: UUID, connection: UUID) -> String? {
         let prefix = "match_trader:\(connection.uuidString.lowercased()):\(account.uuidString.lowercased()):"
         guard let externalID, externalID.lowercased().hasPrefix(prefix), externalID.count > prefix.count else { return nil }
@@ -39,7 +45,7 @@ enum ManualManagementAction: String, CaseIterable, Identifiable {
         case .protection: "Manage Stop Loss and Take Profit"
         case .stop: "Manage Stop Loss"
         case .target: "Manage Take Profit"
-        case .breakEven: "Move Stop to Break-Even"
+        case .breakEven: "Move Stop to Entry (before costs)"
         case .partial: "Reduce Exposure / Partial Close"
         case .close: "Close Position"
         case .cancel: "Cancel Pending Order"
@@ -88,6 +94,18 @@ struct ManualManagementContext: Decodable {
     let action_blockers: [String: [String]]?
     let unresolved: [ManualManagementPreview]
 }
+struct ManualBrokerReceipt: Decodable {
+    let http_status: Int?
+    let error_code: String?
+    let message: String
+    let automatic_retry: Bool
+}
+
+struct ManualBrokerReadback: Decodable {
+    let state: String
+    let verified: Bool
+}
+
 struct ManualManagementPreview: Decodable, Identifiable {
     var id: String { intent_id }
     let intent_id: String
@@ -103,6 +121,24 @@ struct ManualManagementPreview: Decodable, Identifiable {
     let observed_at: String
     let state: String
     let verified: Bool
+    let broker_response: ManualBrokerReceipt?
+    var outcomeMessage: String {
+        if verified { return "Broker state independently reconciled." }
+        if state == "rejected" { return (broker_response?.message ?? "Broker rejected this operation.") + " Resolve the reason before reviewing a new action. Nothing will be retried automatically." }
+        return (broker_response?.message ?? "Unresolved broker result.") + " Check broker readback; do not resubmit."
+    }
+}
+
+struct ManualManagementIntentStatus: Decodable {
+    let intent: ManualManagementPreview
+    let submission_attempted: Bool
+    let confirmation_expired: Bool
+    let can_review_new: Bool
+
+    var safelyUnsubmitted: Bool {
+        can_review_new && confirmation_expired && !submission_attempted
+            && ["previewed", "expired"].contains(intent.state)
+    }
 }
 
 struct OfficialManualTicketScope {
@@ -115,12 +151,16 @@ struct OfficialManualTicketPreview: Decodable {
     let state: String
     let can_submit: Bool
     let blockers: [String]
+    let can_prepare: Bool?
+    let execution_policy: String?
+    let warnings: [String]?
     let account_protection: ManualAccountProtection?
     let confirmation_limits: ManualConfirmationLimits?
 }
 
 struct ManualConfirmationLimits: Decodable {
-    let minimum_price, maximum_price, maximum_loss, maximum_margin, maximum_combined_risk: String
+    let minimum_price, maximum_price: String
+    let maximum_loss, maximum_margin, maximum_combined_risk: String?
     let fill_price_guaranteed: Bool
 }
 
@@ -194,11 +234,35 @@ extension AquaProtectionDraftPolicy {
     }
 }
 
+struct OfficialManualOrderStatus: Decodable {
+    let intent: OfficialManualOrderIntent
+    let submission_attempted, confirmation_expired, can_review_new: Bool
+    var safeToReviewNew: Bool {
+        can_review_new && (intent.state == "rejected" ||
+            (!submission_attempted && confirmation_expired && ["previewed", "expired"].contains(intent.state)))
+    }
+}
+
 struct OfficialManualOrderIntent: Decodable, Identifiable {
     var id: String { intent_id }
     let intent_id, evidence_hash, account_id, connection_id, native_account_id, expires_at, state: String
     let verified, automatic_retry, can_confirm: Bool
     let ticket: OfficialManualTicketPreview
+    let broker_response: ManualBrokerReceipt?
+    let result: ManualBrokerReadback?
+    var outcomeMessage: String {
+        if verified {
+            switch result?.state {
+            case "PENDING_VERIFIED": return "Pending order verified at the broker. It is not a confirmed fill."
+            case "FILL_AND_PROTECTION_VERIFIED": return "Broker fill and requested protection independently verified."
+            case "FILL_VERIFIED_NO_PROTECTION_REQUESTED": return "Broker fill verified. No SL/TP was requested."
+            case "FILL_VERIFIED_OUTSIDE_REVIEW_RANGE": return "Broker fill verified outside the reviewed price range. Review the actual position now; nothing will be resent."
+            default: return "Broker readback verified. Check the recorded operation details."
+            }
+        }
+        if state == "rejected" { return (broker_response?.message ?? "Broker rejected this operation.") + " Resolve the reason before reviewing a new action. Nothing will be retried automatically." }
+        return (broker_response?.message ?? "Submission/readback unresolved.") + " Check broker readback; do not resubmit."
+    }
 }
 
 struct OfficialManualSizeCalculation: Decodable {
@@ -260,5 +324,38 @@ enum ManualPartialCloseDraft {
     static func percent(quantity: Decimal, total: Decimal) -> Decimal? {
         guard total > 0, quantity > 0, quantity < total else { return nil }
         return quantity / total * 100
+    }
+}
+
+
+/// Only an explicit PRE-SUBMISSION admission response may resume review.
+/// Never retry confirmations, timeouts, generic 429s, or ambiguous mutations.
+enum ManualReviewAdmissionRecovery {
+    static func delay(for error: Error, attempt: Int, waited: Double) -> Double? {
+        let failure = error as NSError
+        guard attempt < 3, failure.domain == "APIService", failure.code == 429,
+              failure.userInfo["manual_review_retry"] as? String == "admission-only",
+              let seconds = failure.userInfo["retry_after_seconds"] as? Double,
+              seconds.isFinite, seconds > 0, seconds <= 90, waited + seconds <= 90 else { return nil }
+        return seconds
+    }
+
+    static func review<T>(operation: () async throws -> T,
+                          waiting: (Double) async -> Void = { _ in },
+                          sleep: (Double) async throws -> Void = {
+                              try await Task.sleep(nanoseconds: UInt64($0 * 1_000_000_000))
+                          }) async throws -> T {
+        var attempt = 0
+        var waited = 0.0
+        while true {
+            try Task.checkCancellation()
+            do { return try await operation() }
+            catch {
+                guard let seconds = delay(for: error, attempt: attempt, waited: waited) else { throw error }
+                attempt += 1; waited += seconds
+                await waiting(seconds)
+                try await sleep(seconds)
+            }
+        }
     }
 }

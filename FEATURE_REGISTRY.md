@@ -444,3 +444,40 @@ Owner verified317960 balance9900.69/equity9901.95/free5457.55/unrealized1.26 and
 
 ## Manage-after-Sync admission correction — November 30
 Production07:16:03 Sync returned200;07:16:18 and07:16:22 management/context returned409 while authorization/status returned200. Reproduced local cause: owner Sync spends five reads; default passive context permits at most four total rolling reads and is denied. Explicit editor open/Verify now passes interactive=true through the existing endpoint. Timed historical-editor refresh defaults false; no polling or limits increased. Shared bounded context cache still suppresses duplicate reads; current grants are rechecked and execution confirmation/reconciliation remain independent. 85 backend regressions and canonical iPhone build passed. NOT yet deployed/installed/physically accepted. This fixes editor admission after Sync, not the separate whole-sequence twenty-read contention limit. No grants/gates/broker changes.
+
+
+## OPS-20261201 — Owner physical reliability failures
+
+All owner-reported failures remain open: rejected partial-close false unresolved state; selected-account adaptive sync and capacity; Aqua Analyze rate limit; Kraken Purse stale; Kraken Business missing fields/isolation; Robinhood Sync/holdings and wrong broker text; IBKR timestamps; indicator/timeframe crashes; complete manual lifecycle/economics; Copy Trader lifecycle/mapping; RSS attribution; staged portfolio capacity; twelve-step physical acceptance. No build or synthetic test closes physical acceptance. See docs/operational-reliability-20261201/REGISTER.md and OWNER_REQUIREMENTS.md for individual requirements, evidence and affected components. No deployment, installation or live execution authorized.
+
+Final staged1/2/5synthetic results and unresolved physical/provider gates: [operational summary](docs/operational-reliability-20261201/SUMMARY.md). No deployment or installation; physical acceptance OPEN.
+
+### December 1 07:39 physical evidence correction
+
+Broker Room foreground snapshots and XAUUSD MarketDetail: physical FAIL, recovery pending. Existing controls/components retained. Scoped admission accounting, visible refresh eligibility, explicit unavailable chart/analysis and adaptive badges under local qualification; no new worker or account enrollment. Full-account refresh remains bounded at 90 seconds and is not continuous exposure monitoring. See docs/operational-reliability-20261201/PHYSICAL_FAILURE_0739.md. Crash acceptance remains OPEN.
+
+### Compatible reliability qualification (December 1)
+Explicit market-evidence response contract and one bounded foreground chart recovery prepared. Physical acceptance FAILED/OPEN. Long-run Sync starvation and cold multi-timeframe admission remain blocking; see COMPATIBLE_RELEASE.md. No execution or automation policy change.
+
+## Aqua execution receipt correction — December 2
+
+Existing New Trade and Manage Position display safe broker rejection and exact pending/fill readback status. No replacement screen or worker. Legacy decoding retained; entry-price break-even explicitly excludes costs. [Qualification](docs/aqua-execution-completion-20261202/IOS.md). Physical/live acceptance OPEN; not installed.
+
+
+## December 2 owner-manual ticket release
+Existing New Trade and Aqua manager retain exact account scope and explicit transaction confirmation. Owner fixed quantity is independent of automatic sizing/economics; missing estimates remain unavailable. Combined SL/TP permission composition repaired. Existing chart provides the existing manager over the chart, not another workspace. One coalesced normal history Sync follows verified broker result. 14 Swift tests and signed Debug build passed; physical acceptance OPEN. See docs/aqua-execution-completion-20261202/IOS.md. No automation activation.
+
+
+## December 2 fast manual ticket correction — physical acceptance FAILED/OPEN
+
+Preserves the existing Aqua ticket/editor. Adds the existing candle chart with draft SL/TP overlays, owner-chosen price tolerance shortcuts, broker-step quantity/price controls, keyboard Done, collapsed advanced sizing, exact-ticket durable recovery and account-scoped quote caching. Same-direction protection remains within the selected account. No polling timer, automatic submission, grant change or automation activation.
+
+Temporary inactive transitions preserve reviewed drafts. Actual backgrounding dismisses confirmation without deleting fields. The manual-entry host no longer drops master selection on a failed informational roster read; verified lifecycle invalidation still applies. These source-level reset paths are corrected; the exact historical screenshot transition is unproven. No December 2 app crash was present in available device crash logs.
+
+65 focused Swift tests passed. The physical-iPhone Debug compile passed. New source is not installed. Expired final confirmation now produces an explicit message instead of returning silently. Native trailing, verified dollar-profit inversion where economics are absent, protection-line dragging, sustained on-device latency and actual execution remain unqualified. Visual chart lines are drafts, never proof of broker protection. Quote freshness ages from original provider timestamps; retained candles show their actual loaded timeframe.
+
+Backend must be deployed first for /tickets/{intent_id}/status. A timed-out intent is never resent: the server must establish that it was unclaimed and its confirmation deadline expired before a new review is permitted. Owner approval is required for release and owner confirmation for every trade.
+
+## December 3 Aqua manual ticket recovery — physical acceptance OPEN
+
+`AquaTradeActivityPanel.swift` remains the existing ticket/editor. Single-account manual entry no longer loads inactive Copy Trader follower configuration. Broker specification initialization, decimal numeric controls, pending-price validation, optional protection and expandable risk/tolerance detail retained. `AquaAPIIntakeView.swift` no longer mislabels read-only intake as the manual execution gate. No new screen/worker/storage. 36 focused tests and iPhone Debug build passed; current installed f273186 failed and replacement has NOT been installed. Live acceptance remains required.

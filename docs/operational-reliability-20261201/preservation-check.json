@@ -1,0 +1,28 @@
+{
+  "backend": {
+    "head_before": "ac92ee444767352ea478713168c74465402bf750",
+    "head_now": "ac92ee444767352ea478713168c74465402bf750",
+    "missing": [],
+    "changed_preexisting": [
+      "qualification/scalability/authenticated_portfolio.py",
+      "qualification/scalability/run_linux_authenticated_pg.py",
+      "test_manual_transport_priority.py",
+      "FEATURE_REGISTRY.md",
+      "app/routers/match_trader_manual.py",
+      "app/services/match_trader/manual_context_cache.py",
+      "app/services/match_trader/manual_management.py",
+      "app/services/match_trader/readonly/api_reads.py",
+      "app/services/match_trader/readonly/transport.py",
+      "docs/audits/resource-efficiency-20261129/REGRESSION_REGISTER.md"
+    ]
+  },
+  "ios": {
+    "head_before": "2b09e2c1aefd793718d364e17af03da105b3883a",
+    "head_now": "2b09e2c1aefd793718d364e17af03da105b3883a",
+    "missing": [],
+    "changed_preexisting": [
+      "ChaseINGreen/Services/APIService+BrokerSync.swift",
+      "docs/audits/resource-efficiency-20261129/REGRESSION_REGISTER.md"
+    ]
+  }
+}

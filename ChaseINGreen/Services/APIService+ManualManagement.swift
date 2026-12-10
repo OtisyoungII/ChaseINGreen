@@ -49,6 +49,12 @@ extension APIService {
 }
 
 extension APIService {
+    func manualManagementIntentStatus(_ intent: String, account: UUID, connection: UUID,
+                                      accessToken: String) async throws -> ManualManagementIntentStatus {
+        let data = try await sendRequest(path: "/match-trader/manual-management/intents/\(intent)/status?account_id=\(account)&connection_id=\(connection)",
+            method: "GET", accessToken: accessToken, label: "manualManagementIntentStatus")
+        return try JSONDecoder().decode(ManualManagementIntentStatus.self, from: data)
+    }
     func manualManagementContext(account: UUID, connection: UUID, accessToken: String, verifySymbol: String? = nil, interactive: Bool = false) async throws -> ManualManagementContext {
         let symbolQuery = verifySymbol.map { "&verify_symbol=" + ($0.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "") } ?? ""
         let data = try await sendRequest(path: "/match-trader/manual-management/context?account_id=\(account)&connection_id=\(connection)\(symbolQuery)&interactive=\(interactive ? "true" : "false")",
@@ -65,12 +71,15 @@ extension APIService {
         return try JSONDecoder().decode(ManualManagementQualification.self, from: data)
     }
     func previewManualManagement(account: UUID, connection: UUID, action: ManualManagementAction,
-                                 target: String, symbol: String, value: String?, accessToken: String) async throws -> ManualManagementPreview {
+                                 target: String, symbol: String, value: String?, accessToken: String,
+                                 waiting: @escaping (Double) async -> Void = { _ in }) async throws -> ManualManagementPreview {
         struct Payload: Encodable { let account_id, connection_id: UUID; let action, target_id, symbol: String; let value: String? }
         let body = try JSONEncoder().encode(Payload(account_id: account, connection_id: connection,
             action: action.rawValue, target_id: target, symbol: symbol, value: value))
-        let data = try await sendRequest(path: "/match-trader/manual-management/preview", method: "POST",
-            accessToken: accessToken, body: body, label: "manualManagementPreview")
+        let data = try await ManualReviewAdmissionRecovery.review(operation: {
+            try await self.sendRequest(path: "/match-trader/manual-management/preview", method: "POST",
+                accessToken: accessToken, body: body, label: "manualManagementPreview", allowsAuthRefresh: false)
+        }, waiting: waiting)
         return try JSONDecoder().decode(ManualManagementPreview.self, from: data)
     }
     func confirmManualManagement(_ preview: ManualManagementPreview, account: UUID, connection: UUID,
@@ -94,6 +103,7 @@ extension APIService {
         struct Payload: Encodable {
             let account_id, connection_id: UUID
             let symbol, side, quantity, order_type, stop: String
+            let execution_policy = "OWNER_MANUAL"
             let take_profit, activation_price, pending_id: String?
         }
         let body = try JSONEncoder().encode(Payload(account_id: scope.accountID, connection_id: scope.connectionID,
@@ -107,10 +117,12 @@ extension APIService {
                                      quantity: String, orderType: String, stop: String, target: String?,
                                      activation: String?, pendingID: String?, accessToken: String,
                                      priceMove: String? = nil, maximumLoss: String? = nil,
-                                     maximumMargin: String? = nil) async throws -> OfficialManualOrderIntent {
+                                     maximumMargin: String? = nil,
+                                     waiting: @escaping (Double) async -> Void = { _ in }) async throws -> OfficialManualOrderIntent {
         struct Payload: Encodable {
             let account_id, connection_id: UUID
             let symbol, side, quantity, order_type, stop: String
+            let execution_policy = "OWNER_MANUAL"
             let take_profit, activation_price, pending_id: String?
             let price_move, maximum_loss, maximum_margin: String?
         }
@@ -118,14 +130,22 @@ extension APIService {
             symbol: symbol, side: side, quantity: quantity, order_type: orderType, stop: stop,
             take_profit: target, activation_price: activation, pending_id: pendingID,
             price_move: priceMove, maximum_loss: maximumLoss, maximum_margin: maximumMargin))
-        let data = try await sendRequest(path: "/match-trader/manual-management/ticket-prepare", method: "POST",
-            accessToken: accessToken, body: body, label: "officialManualTicketPreview")
+        let data = try await ManualReviewAdmissionRecovery.review(operation: {
+            try await self.sendRequest(path: "/match-trader/manual-management/ticket-prepare", method: "POST",
+                accessToken: accessToken, body: body, label: "officialManualTicketPreview", allowsAuthRefresh: false)
+        }, waiting: waiting)
         return try JSONDecoder().decode(OfficialManualOrderIntent.self, from: data)
     }
 }
 
 
 extension APIService {
+    func officialOrderStatus(_ intent: OfficialManualOrderIntent, scope: OfficialManualTicketScope,
+                             accessToken: String) async throws -> OfficialManualOrderStatus {
+        let data = try await sendRequest(path: "/match-trader/manual-management/tickets/\(intent.id)/status?account_id=\(scope.accountID)&connection_id=\(scope.connectionID)",
+            method: "GET", accessToken: accessToken, label: "officialOrderDurableStatus")
+        return try JSONDecoder().decode(OfficialManualOrderStatus.self, from: data)
+    }
     func unresolvedOfficialOrders(scope: OfficialManualTicketScope, accessToken: String) async throws -> [OfficialManualOrderIntent] {
         let data = try await sendRequest(path: "/match-trader/manual-management/tickets/unresolved?account_id=\(scope.accountID)&connection_id=\(scope.connectionID)",
             method: "GET", accessToken: accessToken, label: "unresolvedOfficialOrders")
@@ -180,5 +200,25 @@ extension APIService {
         }
         let data = try await sendRequest(path: "/match-trader/manual-management/batches/\(batch.id)/\(reconcileOnly ? "reconcile" : "confirm")", method: "POST", accessToken: accessToken, body: try JSONEncoder().encode(payload), label: "manualBatchResult", allowsAuthRefresh: reconcileOnly)
         return try JSONDecoder().decode(ManualBatchClose.self, from: data)
+    }
+}
+
+
+extension APIService {
+    /// One coalesced read-only history/position synchronization after verified owner execution.
+    /// A display refresh failure never changes the already received broker result or resends a mutation.
+    func refreshAfterVerifiedAquaAction(account: UUID, accessToken: String) async -> String? {
+        do {
+            let result = try await fullSyncMatchTrader(
+                MatchTraderSyncRequest(broker: "Aqua Funding", accountId: account.uuidString, symbols: []), accessToken: accessToken)
+            guard result.success == true else { return "Broker result verified; account/history refresh is pending." }
+            await MainActor.run {
+                LedgerTruthRevision.advance()
+                AppRefreshCoordinator.shared.invalidateLedgerTruth()
+                TradingCalendarViewModel.invalidateLedgerTruth()
+                NotificationCenter.default.post(name: .ledgerTruthDidChange, object: nil)
+            }
+            return nil
+        } catch { return "Broker result verified; account/history refresh is pending. No transaction was retried." }
     }
 }

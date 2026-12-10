@@ -1305,6 +1305,9 @@ final class APIService {
 
         var request = URLRequest(url: url)
         request.httpMethod = method
+        if path == "/pre-trade/context" || path == "/trade-opportunities/analyze" {
+            request.setValue("2", forHTTPHeaderField: "X-CIG-Market-Evidence")
+        }
         let clientMetadata = await MainActor.run { ProductAnalytics.metadata() }
         if let data = try? JSONSerialization.data(withJSONObject: clientMetadata),
            let header = String(data: data, encoding: .utf8) {
@@ -1410,6 +1413,12 @@ final class APIService {
                 ?? "Server returned status code \(httpResponse.statusCode)"
 
             var userInfo: [String: Any] = [NSLocalizedDescriptionKey: message]
+            if let seconds = MarketReadRecoveryPolicy.retryAfter(httpResponse.value(forHTTPHeaderField: "Retry-After")) {
+                userInfo["retry_after_seconds"] = seconds
+            }
+            if httpResponse.value(forHTTPHeaderField: "X-Manual-Review-Retry") == "admission-only" {
+                userInfo["manual_review_retry"] = "admission-only"
+            }
             if let state = safeError?.availability { userInfo["availability_state"] = state }
             if let status = safeError?.status {
                 userInfo["server_status"] = status

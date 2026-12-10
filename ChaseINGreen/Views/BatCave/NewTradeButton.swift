@@ -14,6 +14,8 @@ struct NewTradeButton: View {
                 .sheet(isPresented: $showing) {
                     ExistingManualTicketRoute(accessToken: accessToken, initialAccountID: accountID, initialSymbol: symbol)
                         .id(session.sessionGeneration)
+                        .presentationDetents([.medium, .large])
+                        .presentationDragIndicator(.visible)
                 }
         }
     }
@@ -32,6 +34,7 @@ private struct ExistingManualTicketRoute: View {
     @State private var selectedSymbol: String?
     @State private var opened = false
     @State private var initialized = false
+    @State private var loadedInstrumentAccountID: UUID?
     @State private var busy = false
     @State private var message: String?
     private var account: BrokerAccountResponse? { accounts.first { $0.id == accountID } }
@@ -86,6 +89,9 @@ private struct ExistingManualTicketRoute: View {
             } catch { message = "Account list unavailable. Close and retry; no order was submitted." }
         }
         .task(id: accountID) {
+            // SwiftUI may restart a task after a temporary presentation interruption.
+            // Do not replace an already resolved ticket for the same account.
+            if loadedInstrumentAccountID == accountID, !instruments.isEmpty { return }
             opened = false; instruments = []; selectedSymbol = nil
             guard let account, let connection = account.brokerConnectionId else { return }
             let id = account.id, generation = session.sessionGeneration
@@ -96,6 +102,7 @@ private struct ExistingManualTicketRoute: View {
                     accessToken: accessToken, forceRefresh: false, canonicalAccountID: id, connectionID: connection)
                 guard !Task.isCancelled, accountID == id, session.isCurrentSession(generation) else { return }
                 instruments = result.instruments ?? []
+                loadedInstrumentAccountID = id
                 if let initialSymbol, instruments.contains(where: { $0.symbol == initialSymbol }) {
                     selectedSymbol = initialSymbol; opened = initialAccountID == id
                 }
