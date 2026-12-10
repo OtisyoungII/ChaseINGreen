@@ -33,7 +33,7 @@ struct AdminUserDetailView: View {
 
     #if os(iOS)
         return field
-            .textInputAutocapitalization(.never)
+            .appInputCapitalization(.never)
             .autocorrectionDisabled()
     #else
         return field
@@ -46,7 +46,7 @@ struct AdminUserDetailView: View {
 
     #if os(iOS)
         return field
-            .textInputAutocapitalization(.never)
+            .appInputCapitalization(.never)
             .autocorrectionDisabled()
     #else
         return field
@@ -101,7 +101,7 @@ struct AdminUserDetailView: View {
         }
         .navigationTitle("User Control")
         #if os(iOS)
-        .navigationBarTitleDisplayMode(.inline)
+        .appInlineNavigationTitle()
         #endif
     }
 

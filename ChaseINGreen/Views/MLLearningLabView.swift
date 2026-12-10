@@ -47,7 +47,7 @@ struct MLLearningLabView: View {
         }
         .navigationTitle("ML Learning Lab")
         #if os(iOS)
-        .navigationBarTitleDisplayMode(.inline)
+        .appInlineNavigationTitle()
         #endif
         .task { await load() }
         .refreshable { await load() }

@@ -40,7 +40,7 @@ struct MarketIntelligenceExplanationButton: View {
             }
             .background(AppTheme.deepBlack)
             .navigationTitle(explanation.displayName)
-            .navigationBarTitleDisplayMode(.inline)
+            .appInlineNavigationTitle()
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { isPresented = false } }
             }

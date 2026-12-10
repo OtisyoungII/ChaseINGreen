@@ -64,7 +64,7 @@ struct BrokerAccountsView: View {
         }
         .navigationTitle("Broker Accounts")
         #if os(iOS)
-        .navigationBarTitleDisplayMode(.inline)
+        .appInlineNavigationTitle()
         .toolbarBackground(.hidden, for: .navigationBar)
         #endif
         .toolbar {
@@ -788,7 +788,7 @@ private struct BrokerAccountDetailSheet: View {
             }
             .navigationTitle("Account Details")
 #if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
+            .appInlineNavigationTitle()
 #endif
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {

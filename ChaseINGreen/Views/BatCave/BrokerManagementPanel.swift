@@ -1363,7 +1363,7 @@ struct BrokerManagementPanel: View {
                 .focused($focusedKrakenField, equals: "name")
                 .submitLabel(.done)
                 .onSubmit { focusedKrakenField = nil }
-                .textInputAutocapitalization(.words).autocorrectionDisabled()
+                .appInputCapitalization(.words).autocorrectionDisabled()
                 .padding(12).foregroundStyle(.black).background(.white, in: RoundedRectangle(cornerRadius: 12))
             Text("Classification").font(.subheadline.bold())
             Picker("Classification", selection: draftBinding(.classification)) {
@@ -1377,14 +1377,14 @@ struct BrokerManagementPanel: View {
                 .focused($focusedKrakenField, equals: "key")
                 .submitLabel(.done)
                 .onSubmit { focusedKrakenField = nil }
-                .textInputAutocapitalization(.never).autocorrectionDisabled().privacySensitive()
+                .appInputCapitalization(.never).autocorrectionDisabled().privacySensitive()
                 .padding(12).foregroundStyle(.black).background(.white, in: RoundedRectangle(cornerRadius: 12))
             Text("Private Key").font(.subheadline.bold())
             SecureField("", text: draftBinding(.secret), prompt: Text("Paste Kraken private key").foregroundColor(.gray))
                 .focused($focusedKrakenField, equals: "secret")
                 .submitLabel(.done)
                 .onSubmit { focusedKrakenField = nil }
-                .textInputAutocapitalization(.never).autocorrectionDisabled().privacySensitive()
+                .appInputCapitalization(.never).autocorrectionDisabled().privacySensitive()
                 .padding(12).foregroundStyle(.black).background(.white, in: RoundedRectangle(cornerRadius: 12))
             Text("Draft stays in memory while you copy credentials. It clears after 15 minutes without editing, cancellation, logout or successful registration. Nothing is saved on this device.")
                 .font(.caption).foregroundStyle(.secondary)

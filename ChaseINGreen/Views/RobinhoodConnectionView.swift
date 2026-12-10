@@ -1,5 +1,9 @@
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 /// Official Crypto surface only; product access is enforced independently on the server.
 struct RobinhoodConnectionView: View {
@@ -155,7 +159,12 @@ struct RobinhoodConnectionView: View {
                     Text("Public key").font(.headline)
                     Text(publicKey.base64).font(.system(.caption, design: .monospaced)).textSelection(.enabled)
                     Button("Copy Public Key") {
+                        #if canImport(UIKit)
                         UIPasteboard.general.setItems([[UIPasteboard.typeAutomatic: publicKey.base64]], options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(600)])
+                        #elseif canImport(AppKit)
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(publicKey.base64, forType: .string)
+                        #endif
                         message = "Public key copied. Paste it into Robinhood’s Public key field."
                     }
                     Text("This is safe to provide to Robinhood. Chase keeps the private signing key protected.")
@@ -178,7 +187,7 @@ struct RobinhoodConnectionView: View {
             case .apiKey:
                 TextField("Connection name", text: $name)
                 SecureField("Robinhood API key", text: $apiKey)
-                    .textContentType(nil).textInputAutocapitalization(.never).autocorrectionDisabled().privacySensitive()
+                    .textContentType(nil).appInputCapitalization(.never).autocorrectionDisabled().privacySensitive()
                 Text("Enter the API key Robinhood issued. Chase will securely pair it with the protected key generated on this iPhone.")
                     .font(.caption).foregroundStyle(.secondary)
                 Button("Connect Robinhood") { Task { await save() } }

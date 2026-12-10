@@ -228,7 +228,7 @@ struct AdvancedAdminOperationsView: View {
         .background(AppTheme.cardBlack)
         .foregroundStyle(AppTheme.primaryText)
         .navigationTitle("Advanced Operations")
-        .navigationBarTitleDisplayMode(.inline)
+        .appInlineNavigationTitle()
         .onAppear { visible = true }
         .onDisappear { visible = false }
         .task(id: scenePhase) {

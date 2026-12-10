@@ -205,7 +205,7 @@ struct TradeEntrySheet: View {
             }
             .navigationTitle("Quick Trade Entry")
             #if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
+            .appInlineNavigationTitle()
             #endif
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {

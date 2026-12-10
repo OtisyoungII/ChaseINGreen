@@ -118,7 +118,7 @@ struct ManualPositionManagementView: View {
                 }
             } else { ContentUnavailableView("Admin access required", systemImage: "lock") }
         }
-        .navigationTitle("Manage live exposure").navigationBarTitleDisplayMode(.inline)
+        .navigationTitle("Manage live exposure").appInlineNavigationTitle()
         .sheet(item: $preview) { item in confirmation(item) }
         .sheet(item: $authorizationPreview) { item in authorizationConfirmation(item) }
         .confirmationDialog("Revoke manual authorization for Aqua \(account.accountId)?", isPresented: $showRevokeAuthorization, titleVisibility: .visible) {
@@ -160,7 +160,7 @@ struct ManualPositionManagementView: View {
                 start { await checkAuthorization() }
             }
         }
-        .toolbar { ToolbarItemGroup(placement: .keyboard) { Spacer(); Button("Done") { UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil) } } }
+        .toolbar { ToolbarItemGroup(placement: .keyboard) { Spacer(); Button("Done") { AppKeyboard.dismiss() } } }
     }
 
     @ViewBuilder
@@ -203,7 +203,7 @@ struct ManualPositionManagementView: View {
             Text("Stop loss and take profit will be reviewed together at broker precision.")
         } else if action.needsValue {
             TextField(action == .partial ? "Exact quantity to close" : "Protection price", text: $value)
-                .textFieldStyle(.roundedBorder).keyboardType(.decimalPad)
+                .textFieldStyle(.roundedBorder).appDecimalKeyboard()
         }
         if action == .breakEven {
             Text("Stop at recorded entry price; fees, gaps and slippage can still produce a loss.").font(.caption)
@@ -279,7 +279,7 @@ struct ManualPositionManagementView: View {
                     }.buttonStyle(.borderedProminent).disabled(busy || submitted.contains(item.id) || !permitted || authorizationState?.management_enabled != true || !ManualPositionManagementPolicy.authorized(action: item.action, grants: authorizationState?.actions) || context?.actions[item.action] != true)
                     Button("Cancel", role: .cancel) { preview = nil }.buttonStyle(.bordered)
                 }.padding()
-            }.navigationTitle("Review action").navigationBarTitleDisplayMode(.inline)
+            }.navigationTitle("Review action").appInlineNavigationTitle()
         }
     }
 
@@ -310,7 +310,7 @@ struct ManualPositionManagementView: View {
                         .buttonStyle(.borderedProminent).disabled(busy || !permitted || submitted.contains(item.id) || context?.actions[item.operation] != true)
                     Button("Cancel", role: .cancel) { batchPreview = nil }.buttonStyle(.bordered)
                 }.padding()
-            }.navigationTitle("Review action").navigationBarTitleDisplayMode(.inline)
+            }.navigationTitle("Review action").appInlineNavigationTitle()
         }
     }
     @MainActor private func submitBatch(_ item: ManualBatchClose, reconcileOnly: Bool) async {
@@ -343,7 +343,7 @@ struct ManualPositionManagementView: View {
                     }.buttonStyle(.borderedProminent).disabled(busy || !permitted)
                     Button("Cancel", role: .cancel) { authorizationPreview = nil }.buttonStyle(.bordered)
                 }.padding()
-            }.navigationTitle("Review authorization").navigationBarTitleDisplayMode(.inline)
+            }.navigationTitle("Review authorization").appInlineNavigationTitle()
         }
     }
     @MainActor private func checkAuthorization(revoke: Bool = false) async {

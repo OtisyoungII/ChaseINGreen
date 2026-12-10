@@ -137,7 +137,7 @@ struct CopyTraderQualificationView: View {
                     }
                 }
             } else { ContentUnavailableView("Admin qualification access required", systemImage: "lock") }
-        }.navigationTitle("Copy Trader").navigationBarTitleDisplayMode(.inline)
+        }.navigationTitle("Copy Trader").appInlineNavigationTitle()
             .onChange(of: available.map(\.id)) { _, ids in
                 if let selected = master, !ids.contains(selected) { master = nil; followers = [] }
                 followers = followers.intersection(Set(ids))
@@ -159,7 +159,7 @@ struct CopyTraderQualificationView: View {
                 }
             }
             .onDisappear { invalidate() }
-            .toolbar { ToolbarItemGroup(placement: .keyboard) { Spacer(); Button("Done") { UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil) } } }
+            .toolbar { ToolbarItemGroup(placement: .keyboard) { Spacer(); Button("Done") { AppKeyboard.dismiss() } } }
     }
     private var combinedRisk: String {
         let values: [Decimal] = previews.values.compactMap { preview in

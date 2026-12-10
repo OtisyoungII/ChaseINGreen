@@ -70,7 +70,7 @@ struct AdminAutoTraderView: View {
                     NavigationLink("Trade Intelligence") { TradeIntelligenceCenterView(accessToken: accessToken) }
                 }
                 Section("Advanced") { NavigationLink("Evidence, source coverage & watch preferences") { AdvancedAdminOperationsView(accessToken: accessToken) } }
-            }.navigationTitle("Auto Trader").navigationBarTitleDisplayMode(.inline)
+            }.navigationTitle("Auto Trader").appInlineNavigationTitle()
                 .onAppear { visible = true }.onDisappear { visible = false }
                 .task(id: scenePhase) {
                     guard scenePhase == .active else { return }
@@ -211,7 +211,7 @@ struct AdminAccountDetailView: View {
                     ForEach(account.asset_balances + account.risk) { m in Text("\(m.name): \(m.formatted) · \(m.state)") }
                 }
             }
-        }.navigationTitle(AdminNavigationPresentation.account(account)).navigationBarTitleDisplayMode(.inline)
+        }.navigationTitle(AdminNavigationPresentation.account(account)).appInlineNavigationTitle()
     }
 }
 

@@ -175,7 +175,7 @@ struct MarketDetailView: View {
             }
         }
         #if os(iOS)
-        .navigationBarTitleDisplayMode(.inline)
+        .appInlineNavigationTitle()
         .toolbarBackground(.hidden, for: .navigationBar)
         #endif
         .productAnalytics("chart_workspace_viewed", accessToken: accessToken)
@@ -231,7 +231,7 @@ struct MarketDetailView: View {
                 .presentationDragIndicator(.visible)
             }
         }
-        .fullScreenCover(isPresented: $isChartExpanded) {
+        .appExpandedChart(isPresented: $isChartExpanded) {
             expandedChartWorkspace
                 .sheet(item: $managementAccount) { account in
                     if let connection = account.brokerConnectionId.flatMap(UUID.init(uuidString:)) {
@@ -1186,8 +1186,8 @@ private struct MarketPlanningSection: View {
                     Text("Open an instrument from a selected account to retain its account context. Account-specific sizing is unavailable without that identity.").font(.caption)
                 } else {
                     Picker("Plan direction", selection: $side) { Text("Buy").tag("buy"); Text("Sell").tag("sell") }.pickerStyle(.segmented)
-                    TextField("Planned entry price", text: $entry).keyboardType(.decimalPad)
-                    TextField("Invalidation / stop price", text: $stop).keyboardType(.decimalPad)
+                    TextField("Planned entry price", text: $entry).appDecimalKeyboard()
+                    TextField("Invalidation / stop price", text: $stop).appDecimalKeyboard()
                     Button(busy ? "Calculating…" : "Calculate preview") { Task { await calculate() } }
                         .disabled(busy || !validPrices)
                 }

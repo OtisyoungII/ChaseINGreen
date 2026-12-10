@@ -38,12 +38,12 @@ struct CopyEntryReviewSection: View {
                         Text("Market").tag("MARKET"); Text("Limit").tag("LIMIT"); Text("Stop").tag("STOP")
                     }.pickerStyle(.segmented)
                     Toggle("Use follower / master quantity ratio", isOn: draftBinding(account.id, \.proportional))
-                    TextField(drafts[account.id]?.proportional == true ? "Quantity ratio" : "Fixed quantity", text: draftBinding(account.id, \.quantity)).keyboardType(.decimalPad)
+                    TextField(drafts[account.id]?.proportional == true ? "Quantity ratio" : "Fixed quantity", text: draftBinding(account.id, \.quantity)).appDecimalKeyboard()
                     if drafts[account.id]?.orderType != "MARKET" {
-                        TextField("Entry price", text: draftBinding(account.id, \.activation)).keyboardType(.decimalPad)
+                        TextField("Entry price", text: draftBinding(account.id, \.activation)).appDecimalKeyboard()
                     }
-                    TextField("Stop loss price", text: draftBinding(account.id, \.stop)).keyboardType(.decimalPad)
-                    TextField("Take profit price (optional)", text: draftBinding(account.id, \.target)).keyboardType(.decimalPad)
+                    TextField("Stop loss price", text: draftBinding(account.id, \.stop)).appDecimalKeyboard()
+                    TextField("Take profit price (optional)", text: draftBinding(account.id, \.target)).appDecimalKeyboard()
                     Text("Chase currently requires a stop loss for entry risk qualification. This is application policy, not a general Aqua requirement.").font(.caption)
                 }
             }

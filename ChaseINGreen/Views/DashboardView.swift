@@ -489,7 +489,7 @@ struct DashboardView: View {
         }
         .navigationTitle("Trade Home")
         #if os(iOS)
-        .navigationBarTitleDisplayMode(.inline)
+        .appInlineNavigationTitle()
         #endif
         .toolbar {
             ToolbarItem(placement: trailingToolbarPlacement) {
@@ -1888,7 +1888,7 @@ struct DashboardView: View {
 
     #if os(iOS)
         return field
-            .textInputAutocapitalization(.characters)
+            .appInputCapitalization(.characters)
             .autocorrectionDisabled()
             .submitLabel(.search)
     #else

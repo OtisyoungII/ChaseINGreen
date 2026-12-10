@@ -25,7 +25,7 @@ struct AquaAPIIntakeView: View {
                     SecureField("Official API key", text: $key)
                         .textContentType(.password)
                         .focused($enteringKey)
-                        .textInputAutocapitalization(.never)
+                        .appInputCapitalization(.never)
                         .submitLabel(.done)
                         .onSubmit { enteringKey = false }
                         .autocorrectionDisabled()
@@ -62,7 +62,7 @@ struct AquaAPIIntakeView: View {
                     if namingAvailable, row.canNameAccount, let accountID = row.canonical_account_id {
                         Text("Account display name").font(.subheadline.bold())
                         TextField("Example: Aqua Evaluation", text: Binding(get: { accountNames[accountID] ?? "" }, set: { accountNames[accountID] = $0 }))
-                            .textInputAutocapitalization(.words)
+                            .appInputCapitalization(.words)
                             .autocorrectionDisabled()
                             .accessibilityLabel("Account display name")
                         Text("Match-Trader’s Token Name is set on its website when you create the API token. This nickname names your account in ChaseInGreen only; it does not rename that token.")
@@ -109,7 +109,7 @@ struct AquaAPIIntakeView: View {
             }
         }
         .navigationTitle("Aqua API connection")
-        .navigationBarTitleDisplayMode(.inline)
+        .appInlineNavigationTitle()
         .scrollDismissesKeyboard(.interactively)
         .toolbar { ToolbarItemGroup(placement: .keyboard) { Spacer(); Button("Done") { enteringKey = false } } }
         .overlay { if scenePhase != .active { Color.black.ignoresSafeArea().overlay { Text("ChaseInGreen").foregroundStyle(.white) } } }

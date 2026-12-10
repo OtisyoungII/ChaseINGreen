@@ -57,7 +57,7 @@ struct TradeDashboardView: View {
             }
             .navigationTitle("Trades")
             #if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
+            .appInlineNavigationTitle()
             .toolbarBackground(.hidden, for: .navigationBar)
             #endif
             .toolbar {

@@ -1421,28 +1421,28 @@ struct TradingWorkspaceView: View {
 
                 TextField("Quantity", text: $krakenQuantity)
                 #if os(iOS)
-                    .keyboardType(.decimalPad)
+                    .appDecimalKeyboard()
                 #endif
                     .textFieldStyle(.roundedBorder)
                     .onChange(of: krakenQuantity) { clearKrakenPreview() }
                 if krakenOrderType == "limit" {
                     TextField("Limit price", text: $krakenLimitPrice)
                 #if os(iOS)
-                        .keyboardType(.decimalPad)
+                        .appDecimalKeyboard()
                 #endif
                         .textFieldStyle(.roundedBorder)
                         .onChange(of: krakenLimitPrice) { clearKrakenPreview() }
                 } else if krakenOrderType != "market" {
                     TextField("Trigger price", text: $krakenTriggerPrice)
                     #if os(iOS)
-                        .keyboardType(.decimalPad)
+                        .appDecimalKeyboard()
                     #endif
                         .textFieldStyle(.roundedBorder)
                         .onChange(of: krakenTriggerPrice) { clearKrakenPreview() }
                     if krakenOrderType.hasSuffix("-limit") {
                         TextField("Secondary limit price", text: $krakenSecondaryPrice)
                     #if os(iOS)
-                            .keyboardType(.decimalPad)
+                            .appDecimalKeyboard()
                     #endif
                             .textFieldStyle(.roundedBorder)
                             .onChange(of: krakenSecondaryPrice) { clearKrakenPreview() }
@@ -2857,7 +2857,7 @@ private struct KrakenManageTradePreviewSheet: View {
                 }
             }
             .navigationTitle("Kraken holding")
-            .navigationBarTitleDisplayMode(.inline)
+            .appInlineNavigationTitle()
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }

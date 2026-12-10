@@ -50,10 +50,14 @@ struct BrokerRoomView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background { BrokerRoomEnvironment(accent: broker.accent).ignoresSafeArea() }
+        #if os(iOS)
         .toolbarColorScheme(.dark, for: .navigationBar)
+        #endif
         .navigationTitle("Batcave")
-        .navigationBarTitleDisplayMode(.inline)
+        .appInlineNavigationTitle()
+        #if os(iOS)
         .toolbarBackground(.hidden, for: .navigationBar)
+        #endif
         .navigationBarBackButtonHidden(expanded)
         .simultaneousGesture(DragGesture(minimumDistance: 24).onEnded { gesture in
             if expanded && gesture.startLocation.x < 24 && gesture.translation.width > 70
@@ -63,14 +67,14 @@ struct BrokerRoomView: View {
         })
         .toolbar {
             if expanded {
-                ToolbarItem(placement: .topBarLeading) {
+                ToolbarItem(placement: AppToolbar.leading) {
                     Button { animate { expanded = false } } label: {
                         Label("Back", systemImage: "chevron.left")
                     }.accessibilityIdentifier("broker-room-back")
                 }
             }
             if permitted && ManualPositionManagementPolicy.permits(session.capabilityProfile) {
-                ToolbarItem(placement: .bottomBar) {
+                ToolbarItem(placement: AppToolbar.secondary) {
                     NavigationLink {
                         CopyTraderQualificationView(accounts: accounts.filter { eligible($0, provider: "matchtrader") }, accessToken: accessToken)
                     } label: { Label("Copy Trader · qualification", systemImage: "arrow.triangle.branch") }
@@ -79,7 +83,7 @@ struct BrokerRoomView: View {
                 }
             }
             if permitted {
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: AppToolbar.trailing) {
                     Menu {
                         Button("All Positions · Universal", systemImage: "globe") { showingUniversal = true }
                         if internalAccess {
@@ -347,7 +351,7 @@ struct BrokerRoomView: View {
                     onProviderSelected: { _ in }, onAccountSelected: { _, _, _ in },
                     onConnectionDisconnected: { _, _ in }, onSyncComplete: { await load(force: true) }
                 ).padding()
-            }.navigationTitle("Broker Management").navigationBarTitleDisplayMode(.inline)
+            }.navigationTitle("Broker Management").appInlineNavigationTitle()
         } label: { Label("Connect / manage broker", systemImage: "link") }
         NavigationLink { BrokerAccountsView(accessToken: accessToken, initialBroker: BrokerPreset.from(item.rawValue)) } label: { Label("Account records & settings", systemImage: "building.columns") }
         Text("Connection capability does not grant execution authority. Existing trade confirmation and authorization remain required.")
@@ -607,7 +611,7 @@ struct BrokerRoomView: View {
             }
         }
         .navigationTitle("Universal")
-        .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { showingUniversal = false } } }
+        .toolbar { ToolbarItem(placement: AppToolbar.trailing) { Button("Done") { showingUniversal = false } } }
     }
 
     @MainActor private func refreshSelectedAccount() async {

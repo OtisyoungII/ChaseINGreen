@@ -1749,14 +1749,14 @@ struct AquaMarketEntrySheet: View {
                         Text("Market").tag("MARKET"); Text("Pending limit").tag("LIMIT"); Text("Pending stop").tag("STOP")
                     }
                     HStack {
-                        TextField("Quantity / volume", text: $volumeText).keyboardType(.decimalPad).focused($numericInputFocused)
+                        TextField("Quantity / volume", text: $volumeText).appDecimalKeyboard().focused($numericInputFocused)
                         if let step = ticketInstrument.volumeStep, step > 0 {
                             Button("−") { adjustTicketNumber($volumeText, by: -step) }.accessibilityLabel("Decrease quantity")
                             Button("+") { adjustTicketNumber($volumeText, by: step) }.accessibilityLabel("Increase quantity")
                         }
                     }.buttonStyle(.bordered)
                     if officialOrderType != "MARKET" {
-                        TextField("Activation price", text: $activationText).keyboardType(.decimalPad).focused($numericInputFocused)
+                        TextField("Activation price", text: $activationText).appDecimalKeyboard().focused($numericInputFocused)
                         Button("Use current entry reference") { seedTicketActivation() }.buttonStyle(.bordered)
                         if !pendingID.isEmpty { Text("Amending selected pending order").font(.caption) }
                     }
@@ -1774,7 +1774,7 @@ struct AquaMarketEntrySheet: View {
                         Text("Account-currency risk").tag("DOLLAR_RISK")
                     }
                     TextField(sizingMode == "FIXED" ? "Requested quantity" : sizingMode == "EQUITY_RISK" ? "Risk percentage" : "Risk amount in account currency", text: $sizingAmount)
-                        .keyboardType(.decimalPad)
+                        .appDecimalKeyboard()
                     Button("Calculate Size") { calculateOfficialSize(scope) }
                         .buttonStyle(.bordered).disabled(isWorking || stopLossText.isEmpty || sizingAmount.isEmpty || !ManualPositionManagementPolicy.permits(manualSession.capabilityProfile))
                     if let sizingMessage { Text(sizingMessage).font(.caption) }
@@ -1782,7 +1782,7 @@ struct AquaMarketEntrySheet: View {
                 } }
                 Section { DisclosureGroup("Confirmation tolerances") {
                     if officialOrderType == "MARKET" {
-                        TextField("Allowed price movement", text: $confirmationPriceMove).keyboardType(.decimalPad).focused($numericInputFocused)
+                        TextField("Allowed price movement", text: $confirmationPriceMove).appDecimalKeyboard().focused($numericInputFocused)
                         HStack {
                             Button("Exact") { confirmationPriceMove = "0" }
                             ForEach([0.01, 0.05, 0.1], id: \.self) { percent in
@@ -1793,8 +1793,8 @@ struct AquaMarketEntrySheet: View {
                             Text("Exact-price mode: any price movement will stop submission and require a new review.").font(.caption).foregroundStyle(.orange)
                         }
                     }
-                    TextField("Maximum modeled loss in account currency", text: $confirmationMaximumLoss).keyboardType(.decimalPad)
-                    TextField("Maximum required margin in account currency", text: $confirmationMaximumMargin).keyboardType(.decimalPad)
+                    TextField("Maximum modeled loss in account currency", text: $confirmationMaximumLoss).appDecimalKeyboard()
+                    TextField("Maximum required margin in account currency", text: $confirmationMaximumMargin).appDecimalKeyboard()
                     Text("Zero requires an unchanged quote. Choose your acceptable movement before review. This is not a guaranteed fill price.").font(.caption)
                 }
                 }
@@ -1855,7 +1855,7 @@ struct AquaMarketEntrySheet: View {
                         DisclosureGroup("Technical evidence") { Text("Evidence hash \(p.evidence_hash)").font(.caption2).textSelection(.enabled) }
                     }
                 }
-            }.navigationTitle("Manual order ticket").navigationBarTitleDisplayMode(.inline)
+            }.navigationTitle("Manual order ticket").appInlineNavigationTitle()
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } }
                     ToolbarItemGroup(placement: .keyboard) { Spacer(); Button("Done") { endTicketEditing() } }
@@ -1950,7 +1950,7 @@ struct AquaMarketEntrySheet: View {
 
     private func endTicketEditing() {
         numericInputFocused = false
-        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        AppKeyboard.dismiss()
     }
 
     private func adjustTicketNumber(_ field: Binding<String>, by increment: Double) {
@@ -1964,7 +1964,7 @@ struct AquaMarketEntrySheet: View {
     private func ticketProtection(_ title: String, value: Binding<String>, stop: Bool) -> some View {
         VStack(alignment: .leading) {
             HStack {
-                TextField("\(title) · optional", text: value).keyboardType(.decimalPad).focused($numericInputFocused)
+                TextField("\(title) · optional", text: value).appDecimalKeyboard().focused($numericInputFocused)
                 if let precision = ticketInstrument.pricePrecision, (0...8).contains(precision) {
                     let tick = pow(10.0, -Double(precision))
                     Button("−") { adjustTicketNumber(value, by: -tick) }.buttonRepeatBehavior(.enabled).accessibilityLabel("Decrease \(title)")
@@ -2908,7 +2908,7 @@ private struct AquaPositionManagementSheet: View {
                             "Stop Loss",
                             text: protectionPriceBinding(stop: true)
                         )
-                        .keyboardType(.decimalPad)
+                        .appDecimalKeyboard()
                         .appTextField()
                         .focused($protectionFieldFocused)
                         .submitLabel(.done)
@@ -2925,7 +2925,7 @@ private struct AquaPositionManagementSheet: View {
                             "Take Profit",
                             text: protectionPriceBinding(stop: false)
                         )
-                        .keyboardType(.decimalPad)
+                        .appDecimalKeyboard()
                         .appTextField()
                         .focused($protectionFieldFocused)
                         .submitLabel(.done)
@@ -3057,7 +3057,7 @@ private struct AquaPositionManagementSheet: View {
 
                 Section("Reduce Position") {
                     if officialReview != nil {
-                        TextField("Exact quantity to close", text: $exactCloseQuantity).keyboardType(.decimalPad)
+                        TextField("Exact quantity to close", text: $exactCloseQuantity).appDecimalKeyboard()
                         Text("Minimum, step and remaining quantity are checked against fresh account-specific provider evidence.").font(.caption)
                     }
                     if partialCloseChoices.isEmpty {

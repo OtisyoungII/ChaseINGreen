@@ -43,7 +43,7 @@ struct TradeIntelligenceCenterView: View {
         }
         .navigationTitle("Trade Intelligence")
         #if os(iOS)
-        .navigationBarTitleDisplayMode(.inline)
+        .appInlineNavigationTitle()
         #endif
         .task { await load() }
         .refreshable { await load() }

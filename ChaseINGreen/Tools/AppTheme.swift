@@ -8,6 +8,8 @@
 import SwiftUI
 #if os(iOS)
 import UIKit
+#elseif os(macOS)
+import AppKit
 #endif
 
 enum AppKeyboard {
@@ -19,6 +21,8 @@ enum AppKeyboard {
             from: nil,
             for: nil
         )
+        #elseif os(macOS)
+        NSApp.keyWindow?.makeFirstResponder(nil)
         #endif
     }
 }
@@ -178,5 +182,72 @@ extension View {
 
     func appTextField() -> some View {
         modifier(AppTextFieldStyle())
+    }
+}
+
+// Native desktop uses hardware text input and window titles; iOS retains its
+// original keyboard and navigation behavior. These helpers carry no trade state.
+enum AppInputCapitalization { case never, words, characters }
+
+extension View {
+    @ViewBuilder func appInlineNavigationTitle() -> some View {
+        #if os(iOS)
+        navigationBarTitleDisplayMode(.inline)
+        #else
+        self
+        #endif
+    }
+    @ViewBuilder func appDecimalKeyboard() -> some View {
+        #if os(iOS)
+        keyboardType(.decimalPad)
+        #else
+        self
+        #endif
+    }
+    @ViewBuilder func appInputCapitalization(_ mode: AppInputCapitalization) -> some View {
+        #if os(iOS)
+        switch mode {
+        case .never: textInputAutocapitalization(.never)
+        case .words: textInputAutocapitalization(.words)
+        case .characters: textInputAutocapitalization(.characters)
+        }
+        #else
+        self
+        #endif
+    }
+}
+
+
+enum AppToolbar {
+    static var leading: ToolbarItemPlacement {
+        #if os(macOS)
+        .navigation
+        #else
+        .topBarLeading
+        #endif
+    }
+    static var trailing: ToolbarItemPlacement {
+        #if os(macOS)
+        .primaryAction
+        #else
+        .topBarTrailing
+        #endif
+    }
+    static var secondary: ToolbarItemPlacement {
+        #if os(macOS)
+        .automatic
+        #else
+        .bottomBar
+        #endif
+    }
+}
+
+extension View {
+    @ViewBuilder func appExpandedChart<Chart: View>(isPresented: Binding<Bool>, @ViewBuilder content: @escaping () -> Chart) -> some View {
+        #if os(macOS)
+        sheet(isPresented: isPresented) { content().frame(minWidth: 800, minHeight: 600) }
+        #else
+        fullScreenCover(isPresented: isPresented, content: content)
+        #endif
     }
 }

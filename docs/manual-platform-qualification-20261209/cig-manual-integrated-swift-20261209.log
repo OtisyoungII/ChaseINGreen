@@ -1,0 +1,348 @@
+warning: 'chaseingreen': found 26 file(s) which are unhandled; explicitly declare them as resources or exclude from the target
+    /Users/otisyoung/.codex/worktrees/manual-platform-qualification/ChaseINGreen/ChaseINGreen/Models/BrokerConnectionHealthModels.swift
+    /Users/otisyoung/.codex/worktrees/manual-platform-qualification/ChaseINGreen/ChaseINGreen/Models/BrokerLoginModels.swift
+    /Users/otisyoung/.codex/worktrees/manual-platform-qualification/ChaseINGreen/ChaseINGreen/Models/BrokerPreset.swift
+    /Users/otisyoung/.codex/worktrees/manual-platform-qualification/ChaseINGreen/ChaseINGreen/Models/MLInsightsResponse.swift
+    /Users/otisyoung/.codex/worktrees/manual-platform-qualification/ChaseINGreen/ChaseINGreen/Models/PatternDiscoveryResponse.swift
+    /Users/otisyoung/.codex/worktrees/manual-platform-qualification/ChaseINGreen/ChaseINGreen/Models/PositionSizeResponse.swift
+    /Users/otisyoung/.codex/worktrees/manual-platform-qualification/ChaseINGreen/ChaseINGreen/Models/ProfitProtectionModels.swift
+    /Users/otisyoung/.codex/worktrees/manual-platform-qualification/ChaseINGreen/ChaseINGreen/Models/SetupModel.swift
+    /Users/otisyoung/.codex/worktrees/manual-platform-qualification/ChaseINGreen/ChaseINGreen/Models/SubscriptionManager.swift
+    /Users/otisyoung/.codex/worktrees/manual-platform-qualification/ChaseINGreen/ChaseINGreen/Models/TradeAlertCard.swift
+    /Users/otisyoung/.codex/worktrees/manual-platform-qualification/ChaseINGreen/ChaseINGreen/Models/TradeIntelligenceModels.swift
+    /Users/otisyoung/.codex/worktrees/manual-platform-qualification/ChaseINGreen/ChaseINGreen/Models/TradeModels.swift
+    /Users/otisyoung/.codex/worktrees/manual-platform-qualification/ChaseINGreen/ChaseINGreen/Models/TradeOpportunityModels.swift
+    /Users/otisyoung/.codex/worktrees/manual-platform-qualification/ChaseINGreen/ChaseINGreen/Models/TradeReviewAnalyzeResponse.swift
+    /Users/otisyoung/.codex/worktrees/manual-platform-qualification/ChaseINGreen/ChaseINGreen/Models/TraderDashboardResponse.swift
+    /Users/otisyoung/.codex/worktrees/manual-platform-qualification/ChaseINGreen/ChaseINGreen/Models/TraderMemoryResponse.swift
+    /Users/otisyoung/.codex/worktrees/manual-platform-qualification/ChaseINGreen/ChaseINGreen/Models/TraderProfileResponse.swift
+    /Users/otisyoung/.codex/worktrees/manual-platform-qualification/ChaseINGreen/ChaseINGreen/Models/TraderReview.swift
+    /Users/otisyoung/.codex/worktrees/manual-platform-qualification/ChaseINGreen/ChaseINGreen/Models/TradingCalendar.swift
+    /Users/otisyoung/.codex/worktrees/manual-platform-qualification/ChaseINGreen/ChaseINGreen/Models/TradingCalendarResponse.swift
+    /Users/otisyoung/.codex/worktrees/manual-platform-qualification/ChaseINGreen/ChaseINGreen/Models/TradingCalendarViewModel.swift
+    /Users/otisyoung/.codex/worktrees/manual-platform-qualification/ChaseINGreen/ChaseINGreen/Models/TradingJournal.swift
+    /Users/otisyoung/.codex/worktrees/manual-platform-qualification/ChaseINGreen/ChaseINGreen/Models/TradingWorkspace.swift
+    /Users/otisyoung/.codex/worktrees/manual-platform-qualification/ChaseINGreen/ChaseINGreen/Models/TradingWorkspaceViewModel.swift
+    /Users/otisyoung/.codex/worktrees/manual-platform-qualification/ChaseINGreen/ChaseINGreen/Models/WatchSymbol.swift
+    /Users/otisyoung/.codex/worktrees/manual-platform-qualification/ChaseINGreen/ChaseINGreen/Models/WatchlistModel.swift
+Building for debugging...
+[Pre-planning 1 / 125]
+[Planning deferred tasks]
+[39 / 67] ChaseINGreenAuthorization_ChaseINGreenAuthorizationTests
+[42 / 67]
+[43 / 68] ChaseINGreenAuthorization
+[52 / 114]
+[55 / 114]
+[61 / 114]
+[63 / 114]
+[67 / 114]
+[69 / 114]
+[72 / 114]
+[76 / 114]
+[77 / 114]
+[78 / 114]
+[79 / 114]
+[89 / 114] ChaseINGreenAuthorization
+[90 / 114] ChaseINGreenAuthorization
+[97 / 114] ChaseINGreenAuthorization
+[99 / 114] ChaseINGreenAuthorization
+[104 / 115] ChaseINGreenAuthorizationTests-product
+[113 / 155]
+[120 / 155]
+[123 / 155]
+[126 / 155]
+[128 / 155]
+[129 / 155]
+[130 / 155]
+[131 / 155]
+[134 / 155]
+[135 / 155]
+[144 / 155] ChaseINGreenAuthorizationTests-product
+[145 / 155] ChaseINGreenAuthorizationTests-product
+[149 / 155] ChaseINGreenAuthorizationTests-product
+[151 / 155] ChaseINGreenAuthorizationTests-product
+[153 / 155] ChaseINGreenAuthorizationTests-product
+Build complete! (18.64 sec)
+Test Suite 'Selected tests' started at 2026-12-09 23:09:48.351.
+Test Suite 'ChaseINGreenAuthorizationTests.xctest' started at 2026-12-09 23:09:48.355.
+Test Suite 'AppleEntitlementPolicyTests' started at 2026-12-09 23:09:48.355.
+Test Case '-[ChaseINGreenAuthorizationTests.AppleEntitlementPolicyTests testAccountSwitchCannotInheritPurchase]' started.
+Test Case '-[ChaseINGreenAuthorizationTests.AppleEntitlementPolicyTests testAccountSwitchCannotInheritPurchase]' passed (0.002 seconds).
+Test Case '-[ChaseINGreenAuthorizationTests.AppleEntitlementPolicyTests testAnExistingPurchaseRequiresBindingAndVerificationBeforeAnotherPurchase]' started.
+Test Case '-[ChaseINGreenAuthorizationTests.AppleEntitlementPolicyTests testAnExistingPurchaseRequiresBindingAndVerificationBeforeAnotherPurchase]' passed (0.000 seconds).
+Test Case '-[ChaseINGreenAuthorizationTests.AppleEntitlementPolicyTests testBuild13SubscriptionContractMatchesBackendRoutesAndApprovedProducts]' started.
+Test Case '-[ChaseINGreenAuthorizationTests.AppleEntitlementPolicyTests testBuild13SubscriptionContractMatchesBackendRoutesAndApprovedProducts]' passed (0.000 seconds).
+Test Case '-[ChaseINGreenAuthorizationTests.AppleEntitlementPolicyTests testCachedGoldCannotReplaceServerVerification]' started.
+Test Case '-[ChaseINGreenAuthorizationTests.AppleEntitlementPolicyTests testCachedGoldCannotReplaceServerVerification]' passed (0.000 seconds).
+Test Case '-[ChaseINGreenAuthorizationTests.AppleEntitlementPolicyTests testDeliveryRequiresSameAccountSessionAndAppleEnvironment]' started.
+Test Case '-[ChaseINGreenAuthorizationTests.AppleEntitlementPolicyTests testDeliveryRequiresSameAccountSessionAndAppleEnvironment]' passed (0.000 seconds).
+Test Case '-[ChaseINGreenAuthorizationTests.AppleEntitlementPolicyTests testExpirationAndRevocationAreTerminalWithoutGold]' started.
+Test Case '-[ChaseINGreenAuthorizationTests.AppleEntitlementPolicyTests testExpirationAndRevocationAreTerminalWithoutGold]' passed (0.000 seconds).
+Test Case '-[ChaseINGreenAuthorizationTests.AppleEntitlementPolicyTests testExpiredAndRevokedDoNotGrant]' started.
+Test Case '-[ChaseINGreenAuthorizationTests.AppleEntitlementPolicyTests testExpiredAndRevokedDoNotGrant]' passed (0.000 seconds).
+Test Case '-[ChaseINGreenAuthorizationTests.AppleEntitlementPolicyTests testFreePurchaseCanResumeAfterContextRecoveryWithoutExistingEvidence]' started.
+Test Case '-[ChaseINGreenAuthorizationTests.AppleEntitlementPolicyTests testFreePurchaseCanResumeAfterContextRecoveryWithoutExistingEvidence]' passed (0.000 seconds).
+Test Case '-[ChaseINGreenAuthorizationTests.AppleEntitlementPolicyTests testInterruptedDeliveryRemainsUnfinishedUntilServerAcknowledgesIt]' started.
+Test Case '-[ChaseINGreenAuthorizationTests.AppleEntitlementPolicyTests testInterruptedDeliveryRemainsUnfinishedUntilServerAcknowledgesIt]' passed (0.000 seconds).
+Test Case '-[ChaseINGreenAuthorizationTests.AppleEntitlementPolicyTests testLegacyFailureResponseStillDecodesAndTransientRecoveryRemainsAvailable]' started.
+Test Case '-[ChaseINGreenAuthorizationTests.AppleEntitlementPolicyTests testLegacyFailureResponseStillDecodesAndTransientRecoveryRemainsAvailable]' passed (0.000 seconds).
+Test Case '-[ChaseINGreenAuthorizationTests.AppleEntitlementPolicyTests testLegacyUnboundRestoreCannotGrant]' started.
+Test Case '-[ChaseINGreenAuthorizationTests.AppleEntitlementPolicyTests testLegacyUnboundRestoreCannotGrant]' passed (0.000 seconds).
+Test Case '-[ChaseINGreenAuthorizationTests.AppleEntitlementPolicyTests testLogoutAndAccountChangeRejectInFlightResults]' started.
+Test Case '-[ChaseINGreenAuthorizationTests.AppleEntitlementPolicyTests testLogoutAndAccountChangeRejectInFlightResults]' passed (0.000 seconds).
+Test Case '-[ChaseINGreenAuthorizationTests.AppleEntitlementPolicyTests testOnlyTransientReadinessFailuresReceiveFastRetries]' started.
+Test Case '-[ChaseINGreenAuthorizationTests.AppleEntitlementPolicyTests testOnlyTransientReadinessFailuresReceiveFastRetries]' passed (0.000 seconds).
+Test Case '-[ChaseINGreenAuthorizationTests.AppleEntitlementPolicyTests testReadinessFailuresDistinguishHTTPAndConnectionErrors]' started.
+Test Case '-[ChaseINGreenAuthorizationTests.AppleEntitlementPolicyTests testReadinessFailuresDistinguishHTTPAndConnectionErrors]' passed (0.000 seconds).
+Test Case '-[ChaseINGreenAuthorizationTests.AppleEntitlementPolicyTests testReadinessRetriesAreBoundedAndSuccessResetsBackoff]' started.
+Test Case '-[ChaseINGreenAuthorizationTests.AppleEntitlementPolicyTests testReadinessRetriesAreBoundedAndSuccessResetsBackoff]' passed (0.000 seconds).
+Test Case '-[ChaseINGreenAuthorizationTests.AppleEntitlementPolicyTests testSandboxPolicyFailureIsVisibleAndDoesNotTriggerFastRetryOrDelivery]' started.
+Test Case '-[ChaseINGreenAuthorizationTests.AppleEntitlementPolicyTests testSandboxPolicyFailureIsVisibleAndDoesNotTriggerFastRetryOrDelivery]' passed (0.000 seconds).
+Test Case '-[ChaseINGreenAuthorizationTests.AppleEntitlementPolicyTests testServerConfigurationFailureDoesNotPromptRepurchase]' started.
+Test Case '-[ChaseINGreenAuthorizationTests.AppleEntitlementPolicyTests testServerConfigurationFailureDoesNotPromptRepurchase]' passed (0.000 seconds).
+Test Case '-[ChaseINGreenAuthorizationTests.AppleEntitlementPolicyTests testSubscriptionOperationsCannotOverlap]' started.
+Test Case '-[ChaseINGreenAuthorizationTests.AppleEntitlementPolicyTests testSubscriptionOperationsCannotOverlap]' passed (0.000 seconds).
+Test Case '-[ChaseINGreenAuthorizationTests.AppleEntitlementPolicyTests testSyncRequestContainsOnlySignedTransactionEvidence]' started.
+Test Case '-[ChaseINGreenAuthorizationTests.AppleEntitlementPolicyTests testSyncRequestContainsOnlySignedTransactionEvidence]' passed (0.000 seconds).
+Test Case '-[ChaseINGreenAuthorizationTests.AppleEntitlementPolicyTests testUnverifiedCancelledPendingDoNotGrant]' started.
+Test Case '-[ChaseINGreenAuthorizationTests.AppleEntitlementPolicyTests testUnverifiedCancelledPendingDoNotGrant]' passed (0.000 seconds).
+Test Case '-[ChaseINGreenAuthorizationTests.AppleEntitlementPolicyTests testVerifiedBoundPurchaseAndRestore]' started.
+Test Case '-[ChaseINGreenAuthorizationTests.AppleEntitlementPolicyTests testVerifiedBoundPurchaseAndRestore]' passed (0.000 seconds).
+Test Case '-[ChaseINGreenAuthorizationTests.AppleEntitlementPolicyTests testYearlySavingsUsesStorefrontPrices]' started.
+Test Case '-[ChaseINGreenAuthorizationTests.AppleEntitlementPolicyTests testYearlySavingsUsesStorefrontPrices]' passed (0.002 seconds).
+Test Suite 'AppleEntitlementPolicyTests' passed at 2026-12-09 23:09:48.363.
+	 Executed 22 tests, with 0 failures (0 unexpected) in 0.006 (0.008) seconds
+Test Suite 'AquaProtectionBatchPolicyTests' started at 2026-12-09 23:09:48.363.
+Test Case '-[ChaseINGreenAuthorizationTests.AquaProtectionBatchPolicyTests testCanonicalIdentityDedupesOnlyExactPosition]' started.
+Test Case '-[ChaseINGreenAuthorizationTests.AquaProtectionBatchPolicyTests testCanonicalIdentityDedupesOnlyExactPosition]' passed (0.000 seconds).
+Test Case '-[ChaseINGreenAuthorizationTests.AquaProtectionBatchPolicyTests testCapturedPortfolioIsUnaffectedByLaterSelectionChange]' started.
+Test Case '-[ChaseINGreenAuthorizationTests.AquaProtectionBatchPolicyTests testCapturedPortfolioIsUnaffectedByLaterSelectionChange]' passed (0.030 seconds).
+Test Case '-[ChaseINGreenAuthorizationTests.AquaProtectionBatchPolicyTests testDifferentSymbolsReceiveIndependentStops]' started.
+Test Case '-[ChaseINGreenAuthorizationTests.AquaProtectionBatchPolicyTests testDifferentSymbolsReceiveIndependentStops]' passed (0.000 seconds).
+Test Case '-[ChaseINGreenAuthorizationTests.AquaProtectionBatchPolicyTests testDifferentTickersNeverDedupeTogether]' started.
+Test Case '-[ChaseINGreenAuthorizationTests.AquaProtectionBatchPolicyTests testDifferentTickersNeverDedupeTogether]' passed (0.000 seconds).
+Test Case '-[ChaseINGreenAuthorizationTests.AquaProtectionBatchPolicyTests testFirstAndMiddleFailuresDoNotStopLaterTargets]' started.
+Test Case '-[ChaseINGreenAuthorizationTests.AquaProtectionBatchPolicyTests testFirstAndMiddleFailuresDoNotStopLaterTargets]' passed (0.000 seconds).
+Test Case '-[ChaseINGreenAuthorizationTests.AquaProtectionBatchPolicyTests testOnePositionRunsOnce]' started.
+Test Case '-[ChaseINGreenAuthorizationTests.AquaProtectionBatchPolicyTests testOnePositionRunsOnce]' passed (0.000 seconds).
+Test Case '-[ChaseINGreenAuthorizationTests.AquaProtectionBatchPolicyTests testSameSymbolScopeIncludesEveryMatchingPositionOnly]' started.
+Test Case '-[ChaseINGreenAuthorizationTests.AquaProtectionBatchPolicyTests testSameSymbolScopeIncludesEveryMatchingPositionOnly]' passed (0.000 seconds).
+Test Case '-[ChaseINGreenAuthorizationTests.AquaProtectionBatchPolicyTests testScopesRemainExplicitAndDistinct]' started.
+Test Case '-[ChaseINGreenAuthorizationTests.AquaProtectionBatchPolicyTests testScopesRemainExplicitAndDistinct]' passed (0.000 seconds).
+Test Case '-[ChaseINGreenAuthorizationTests.AquaProtectionBatchPolicyTests testSummaryCountsEveryCapturedResult]' started.
+Test Case '-[ChaseINGreenAuthorizationTests.AquaProtectionBatchPolicyTests testSummaryCountsEveryCapturedResult]' passed (0.000 seconds).
+Test Case '-[ChaseINGreenAuthorizationTests.AquaProtectionBatchPolicyTests testThreeSameSymbolPositionsRemainThreeOperations]' started.
+Test Case '-[ChaseINGreenAuthorizationTests.AquaProtectionBatchPolicyTests testThreeSameSymbolPositionsRemainThreeOperations]' passed (0.000 seconds).
+Test Case '-[ChaseINGreenAuthorizationTests.AquaProtectionBatchPolicyTests testUnknownSideOrPriceCannotFabricateStop]' started.
+Test Case '-[ChaseINGreenAuthorizationTests.AquaProtectionBatchPolicyTests testUnknownSideOrPriceCannotFabricateStop]' passed (0.000 seconds).
+Test Case '-[ChaseINGreenAuthorizationTests.AquaProtectionBatchPolicyTests testVerificationPendingDoesNotStopLaterTargets]' started.
+Test Case '-[ChaseINGreenAuthorizationTests.AquaProtectionBatchPolicyTests testVerificationPendingDoesNotStopLaterTargets]' passed (0.000 seconds).
+Test Suite 'AquaProtectionBatchPolicyTests' passed at 2026-12-09 23:09:48.397.
+	 Executed 12 tests, with 0 failures (0 unexpected) in 0.033 (0.034) seconds
+Test Suite 'AquaProtectionDraftTests' started at 2026-12-09 23:09:48.397.
+Test Case '-[ChaseINGreenAuthorizationTests.AquaProtectionDraftTests testBidirectionalFineAdjustmentAndAccountImpact]' started.
+Test Case '-[ChaseINGreenAuthorizationTests.AquaProtectionDraftTests testBidirectionalFineAdjustmentAndAccountImpact]' passed (0.000 seconds).
+Test Case '-[ChaseINGreenAuthorizationTests.AquaProtectionDraftTests testHistoricalEstimateAndUnavailableEvidence]' started.
+Test Case '-[ChaseINGreenAuthorizationTests.AquaProtectionDraftTests testHistoricalEstimateAndUnavailableEvidence]' passed (0.001 seconds).
+Test Case '-[ChaseINGreenAuthorizationTests.AquaProtectionDraftTests testHistoricalPercentagePrices]' started.
+Test Case '-[ChaseINGreenAuthorizationTests.AquaProtectionDraftTests testHistoricalPercentagePrices]' passed (0.000 seconds).
+Test Case '-[ChaseINGreenAuthorizationTests.AquaProtectionDraftTests testMissingStaleAndUnknownDirectionCannotPopulatePrice]' started.
+Test Case '-[ChaseINGreenAuthorizationTests.AquaProtectionDraftTests testMissingStaleAndUnknownDirectionCannotPopulatePrice]' passed (0.000 seconds).
+Test Case '-[ChaseINGreenAuthorizationTests.AquaProtectionDraftTests testOfficialEvidenceDecodesRatherThanInvents]' started.
+Test Case '-[ChaseINGreenAuthorizationTests.AquaProtectionDraftTests testOfficialEvidenceDecodesRatherThanInvents]' passed (0.004 seconds).
+Test Case '-[ChaseINGreenAuthorizationTests.AquaProtectionDraftTests testTwoPositionsHaveIndependentFinancialEstimates]' started.
+Test Case '-[ChaseINGreenAuthorizationTests.AquaProtectionDraftTests testTwoPositionsHaveIndependentFinancialEstimates]' passed (0.000 seconds).
+Test Suite 'AquaProtectionDraftTests' passed at 2026-12-09 23:09:48.403.
+	 Executed 6 tests, with 0 failures (0 unexpected) in 0.006 (0.006) seconds
+Test Suite 'AquaProtectionPricePrecisionTests' started at 2026-12-09 23:09:48.403.
+Test Case '-[ChaseINGreenAuthorizationTests.AquaProtectionPricePrecisionTests testBrokerPrecisionAndDecimalInputs]' started.
+Test Case '-[ChaseINGreenAuthorizationTests.AquaProtectionPricePrecisionTests testBrokerPrecisionAndDecimalInputs]' passed (0.001 seconds).
+Test Suite 'AquaProtectionPricePrecisionTests' passed at 2026-12-09 23:09:48.404.
+	 Executed 1 test, with 0 failures (0 unexpected) in 0.001 (0.001) seconds
+Test Suite 'BrokerInstrumentContextTests' started at 2026-12-09 23:09:48.404.
+Test Case '-[ChaseINGreenAuthorizationTests.BrokerInstrumentContextTests testManualActivityDoesNotManufactureBrokerContext]' started.
+Test Case '-[ChaseINGreenAuthorizationTests.BrokerInstrumentContextTests testManualActivityDoesNotManufactureBrokerContext]' passed (0.000 seconds).
+Test Suite 'BrokerInstrumentContextTests' passed at 2026-12-09 23:09:48.404.
+	 Executed 1 test, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'BrokerRoomEvidenceTests' started at 2026-12-09 23:09:48.404.
+Test Case '-[ChaseINGreenAuthorizationTests.BrokerRoomEvidenceTests testManualCapabilityComesFromExplicitSourceNotMissingConnection]' started.
+Test Case '-[ChaseINGreenAuthorizationTests.BrokerRoomEvidenceTests testManualCapabilityComesFromExplicitSourceNotMissingConnection]' passed (0.000 seconds).
+Test Suite 'BrokerRoomEvidenceTests' passed at 2026-12-09 23:09:48.404.
+	 Executed 1 test, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'CustomerChartRestorationTests' started at 2026-12-09 23:09:48.404.
+Test Case '-[ChaseINGreenAuthorizationTests.CustomerChartRestorationTests testATRClosedEvidenceOnlyAndWarmup]' started.
+Test Case '-[ChaseINGreenAuthorizationTests.CustomerChartRestorationTests testATRClosedEvidenceOnlyAndWarmup]' passed (0.000 seconds).
+Test Case '-[ChaseINGreenAuthorizationTests.CustomerChartRestorationTests testEMARequiresRealDepth]' started.
+Test Case '-[ChaseINGreenAuthorizationTests.CustomerChartRestorationTests testEMARequiresRealDepth]' passed (0.000 seconds).
+Test Case '-[ChaseINGreenAuthorizationTests.CustomerChartRestorationTests testVolumeMissingDoesNotBecomeVWAP]' started.
+Test Case '-[ChaseINGreenAuthorizationTests.CustomerChartRestorationTests testVolumeMissingDoesNotBecomeVWAP]' passed (0.001 seconds).
+Test Suite 'CustomerChartRestorationTests' passed at 2026-12-09 23:09:48.406.
+	 Executed 3 tests, with 0 failures (0 unexpected) in 0.001 (0.001) seconds
+Test Suite 'CustomerPresentationTests' started at 2026-12-09 23:09:48.406.
+Test Case '-[ChaseINGreenAuthorizationTests.CustomerPresentationTests testCustomerLabelsContainNoSnakeCase]' started.
+Test Case '-[ChaseINGreenAuthorizationTests.CustomerPresentationTests testCustomerLabelsContainNoSnakeCase]' passed (0.000 seconds).
+Test Case '-[ChaseINGreenAuthorizationTests.CustomerPresentationTests testEveryPublicPresentationCategoryRejectsMachineLanguage]' started.
+Test Case '-[ChaseINGreenAuthorizationTests.CustomerPresentationTests testEveryPublicPresentationCategoryRejectsMachineLanguage]' passed (0.001 seconds).
+Test Case '-[ChaseINGreenAuthorizationTests.CustomerPresentationTests testKnownMachineStatesUseExplicitHumanCopy]' started.
+Test Case '-[ChaseINGreenAuthorizationTests.CustomerPresentationTests testKnownMachineStatesUseExplicitHumanCopy]' passed (0.000 seconds).
+Test Case '-[ChaseINGreenAuthorizationTests.CustomerPresentationTests testNarrativePreservesHumanCopyAndRejectsEmbeddedMachineTokens]' started.
+Test Case '-[ChaseINGreenAuthorizationTests.CustomerPresentationTests testNarrativePreservesHumanCopyAndRejectsEmbeddedMachineTokens]' passed (0.000 seconds).
+Test Case '-[ChaseINGreenAuthorizationTests.CustomerPresentationTests testPatternVocabularyUsesIntentionalTraderLanguage]' started.
+Test Case '-[ChaseINGreenAuthorizationTests.CustomerPresentationTests testPatternVocabularyUsesIntentionalTraderLanguage]' passed (0.000 seconds).
+Test Case '-[ChaseINGreenAuthorizationTests.CustomerPresentationTests testUnknownFallbackNeverEchoesMachineInput]' started.
+Test Case '-[ChaseINGreenAuthorizationTests.CustomerPresentationTests testUnknownFallbackNeverEchoesMachineInput]' passed (0.000 seconds).
+Test Suite 'CustomerPresentationTests' passed at 2026-12-09 23:09:48.408.
+	 Executed 6 tests, with 0 failures (0 unexpected) in 0.001 (0.002) seconds
+Test Suite 'InternalWorkspaceAuthorizationTests' started at 2026-12-09 23:09:48.408.
+Test Case '-[ChaseINGreenAuthorizationTests.InternalWorkspaceAuthorizationTests testAdminAuthorizationRemainsIndependent]' started.
+Test Case '-[ChaseINGreenAuthorizationTests.InternalWorkspaceAuthorizationTests testAdminAuthorizationRemainsIndependent]' passed (0.000 seconds).
+Test Case '-[ChaseINGreenAuthorizationTests.InternalWorkspaceAuthorizationTests testBannedSecretAndAdminAreDenied]' started.
+Test Case '-[ChaseINGreenAuthorizationTests.InternalWorkspaceAuthorizationTests testBannedSecretAndAdminAreDenied]' passed (0.000 seconds).
+Test Case '-[ChaseINGreenAuthorizationTests.InternalWorkspaceAuthorizationTests testCapabilityMatrixPreservesAdminSupersetAndBanOverride]' started.
+Test Case '-[ChaseINGreenAuthorizationTests.InternalWorkspaceAuthorizationTests testCapabilityMatrixPreservesAdminSupersetAndBanOverride]' passed (0.000 seconds).
+Test Case '-[ChaseINGreenAuthorizationTests.InternalWorkspaceAuthorizationTests testDeepLinkIsDeniedWhenUnauthorized]' started.
+Test Case '-[ChaseINGreenAuthorizationTests.InternalWorkspaceAuthorizationTests testDeepLinkIsDeniedWhenUnauthorized]' passed (0.000 seconds).
+Test Case '-[ChaseINGreenAuthorizationTests.InternalWorkspaceAuthorizationTests testForegroundRefreshDoesNotTemporarilyExposeRoute]' started.
+Test Case '-[ChaseINGreenAuthorizationTests.InternalWorkspaceAuthorizationTests testForegroundRefreshDoesNotTemporarilyExposeRoute]' passed (0.000 seconds).
+Test Case '-[ChaseINGreenAuthorizationTests.InternalWorkspaceAuthorizationTests testFreeCannotSeeAnyInternalWorkspaceRoute]' started.
+Test Case '-[ChaseINGreenAuthorizationTests.InternalWorkspaceAuthorizationTests testFreeCannotSeeAnyInternalWorkspaceRoute]' passed (0.000 seconds).
+Test Case '-[ChaseINGreenAuthorizationTests.InternalWorkspaceAuthorizationTests testGoldCannotSeeAnyInternalWorkspaceRoute]' started.
+Test Case '-[ChaseINGreenAuthorizationTests.InternalWorkspaceAuthorizationTests testGoldCannotSeeAnyInternalWorkspaceRoute]' passed (0.000 seconds).
+Test Case '-[ChaseINGreenAuthorizationTests.InternalWorkspaceAuthorizationTests testGoldDoesNotImplySecret]' started.
+Test Case '-[ChaseINGreenAuthorizationTests.InternalWorkspaceAuthorizationTests testGoldDoesNotImplySecret]' passed (0.000 seconds).
+Test Case '-[ChaseINGreenAuthorizationTests.InternalWorkspaceAuthorizationTests testNotificationIsDeniedWhenUnauthorized]' started.
+Test Case '-[ChaseINGreenAuthorizationTests.InternalWorkspaceAuthorizationTests testNotificationIsDeniedWhenUnauthorized]' passed (0.000 seconds).
+Test Case '-[ChaseINGreenAuthorizationTests.InternalWorkspaceAuthorizationTests testRevokedSecretAccessDisappears]' started.
+Test Case '-[ChaseINGreenAuthorizationTests.InternalWorkspaceAuthorizationTests testRevokedSecretAccessDisappears]' passed (0.000 seconds).
+Test Case '-[ChaseINGreenAuthorizationTests.InternalWorkspaceAuthorizationTests testSecretExposesOnlyRoutesUsingInternalPolicy]' started.
+Test Case '-[ChaseINGreenAuthorizationTests.InternalWorkspaceAuthorizationTests testSecretExposesOnlyRoutesUsingInternalPolicy]' passed (0.001 seconds).
+Test Case '-[ChaseINGreenAuthorizationTests.InternalWorkspaceAuthorizationTests testSessionCapabilityProfileKeepsGoldAndSecretIndependent]' started.
+Test Case '-[ChaseINGreenAuthorizationTests.InternalWorkspaceAuthorizationTests testSessionCapabilityProfileKeepsGoldAndSecretIndependent]' passed (0.000 seconds).
+Test Case '-[ChaseINGreenAuthorizationTests.InternalWorkspaceAuthorizationTests testStaleCachedSecretCannotGrantWhileRefreshIsUnknown]' started.
+Test Case '-[ChaseINGreenAuthorizationTests.InternalWorkspaceAuthorizationTests testStaleCachedSecretCannotGrantWhileRefreshIsUnknown]' passed (0.000 seconds).
+Test Case '-[ChaseINGreenAuthorizationTests.InternalWorkspaceAuthorizationTests testUnauthorizedNavigationReturnsInsteadOfDeadEnding]' started.
+Test Case '-[ChaseINGreenAuthorizationTests.InternalWorkspaceAuthorizationTests testUnauthorizedNavigationReturnsInsteadOfDeadEnding]' passed (0.000 seconds).
+Test Suite 'InternalWorkspaceAuthorizationTests' passed at 2026-12-09 23:09:48.411.
+	 Executed 14 tests, with 0 failures (0 unexpected) in 0.002 (0.003) seconds
+Test Suite 'LaunchAccountingPolicyTests' started at 2026-12-09 23:09:48.411.
+Test Case '-[ChaseINGreenAuthorizationTests.LaunchAccountingPolicyTests testManualIBKRIsNotPrivateMarketDataEvenWithStaleMetadata]' started.
+Test Case '-[ChaseINGreenAuthorizationTests.LaunchAccountingPolicyTests testManualIBKRIsNotPrivateMarketDataEvenWithStaleMetadata]' passed (0.000 seconds).
+Test Suite 'LaunchAccountingPolicyTests' passed at 2026-12-09 23:09:48.411.
+	 Executed 1 test, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'LedgerTruthPolicyTests' started at 2026-12-09 23:09:48.411.
+Test Case '-[ChaseINGreenAuthorizationTests.LedgerTruthPolicyTests testManualAccountIsEligibleWithoutConnectionForEveryBrand]' started.
+Test Case '-[ChaseINGreenAuthorizationTests.LedgerTruthPolicyTests testManualAccountIsEligibleWithoutConnectionForEveryBrand]' passed (0.000 seconds).
+Test Suite 'LedgerTruthPolicyTests' passed at 2026-12-09 23:09:48.411.
+	 Executed 1 test, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+Test Suite 'ManualAccountIdentityPolicyTests' started at 2026-12-09 23:09:48.411.
+Test Case '-[ChaseINGreenAuthorizationTests.ManualAccountIdentityPolicyTests testAddAccountPreservesEveryParentBroker]' started.
+Test Case '-[ChaseINGreenAuthorizationTests.ManualAccountIdentityPolicyTests testAddAccountPreservesEveryParentBroker]' passed (0.000 seconds).
+Test Case '-[ChaseINGreenAuthorizationTests.ManualAccountIdentityPolicyTests testCanonicalIdentityGroupsAcrossChangedLegacyLabels]' started.
+Test Case '-[ChaseINGreenAuthorizationTests.ManualAccountIdentityPolicyTests testCanonicalIdentityGroupsAcrossChangedLegacyLabels]' passed (0.000 seconds).
+Test Case '-[ChaseINGreenAuthorizationTests.ManualAccountIdentityPolicyTests testManualIBKRNeverShowsAgentDiagnostics]' started.
+Test Case '-[ChaseINGreenAuthorizationTests.ManualAccountIdentityPolicyTests testManualIBKRNeverShowsAgentDiagnostics]' passed (0.000 seconds).
+Test Case '-[ChaseINGreenAuthorizationTests.ManualAccountIdentityPolicyTests testReadBackMustContainTheExactSavedUUID]' started.
+Test Case '-[ChaseINGreenAuthorizationTests.ManualAccountIdentityPolicyTests testReadBackMustContainTheExactSavedUUID]' passed (0.000 seconds).
+Test Case '-[ChaseINGreenAuthorizationTests.ManualAccountIdentityPolicyTests testSafeLastFourNormalization]' started.
+Test Case '-[ChaseINGreenAuthorizationTests.ManualAccountIdentityPolicyTests testSafeLastFourNormalization]' passed (0.000 seconds).
+Test Case '-[ChaseINGreenAuthorizationTests.ManualAccountIdentityPolicyTests testSaveSucceededRefreshFailedRetainsIdentityAndDistinctMessage]' started.
+Test Case '-[ChaseINGreenAuthorizationTests.ManualAccountIdentityPolicyTests testSaveSucceededRefreshFailedRetainsIdentityAndDistinctMessage]' passed (0.000 seconds).
+Test Suite 'ManualAccountIdentityPolicyTests' passed at 2026-12-09 23:09:48.413.
+	 Executed 6 tests, with 0 failures (0 unexpected) in 0.001 (0.001) seconds
+Test Suite 'ManualAccountRemovalPolicyTests' started at 2026-12-09 23:09:48.413.
+Test Case '-[ChaseINGreenAuthorizationTests.ManualAccountRemovalPolicyTests testConfirmationNamesChaseRecordAndPreservesHistory]' started.
+Test Case '-[ChaseINGreenAuthorizationTests.ManualAccountRemovalPolicyTests testConfirmationNamesChaseRecordAndPreservesHistory]' passed (0.000 seconds).
+Test Case '-[ChaseINGreenAuthorizationTests.ManualAccountRemovalPolicyTests testOnlyManualRecordsCanExposeRemoval]' started.
+Test Case '-[ChaseINGreenAuthorizationTests.ManualAccountRemovalPolicyTests testOnlyManualRecordsCanExposeRemoval]' passed (0.000 seconds).
+Test Suite 'ManualAccountRemovalPolicyTests' passed at 2026-12-09 23:09:48.413.
+	 Executed 2 tests, with 0 failures (0 unexpected) in 0.001 (0.001) seconds
+Test Suite 'ManualAuthorizationTests' started at 2026-12-09 23:09:48.413.
+Test Case '-[ChaseINGreenAuthorizationTests.ManualAuthorizationTests testExactScopeOnly]' started.
+Test Case '-[ChaseINGreenAuthorizationTests.ManualAuthorizationTests testExactScopeOnly]' passed (0.001 seconds).
+Test Case '-[ChaseINGreenAuthorizationTests.ManualAuthorizationTests testGrantResponseCannotExpandReviewedScopeOrActivate]' started.
+Test Case '-[ChaseINGreenAuthorizationTests.ManualAuthorizationTests testGrantResponseCannotExpandReviewedScopeOrActivate]' passed (0.003 seconds).
+Test Case '-[ChaseINGreenAuthorizationTests.ManualAuthorizationTests testPersistentScopeMustBeExplicitAndAccountBound]' started.
+Test Case '-[ChaseINGreenAuthorizationTests.ManualAuthorizationTests testPersistentScopeMustBeExplicitAndAccountBound]' passed (0.000 seconds).
+Test Case '-[ChaseINGreenAuthorizationTests.ManualAuthorizationTests testReductionOnlyAccountGrantCannotBePresentedAsFullTrading]' started.
+Test Case '-[ChaseINGreenAuthorizationTests.ManualAuthorizationTests testReductionOnlyAccountGrantCannotBePresentedAsFullTrading]' passed (0.000 seconds).
+Test Case '-[ChaseINGreenAuthorizationTests.ManualAuthorizationTests testSavedAccountPermissionReusesScopeButRejectsExpiredOrWrongAccount]' started.
+Test Case '-[ChaseINGreenAuthorizationTests.ManualAuthorizationTests testSavedAccountPermissionReusesScopeButRejectsExpiredOrWrongAccount]' passed (0.002 seconds).
+Test Suite 'ManualAuthorizationTests' passed at 2026-12-09 23:09:48.420.
+	 Executed 5 tests, with 0 failures (0 unexpected) in 0.006 (0.007) seconds
+Test Suite 'ManualExitReviewTests' started at 2026-12-09 23:09:48.420.
+Test Case '-[ChaseINGreenAuthorizationTests.ManualExitReviewTests testHistoricalConfirmationInvalidatesButPreviewDoesNot]' started.
+Test Case '-[ChaseINGreenAuthorizationTests.ManualExitReviewTests testHistoricalConfirmationInvalidatesButPreviewDoesNot]' passed (0.000 seconds).
+Test Case '-[ChaseINGreenAuthorizationTests.ManualExitReviewTests testOnlyFreshObservationCanSupplyManualExit]' started.
+Test Case '-[ChaseINGreenAuthorizationTests.ManualExitReviewTests testOnlyFreshObservationCanSupplyManualExit]' passed (0.003 seconds).
+Test Suite 'ManualExitReviewTests' passed at 2026-12-09 23:09:48.424.
+	 Executed 2 tests, with 0 failures (0 unexpected) in 0.003 (0.003) seconds
+Test Suite 'ManualIntentRecoveryTests' started at 2026-12-09 23:09:48.424.
+Test Case '-[ChaseINGreenAuthorizationTests.ManualIntentRecoveryTests testOnlyExpiredUnclaimedStatusReleasesWarning]' started.
+Test Case '-[ChaseINGreenAuthorizationTests.ManualIntentRecoveryTests testOnlyExpiredUnclaimedStatusReleasesWarning]' passed (0.001 seconds).
+Test Suite 'ManualIntentRecoveryTests' passed at 2026-12-09 23:09:48.424.
+	 Executed 1 test, with 0 failures (0 unexpected) in 0.001 (0.001) seconds
+Test Suite 'ManualOperationDraftTests' started at 2026-12-09 23:09:48.424.
+Test Case '-[ChaseINGreenAuthorizationTests.ManualOperationDraftTests testExecutablePercentagesUseActualQuantity]' started.
+Test Case '-[ChaseINGreenAuthorizationTests.ManualOperationDraftTests testExecutablePercentagesUseActualQuantity]' passed (0.000 seconds).
+Test Case '-[ChaseINGreenAuthorizationTests.ManualOperationDraftTests testRejectsFullCloseAndUnexecutableRemainder]' started.
+Test Case '-[ChaseINGreenAuthorizationTests.ManualOperationDraftTests testRejectsFullCloseAndUnexecutableRemainder]' passed (0.000 seconds).
+Test Suite 'ManualOperationDraftTests' passed at 2026-12-09 23:09:48.425.
+	 Executed 2 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'ManualPositionManagementTests' started at 2026-12-09 23:09:48.425.
+Test Case '-[ChaseINGreenAuthorizationTests.ManualPositionManagementTests testAccountConnectionAndSessionIsolation]' started.
+Test Case '-[ChaseINGreenAuthorizationTests.ManualPositionManagementTests testAccountConnectionAndSessionIsolation]' passed (0.000 seconds).
+Test Case '-[ChaseINGreenAuthorizationTests.ManualPositionManagementTests testCopyVerificationRejectsStaleFutureAndInvalidReceipts]' started.
+Test Case '-[ChaseINGreenAuthorizationTests.ManualPositionManagementTests testCopyVerificationRejectsStaleFutureAndInvalidReceipts]' passed (0.002 seconds).
+Test Case '-[ChaseINGreenAuthorizationTests.ManualPositionManagementTests testExactNumbersDecodeStringsAndNumbers]' started.
+Test Case '-[ChaseINGreenAuthorizationTests.ManualPositionManagementTests testExactNumbersDecodeStringsAndNumbers]' passed (0.001 seconds).
+Test Case '-[ChaseINGreenAuthorizationTests.ManualPositionManagementTests testInactiveCopyDraftNeverAdoptsMissingOrDuplicateAccounts]' started.
+Test Case '-[ChaseINGreenAuthorizationTests.ManualPositionManagementTests testInactiveCopyDraftNeverAdoptsMissingOrDuplicateAccounts]' passed (0.001 seconds).
+Test Case '-[ChaseINGreenAuthorizationTests.ManualPositionManagementTests testNoExposureOrTrailingActionInEmergencySubset]' started.
+Test Case '-[ChaseINGreenAuthorizationTests.ManualPositionManagementTests testNoExposureOrTrailingActionInEmergencySubset]' passed (0.000 seconds).
+Test Case '-[ChaseINGreenAuthorizationTests.ManualPositionManagementTests testOnlyNonBannedAdmin]' started.
+Test Case '-[ChaseINGreenAuthorizationTests.ManualPositionManagementTests testOnlyNonBannedAdmin]' passed (0.000 seconds).
+Test Case '-[ChaseINGreenAuthorizationTests.ManualPositionManagementTests testReconnectRevisionInvalidatesSavedCopyDraftEvenWithSameConnection]' started.
+Test Case '-[ChaseINGreenAuthorizationTests.ManualPositionManagementTests testReconnectRevisionInvalidatesSavedCopyDraftEvenWithSameConnection]' passed (0.000 seconds).
+Test Case '-[ChaseINGreenAuthorizationTests.ManualPositionManagementTests testSameInstrumentPositionsKeepDistinctNativeTargets]' started.
+Test Case '-[ChaseINGreenAuthorizationTests.ManualPositionManagementTests testSameInstrumentPositionsKeepDistinctNativeTargets]' passed (0.000 seconds).
+Test Case '-[ChaseINGreenAuthorizationTests.ManualPositionManagementTests testSizedTicketRetainsExactScopeAndDoesNotGrantExecution]' started.
+Test Case '-[ChaseINGreenAuthorizationTests.ManualPositionManagementTests testSizedTicketRetainsExactScopeAndDoesNotGrantExecution]' passed (0.000 seconds).
+Test Suite 'ManualPositionManagementTests' passed at 2026-12-09 23:09:48.429.
+	 Executed 9 tests, with 0 failures (0 unexpected) in 0.004 (0.005) seconds
+Test Suite 'ManualProtectionBatchTests' started at 2026-12-09 23:09:48.429.
+Test Case '-[ChaseINGreenAuthorizationTests.ManualProtectionBatchTests testExactAccountOperationAndTargetsRequired]' started.
+Test Case '-[ChaseINGreenAuthorizationTests.ManualProtectionBatchTests testExactAccountOperationAndTargetsRequired]' passed (0.000 seconds).
+Test Suite 'ManualProtectionBatchTests' passed at 2026-12-09 23:09:48.430.
+	 Executed 1 test, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'ManualReviewAdmissionRecoveryTests' started at 2026-12-09 23:09:48.430.
+Test Case '-[ChaseINGreenAuthorizationTests.ManualReviewAdmissionRecoveryTests test1913ReviewResumesOnceWithoutSubmission]' started.
+Test Case '-[ChaseINGreenAuthorizationTests.ManualReviewAdmissionRecoveryTests test1913ReviewResumesOnceWithoutSubmission]' passed (0.000 seconds).
+Test Case '-[ChaseINGreenAuthorizationTests.ManualReviewAdmissionRecoveryTests testAmbiguousTimeoutDoesNotRetry]' started.
+Test Case '-[ChaseINGreenAuthorizationTests.ManualReviewAdmissionRecoveryTests testAmbiguousTimeoutDoesNotRetry]' passed (0.000 seconds).
+Test Case '-[ChaseINGreenAuthorizationTests.ManualReviewAdmissionRecoveryTests testCancellationWhileWaitingNeverReviewsAgain]' started.
+Test Case '-[ChaseINGreenAuthorizationTests.ManualReviewAdmissionRecoveryTests testCancellationWhileWaitingNeverReviewsAgain]' passed (0.000 seconds).
+Test Case '-[ChaseINGreenAuthorizationTests.ManualReviewAdmissionRecoveryTests testOnlyExplicitPreSubmissionAdmissionMayResume]' started.
+Test Case '-[ChaseINGreenAuthorizationTests.ManualReviewAdmissionRecoveryTests testOnlyExplicitPreSubmissionAdmissionMayResume]' passed (0.000 seconds).
+Test Suite 'ManualReviewAdmissionRecoveryTests' passed at 2026-12-09 23:09:48.432.
+	 Executed 4 tests, with 0 failures (0 unexpected) in 0.002 (0.002) seconds
+Test Suite 'OwnerDirectedNavigationTests' started at 2026-12-09 23:09:48.432.
+Test Case '-[ChaseINGreenAuthorizationTests.OwnerDirectedNavigationTests testPublicDestinationsDoNotRouteToRetiredInternalWorkspace]' started.
+Test Case '-[ChaseINGreenAuthorizationTests.OwnerDirectedNavigationTests testPublicDestinationsDoNotRouteToRetiredInternalWorkspace]' passed (0.018 seconds).
+Test Suite 'OwnerDirectedNavigationTests' passed at 2026-12-09 23:09:48.451.
+	 Executed 1 test, with 0 failures (0 unexpected) in 0.018 (0.019) seconds
+Test Suite 'SafeServerErrorResponseTests' started at 2026-12-09 23:09:48.451.
+Test Case '-[ChaseINGreenAuthorizationTests.SafeServerErrorResponseTests testManualQuantityValidationIsActionableWithoutEchoingInput]' started.
+Test Case '-[ChaseINGreenAuthorizationTests.SafeServerErrorResponseTests testManualQuantityValidationIsActionableWithoutEchoingInput]' passed (0.000 seconds).
+Test Suite 'SafeServerErrorResponseTests' passed at 2026-12-09 23:09:48.451.
+	 Executed 1 test, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+Test Suite 'TradePresentationPolicyTests' started at 2026-12-09 23:09:48.451.
+Test Case '-[ChaseINGreenAuthorizationTests.TradePresentationPolicyTests testGenuinelyManualIBKRTrackingStillDisplaysWithoutConnection]' started.
+Test Case '-[ChaseINGreenAuthorizationTests.TradePresentationPolicyTests testGenuinelyManualIBKRTrackingStillDisplaysWithoutConnection]' passed (0.000 seconds).
+Test Case '-[ChaseINGreenAuthorizationTests.TradePresentationPolicyTests testStaleAquaRemainsExcludedAndManualUsersStillWork]' started.
+Test Case '-[ChaseINGreenAuthorizationTests.TradePresentationPolicyTests testStaleAquaRemainsExcludedAndManualUsersStillWork]' passed (0.000 seconds).
+Test Suite 'TradePresentationPolicyTests' passed at 2026-12-09 23:09:48.452.
+	 Executed 2 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'ChaseINGreenAuthorizationTests.xctest' passed at 2026-12-09 23:09:48.452.
+	 Executed 104 tests, with 0 failures (0 unexpected) in 0.088 (0.097) seconds
+Test Suite 'Selected tests' passed at 2026-12-09 23:09:48.452.
+	 Executed 104 tests, with 0 failures (0 unexpected) in 0.088 (0.100) seconds

@@ -63,7 +63,7 @@ struct SubscriptionPaywallView: View {
             .navigationTitle("Subscriptions")
 
             #if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
+            .appInlineNavigationTitle()
             #endif
 
             .toolbar {

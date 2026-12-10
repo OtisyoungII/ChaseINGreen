@@ -147,6 +147,6 @@ struct NormalizedPositionDetails: View {
             }.padding()
         }
         .navigationTitle(position.marketDisplaySymbol)
-        .navigationBarTitleDisplayMode(.inline)
+        .appInlineNavigationTitle()
     }
 }

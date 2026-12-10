@@ -74,7 +74,7 @@ struct TradingCalendarView: View {
                     }
                 }
                 .navigationTitle(viewModel.selectedDate ?? "Trading day")
-                .navigationBarTitleDisplayMode(.inline)
+                .appInlineNavigationTitle()
                 .toolbar {
                     ToolbarItem(placement: .confirmationAction) {
                         Button("Done") { viewModel.clearSelection() }

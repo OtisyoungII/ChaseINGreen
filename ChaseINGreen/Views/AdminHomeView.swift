@@ -96,7 +96,7 @@ struct AdminHomeView: View {
         .navigationTitle("Admin")
         .onAppear { Task { await loadPending() } }
         #if os(iOS)
-        .navigationBarTitleDisplayMode(.inline)
+        .appInlineNavigationTitle()
         #endif
         .task {
             await loadPending()

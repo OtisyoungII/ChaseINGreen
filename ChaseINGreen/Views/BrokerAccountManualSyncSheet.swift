@@ -107,7 +107,7 @@ struct BrokerAccountManualSyncSheet: View {
             }
             .navigationTitle(accountToEdit == nil ? "Add Account" : "Edit Account")
             #if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
+            .appInlineNavigationTitle()
             .toolbarBackground(.hidden, for: .navigationBar)
             #endif
             .toolbar {

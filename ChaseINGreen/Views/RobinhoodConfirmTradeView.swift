@@ -33,11 +33,11 @@ struct RobinhoodConfirmTradeView: View {
         Section("Robinhood Crypto · …\(accountSuffix)") {
             Text("Prepare a supervised trade review. This is not a Chase market recommendation.")
                 .font(.caption).foregroundStyle(.secondary)
-            TextField("Pair, e.g. BTC-USD", text: $symbol).textInputAutocapitalization(.characters).autocorrectionDisabled()
+            TextField("Pair, e.g. BTC-USD", text: $symbol).appInputCapitalization(.characters).autocorrectionDisabled()
             Picker("Direction", selection: $side) { Text("BUY").tag("buy"); Text("SELL held crypto").tag("sell") }
-            TextField("Crypto quantity", text: $quantity).keyboardType(.decimalPad)
+            TextField("Crypto quantity", text: $quantity).appDecimalKeyboard()
             Picker("Order", selection: $orderType) { Text("Market").tag("market"); Text("Limit · GTC").tag("limit") }
-            if orderType == "limit" { TextField("Limit price · USD", text: $limitPrice).keyboardType(.decimalPad) }
+            if orderType == "limit" { TextField("Limit price · USD", text: $limitPrice).appDecimalKeyboard() }
             Toggle("Attached stop", isOn: .constant(false)).disabled(true)
             Text("Robinhood supports separate stop orders. An atomic entry with an attached stop is not available here. Chase will not claim protection from a checkbox.")
                 .font(.caption).foregroundStyle(.secondary)

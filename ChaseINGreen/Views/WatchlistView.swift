@@ -44,7 +44,7 @@ struct WatchlistView: View {
 
     #if os(iOS)
         return field
-            .textInputAutocapitalization(.words)
+            .appInputCapitalization(.words)
     #else
         return field
     #endif
@@ -59,7 +59,7 @@ struct WatchlistView: View {
 
     #if os(iOS)
         return field
-            .textInputAutocapitalization(.characters)
+            .appInputCapitalization(.characters)
             .autocorrectionDisabled()
     #else
         return field
@@ -147,7 +147,7 @@ struct WatchlistView: View {
             }
             .navigationTitle("Watchlists")
             #if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
+            .appInlineNavigationTitle()
             #endif
             .toolbar {
                 ToolbarItem(placement: leadingToolbarPlacement) {

@@ -1,0 +1,32 @@
+{
+  "/tmp/cig-manual-qualification-20261209.log": {
+    "sha256": "38684ed74c991f7a6f4a6c0166a7a1005a94dc08848180f9c473cb0e994bf032",
+    "bytes": 179,
+    "build_succeeded": false
+  },
+  "/tmp/cig-manual-lifecycle-20261209.log": {
+    "sha256": "b77fc4addac590aaf25b956325b455b77b89ef7f9c04279a3e0194faaa49a248",
+    "bytes": 181,
+    "build_succeeded": false
+  },
+  "/tmp/cig-manual-integrated-swift-20261209.log": {
+    "sha256": "c7dcc9cc1990169685a04161193a660fd9474b4bb95fc0c144dfe5bb8c80cd84",
+    "bytes": 39325,
+    "build_succeeded": false
+  },
+  "/tmp/cig-manual-ios-final-20261209.log": {
+    "sha256": "0987ca84b644a69f4a6e7e732f255d2fa4277c715a5c7e4410c1c5a75518a84c",
+    "bytes": 136941,
+    "build_succeeded": true
+  },
+  "/tmp/cig-manual-macos-final-20261209.log": {
+    "sha256": "85efa623677142d15e37872d4b8d004eb747f618e5a38c145f79186b2e5c24f2",
+    "bytes": 167939,
+    "build_succeeded": true
+  },
+  "/tmp/cig-manual-macos-signed-20261209.log": {
+    "sha256": "18fc0b0986f8ccc42f1d50e3f47e830d5380c2aa074ee341d95f3d957c56518c",
+    "bytes": 66633,
+    "build_succeeded": true
+  }
+}

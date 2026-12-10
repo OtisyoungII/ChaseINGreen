@@ -32,7 +32,7 @@ struct WorkstationInstrumentBrowser: View {
                     Text(context).font(.caption).foregroundStyle(.secondary)
                     TextField("Ticker, asset or pair", text: $query)
                         .textFieldStyle(.roundedBorder).autocorrectionDisabled()
-                        .textInputAutocapitalization(.characters).focused($searchFocused)
+                        .appInputCapitalization(.characters).focused($searchFocused)
                         .submitLabel(.done).onSubmit { searchFocused = false }
                     Picker("Asset class", selection: $assetClass) {
                         Text("All catalog classes").tag(String?.none)
@@ -55,7 +55,7 @@ struct WorkstationInstrumentBrowser: View {
                     }.listStyle(.plain).scrollDismissesKeyboard(.interactively)
                     if results.isEmpty { Text(items.isEmpty ? "Catalog unavailable" : "No matching catalog instrument").font(.callout) }
                 }.padding(.horizontal)
-                .navigationTitle("Instruments").navigationBarTitleDisplayMode(.inline)
+                .navigationTitle("Instruments").appInlineNavigationTitle()
                 .toolbar {
                     ToolbarItem(placement: .confirmationAction) { Button("Done") { searchFocused = false; presented = false } }
                     ToolbarItemGroup(placement: .keyboard) { Spacer(); Button("Hide keyboard") { searchFocused = false } }

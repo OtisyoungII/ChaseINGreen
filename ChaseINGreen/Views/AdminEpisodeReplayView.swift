@@ -82,7 +82,7 @@ struct AdminEpisodeReplayView: View {
                 ContentUnavailableView("Replay unavailable", systemImage: "chart.xyaxis.line", description: Text("The read-only episode evidence could not be loaded. No candles or decisions were invented."))
             } else { ProgressView("Opening frozen episode") }
         }
-        .navigationTitle("Episode Replay").navigationBarTitleDisplayMode(.inline)
+        .navigationTitle("Episode Replay").appInlineNavigationTitle()
         .background(AppTheme.deepBlack)
         .task(id: "\(auth.sessionGeneration)-\(EpisodeReplayAccess.permits(auth.capabilityProfile))") {
             guard EpisodeReplayAccess.permits(auth.capabilityProfile) else { replay = nil; return }

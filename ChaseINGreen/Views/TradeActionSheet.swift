@@ -65,7 +65,7 @@ struct TradeActionSheet: View {
     
     private func decimalKeyboardIfAvailable<Content: View>(_ view: Content) -> some View {
     #if os(iOS)
-        return view.keyboardType(.decimalPad)
+        return view.appDecimalKeyboard()
     #else
         return view
     #endif
@@ -218,9 +218,9 @@ struct TradeActionSheet: View {
                 .foregroundStyle(AppTheme.primaryText)
             }
             .navigationTitle(prompt.title)
-            .navigationBarTitleDisplayMode(.inline)
+            .appInlineNavigationTitle()
             #if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
+            .appInlineNavigationTitle()
             .toolbarBackground(.hidden, for: .navigationBar)
             #endif
             .toolbar {

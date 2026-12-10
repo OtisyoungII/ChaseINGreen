@@ -67,7 +67,7 @@ struct ContentView: View {
                 }
             }
             #if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
+            .appInlineNavigationTitle()
             .toolbarBackground(.hidden, for: .navigationBar)
             #endif
             .onAppear {

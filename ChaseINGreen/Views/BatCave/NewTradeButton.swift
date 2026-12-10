@@ -68,7 +68,7 @@ private struct ExistingManualTicketRoute: View {
                                 .buttonStyle(.borderedProminent).disabled(account == nil || instrument == nil || busy)
                             Text("Selection does not grant trading permission or submit an order. Submission requirements appear in the existing ticket.").font(.caption)
                         }
-                    }.navigationTitle("New Trade").navigationBarTitleDisplayMode(.inline)
+                    }.navigationTitle("New Trade").appInlineNavigationTitle()
                         .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } } }
                 }
             }
