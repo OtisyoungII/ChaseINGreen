@@ -1,0 +1,57 @@
+plugins {
+    id("com.android.application") version "8.13.2"
+    id("org.jetbrains.kotlin.android") version "2.2.21"
+    id("org.jetbrains.kotlin.plugin.compose") version "2.2.21"
+}
+
+fun setting(name: String, fallback: String = "") =
+    providers.gradleProperty(name).orElse(providers.environmentVariable(name)).orElse(fallback).get()
+
+val authDomain = setting("CHASE_ANDROID_AUTH0_DOMAIN", "auth.otisexecutionsystems.com")
+val authClient = setting("CHASE_ANDROID_AUTH0_CLIENT_ID", "Ho10sEkRBLQ4pezBiOmM9dLzjWWKzNGT")
+val authAudience = setting("CHASE_ANDROID_AUTH0_AUDIENCE", "https://myapi.ChaseINGreen.com")
+val apiBase = setting("CHASE_ANDROID_API_BASE_URL", "https://chaseingreenpy.onrender.com")
+val goldProductId = setting("CHASE_ANDROID_GOLD_PRODUCT_ID")
+require(authDomain.matches(Regex("[a-zA-Z0-9.-]+")))
+require(authClient.isEmpty() || authClient.matches(Regex("[a-zA-Z0-9_-]+")))
+require(authAudience.startsWith("https://"))
+require(apiBase.startsWith("https://") && !apiBase.endsWith("/"))
+
+android {
+    namespace = "com.otisexecutionsystems.chaseingreen"
+    compileSdk = 36
+    defaultConfig {
+        applicationId = "com.otisexecutionsystems.chaseingreen"
+        minSdk = 26
+        targetSdk = 36
+        versionCode = 1
+        versionName = "0.1.0-internal"
+        manifestPlaceholders["auth0Domain"] = authDomain
+        manifestPlaceholders["auth0Scheme"] = applicationId!!
+        mapOf("AUTH_DOMAIN" to authDomain, "AUTH_CLIENT" to authClient,
+            "AUTH_AUDIENCE" to authAudience, "API_BASE" to apiBase,
+            "GOLD_PRODUCT_ID" to goldProductId).forEach { (key, value) ->
+            buildConfigField("String", key, "\"$value\"")
+        }
+    }
+    buildFeatures { compose = true; buildConfig = true }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    buildTypes {
+        getByName("release") { isMinifyEnabled = false }
+    }
+}
+
+kotlin { jvmToolchain(17) }
+
+dependencies {
+    implementation("androidx.activity:activity-compose:1.10.1")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
+    implementation(platform("androidx.compose:compose-bom:2025.05.01"))
+    implementation("androidx.compose.material3:material3")
+    implementation("com.auth0.android:auth0:4.3.1")
+    implementation("com.android.billingclient:billing-ktx:8.3.0")
+    testImplementation("junit:junit:4.13.2")
+}
