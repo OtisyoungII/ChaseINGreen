@@ -8,7 +8,7 @@ fun setting(name: String, fallback: String = "") =
     providers.gradleProperty(name).orElse(providers.environmentVariable(name)).orElse(fallback).get()
 
 val authDomain = setting("CHASE_ANDROID_AUTH0_DOMAIN", "auth.otisexecutionsystems.com")
-val authClient = setting("CHASE_ANDROID_AUTH0_CLIENT_ID")
+val authClient = setting("CHASE_ANDROID_AUTH0_CLIENT_ID", "Ho10sEkRBLQ4pezBiOmM9dLzjWWKzNGT")
 val authAudience = setting("CHASE_ANDROID_AUTH0_AUDIENCE", "https://myapi.ChaseINGreen.com")
 val apiBase = setting("CHASE_ANDROID_API_BASE_URL", "https://chaseingreenpy.onrender.com")
 val goldProductId = setting("CHASE_ANDROID_GOLD_PRODUCT_ID")

@@ -31,6 +31,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.auth0.android.Auth0
 import com.auth0.android.authentication.AuthenticationAPIClient
+import com.auth0.android.authentication.AuthenticationException
 import com.auth0.android.authentication.storage.SecureCredentialsManager
 import com.auth0.android.authentication.storage.SharedPreferencesStorage
 import com.auth0.android.provider.WebAuthProvider
@@ -135,6 +136,10 @@ internal class ChaseModel(application: Application) : AndroidViewModel(applicati
                 clear()
                 message = "Session expired. Sign in again."
             }
+            catch (e: AuthenticationException) {
+                message = if (BuildConfig.DEBUG) "Auth0 ${e.getCode()}: ${e.getDescription().take(140)}"
+                    else "Secure sign-in could not complete. Try again."
+            }
             catch (_: Exception) { message = "Unable to load this view. Try again." }
             finally { busy = false }
         }
@@ -158,7 +163,7 @@ private fun ChaseScreen(context: Context, model: ChaseModel = viewModel()) {
         } }) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).background(Brush.linearGradient(listOf(Black, Color(0xFF0E0E13), Color(0xFF1A1306))))) {
             if (!model.hasSession) {
-                LoginScreen(model)
+                LoginScreen(context, model)
             } else {
                 Column(Modifier.fillMaxSize().padding(16.dp)) {
                 when (tab) {
@@ -176,7 +181,7 @@ private fun ChaseScreen(context: Context, model: ChaseModel = viewModel()) {
 }
 
 @Composable
-private fun LoginScreen(model: ChaseModel) {
+private fun LoginScreen(context: Context, model: ChaseModel) {
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -209,11 +214,12 @@ private fun LoginScreen(model: ChaseModel) {
         }
         Spacer(Modifier.height(20.dp))
         Button(
-            onClick = { model.login(model.getApplication()) },
+            onClick = { model.login(context) },
             enabled = model.authConfigured && !model.busy,
             modifier = Modifier.fillMaxWidth().height(62.dp),
             shape = RoundedCornerShape(18.dp)
         ) { Text("OES Secure Login", fontSize = 17.sp, fontWeight = FontWeight.Bold) }
+        model.message?.let { Text(it, color = Color(0xFFFF8585), textAlign = TextAlign.Center) }
         if (!model.authConfigured) Text("Android secure access setup is in progress.", color = SoftGold, textAlign = TextAlign.Center)
         Text("An Otis Execution Systems product.", color = Color.White.copy(alpha = 0.72f), fontSize = 13.sp)
         Text("Cleaner context before every trade decision.", color = Color.White.copy(alpha = 0.58f), fontSize = 13.sp, textAlign = TextAlign.Center)
