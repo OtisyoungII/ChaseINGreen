@@ -12,6 +12,13 @@ val authClient = setting("CHASE_ANDROID_AUTH0_CLIENT_ID", "Ho10sEkRBLQ4pezBiOmM9
 val authAudience = setting("CHASE_ANDROID_AUTH0_AUDIENCE", "https://myapi.ChaseINGreen.com")
 val apiBase = setting("CHASE_ANDROID_API_BASE_URL", "https://chaseingreenpy.onrender.com")
 val goldProductId = setting("CHASE_ANDROID_GOLD_PRODUCT_ID")
+val purchasesEnabled = setting("CHASE_ANDROID_PLAY_PURCHASES_ENABLED", "false") == "true"
+val uploadKeystore = providers.environmentVariable("CHASE_PLAY_UPLOAD_KEYSTORE").orNull
+val uploadStorePassword = providers.environmentVariable("CHASE_PLAY_UPLOAD_STORE_PASSWORD").orNull
+val uploadKeyPassword = providers.environmentVariable("CHASE_PLAY_UPLOAD_KEY_PASSWORD").orNull
+val uploadKeyAlias = providers.environmentVariable("CHASE_PLAY_UPLOAD_KEY_ALIAS").orNull
+val uploadSigningReady = listOf(uploadKeystore, uploadStorePassword, uploadKeyPassword, uploadKeyAlias)
+    .all { !it.isNullOrBlank() }
 require(authDomain.matches(Regex("[a-zA-Z0-9.-]+")))
 require(authClient.isEmpty() || authClient.matches(Regex("[a-zA-Z0-9_-]+")))
 require(authAudience.startsWith("https://"))
@@ -33,14 +40,36 @@ android {
             "GOLD_PRODUCT_ID" to goldProductId).forEach { (key, value) ->
             buildConfigField("String", key, "\"$value\"")
         }
+        buildConfigField("boolean", "PLAY_PURCHASES_ENABLED", purchasesEnabled.toString())
     }
     buildFeatures { compose = true; buildConfig = true }
+    signingConfigs {
+        if (uploadSigningReady) {
+            create("playUpload") {
+                storeFile = file(requireNotNull(uploadKeystore))
+                storePassword = uploadStorePassword
+                keyAlias = uploadKeyAlias
+                keyPassword = uploadKeyPassword
+                storeType = "PKCS12"
+            }
+        }
+    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
     buildTypes {
-        getByName("release") { isMinifyEnabled = false }
+        getByName("release") {
+            isMinifyEnabled = false
+            if (uploadSigningReady) signingConfig = signingConfigs.getByName("playUpload")
+        }
+    }
+}
+
+tasks.matching { it.name == "bundleRelease" }.configureEach {
+    doFirst {
+        check(uploadSigningReady) { "Play upload signing configuration is required for release bundles" }
+        check(file(requireNotNull(uploadKeystore)).isFile) { "Play upload keystore is missing" }
     }
 }
 

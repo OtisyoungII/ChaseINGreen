@@ -1,0 +1,42 @@
+# Google Play internal testing readiness
+
+## Registration values
+
+`applicationId`: `com.otisexecutionsystems.chaseingreen` (also Android namespace).
+Name `ChaseINGreen`; English (United States); App; Free with optional Gold subscriptions. The package ID must not change after Play registration.
+
+## Artifact and signing
+
+Run `android/play/build-signed-internal.ps1` on the Razer. It loads the user-scoped DPAPI-encrypted password and PKCS12 upload key from `%USERPROFILE%\.chaseingreen\play-signing`, then creates `android/app/build/outputs/bundle/release/app-release.aab`. Both secret files stay outside the repositories. Back up the upload key and password securely; DPAPI ciphertext alone will not restore on another Windows profile. Use Google Play App Signing with this as the upload key. Compare Play's upload certificate fingerprint with the recorded local fingerprint before uploading. Build version code 1; increment it for later uploads.
+
+Upload certificate SHA-256: `AB:DB:9B:8D:88:8A:63:59:FB:A0:38:9A:07:48:09:5A:B7:2D:B3:47:3C:AA:0C:81:25:64:10:3C:42:1D:CD:60`.
+
+## Gold integration gate
+
+The Play subscription product ID is `chaseingreen_gold` with base plans `monthly` and `yearly`. Prices and availability must be configured in Play Console. The current release defaults `CHASE_ANDROID_PLAY_PURCHASES_ENABLED=false`; the screen therefore does not launch purchases. Once the backend research branch is reviewed and deployed with schema migration, configure an existing secure backend environment with `GOOGLE_PLAY_SERVICE_ACCOUNT_FILE`, `GOOGLE_PLAY_BINDING_SECRET`, `GOOGLE_PLAY_TOKEN_FERNET_KEY`, and explicit `GOOGLE_PLAY_TEST_AUTHORIZED_SUBJECTS` for license testers. Do not put a service-account JSON or secrets in Git or the Android app. Verify the exact Google Play API permission for the service account. The backend must verify subscription state, product, base plan, expiry, acknowledgement, and obfuscated Auth0 identity before granting Gold. The Android app must then be rebuilt with `CHASE_ANDROID_GOLD_PRODUCT_ID=chaseingreen_gold` and the purchase flag enabled. Exercise license testing and purchase restore before any broader distribution. Apple entitlements retain their own verification path.
+
+## Internal test checklist
+
+1. Owner creates the app using the values above, opts into Play App Signing, and reviews the app content and policy declarations.
+2. Resolve the Android Auth0 API access blocker documented in `android/README.md`; test sign-in and read-only API views on a physical Android device. Preserve existing Apple clients and Auth0 audience.
+3. Confirm the in-app privacy link and account deletion flow, and review whether the existing web privacy page is a sufficiently prominent external deletion request resource. Clarify Auth0 identity deletion and subscription cancellation after app account deletion.
+4. Finish Data safety inventory for Auth0, backend, Play Billing, financial account data, diagnostics, retention, and any SDK transmission. The production privacy page currently mentions Apple but not Google Play explicitly; update its disclosures before enabling Play subscriptions.
+5. Owner reviews the Financial features declaration, likely including stock trading and portfolio management for the current read-only portfolio views; confirm actual feature classification and any required documents. Review export compliance for TLS/authentication encryption.
+6. Produce real-device screenshots and compliant listing assets, then create an internal track with a small explicit tester list. Upload the signed AAB only after owner review. Do not select production or public testing tracks.
+7. Test installation, sign-in, account views, account deletion, Gold state fail-closed behavior, and crash-free startup. When billing is enabled, add purchase, pending, renewal, refund, hold, restore, and cross-account misuse cases.
+
+## Data safety working inventory (owner to verify in Console)
+
+| Data | Observed purpose / destination | Play form review |
+| --- | --- | --- |
+| Email and Auth0 subject | Authentication and account display through Auth0 and existing API | Personal info; account management; sharing with authentication provider |
+| Portfolio balances, broker account labels/status | Read-only existing backend views | Financial info; verify collection, storage, and transmission declarations |
+| Watchlists and symbols | Existing backend views | App activity or user content classification |
+| Play purchase token and obfuscated account ID | Billing verification through Google Play and existing API | Purchase history and identifiers; do not disclose raw token |
+| IP address, request timing, diagnostics | Backend / provider operational logs per privacy policy | Confirm exact retention, SDK behavior, and any diagnostics sharing |
+
+Android manifest requests only `INTERNET`; app backup and cleartext traffic are disabled. Review merged SDK behavior and actual backend data flows before certifying any Data safety answers. The current privacy URL is public and has an account-deletion section, but the external deletion path should be reviewed for prominence, Auth0 identity handling, and subscription cancellation instructions.
+
+## Current status
+
+Local signed AAB is prepared. No Console upload, legal declaration, public release, backend deployment, or purchase enablement has been performed. Existing Android Auth0 API access remains a test blocker.

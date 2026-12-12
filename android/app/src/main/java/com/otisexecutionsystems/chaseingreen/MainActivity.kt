@@ -1,7 +1,10 @@
 package com.otisexecutionsystems.chaseingreen
 
 import android.app.Application
+import android.app.Activity
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -35,6 +38,7 @@ import com.auth0.android.authentication.AuthenticationException
 import com.auth0.android.authentication.storage.SecureCredentialsManager
 import com.auth0.android.authentication.storage.SharedPreferencesStorage
 import com.auth0.android.provider.WebAuthProvider
+import com.android.billingclient.api.ProductDetails
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import java.text.NumberFormat
@@ -80,6 +84,31 @@ internal class ChaseModel(application: Application) : AndroidViewModel(applicati
         private set
     val authConfigured get() = auth != null
     val hasSession get() = customer != null
+
+    fun syncPlayPurchase(purchaseToken: String) = run {
+        val token = credentials?.awaitCredentials()?.accessToken ?: throw Unauthorized()
+        if (api.syncPlayPurchase(token, purchaseToken)) {
+            customer = api.me(token)
+            message = "Google Play subscription verified."
+        } else message = "Purchase is not eligible for Gold access."
+    }
+
+    fun startPlayPurchase(activity: Activity, gateway: GoldBillingGateway,
+                          product: ProductDetails, basePlanId: String) = run {
+        val token = credentials?.awaitCredentials()?.accessToken ?: throw Unauthorized()
+        val accountId = api.playAccountId(token)
+        if (!gateway.launch(activity, product, basePlanId, accountId))
+            message = "Google Play purchasing is not available yet."
+    }
+
+    fun deleteAccount() = run {
+        val token = credentials?.awaitCredentials()?.accessToken ?: throw Unauthorized()
+        if (api.deleteAccount(token)) {
+            credentials?.clearCredentials()
+            clear()
+            message = "ChaseINGreen account deleted."
+        }
+    }
 
     init { if (credentials?.hasValidCredentials() == true) refresh(0) }
 
@@ -150,6 +179,8 @@ internal class ChaseModel(application: Application) : AndroidViewModel(applicati
 @Composable
 private fun ChaseScreen(context: Context, model: ChaseModel = viewModel()) {
     var tab by remember { mutableIntStateOf(0) }
+    val billing = remember { GoldBillingGateway(context) { purchaseToken -> model.syncPlayPurchase(purchaseToken) } }
+    DisposableEffect(billing) { onDispose { billing.close() } }
     val labels = listOf("Dashboard", "Watchlist", "Broker Room", "Gold")
     Scaffold(topBar = { if (model.hasSession) TopAppBar(title = { Text("ChaseINGreen", color = SoftGold, fontWeight = FontWeight.Black) },
         actions = { if (model.hasSession) TextButton(onClick = { model.logout(context) }) { Text("Log out") } }) },
@@ -170,7 +201,7 @@ private fun ChaseScreen(context: Context, model: ChaseModel = viewModel()) {
                     0 -> Dashboard(model)
                     1 -> Watchlists(model)
                     2 -> BrokerRoom(model)
-                    3 -> GoldAccess(model)
+                    3 -> GoldAccess(context as Activity, model, billing)
                 }
                 }
             }
@@ -284,9 +315,34 @@ private fun BrokerRoom(model: ChaseModel) {
 }
 
 @Composable
-private fun GoldAccess(model: ChaseModel) {
+private fun GoldAccess(activity: Activity, model: ChaseModel, billing: GoldBillingGateway) {
+    var product by remember { mutableStateOf<ProductDetails?>(null) }
+    var confirmDelete by remember { mutableStateOf(false) }
+    LaunchedEffect(BuildConfig.PLAY_PURCHASES_ENABLED, BuildConfig.GOLD_PRODUCT_ID) {
+        if (BuildConfig.PLAY_PURCHASES_ENABLED) billing.queryProduct { product = it }
+    }
     Text("ChaseINGreen Gold", style = MaterialTheme.typography.headlineSmall, color = Gold)
     Text("Current server access: ${if (model.customer?.isGold == true) "Gold" else "Free"}")
-    Text("Google Play purchasing is unavailable until the existing backend verifies and binds Play purchase tokens to the signed-in customer. This app never grants Gold from a device response alone.")
+    if (BuildConfig.PLAY_PURCHASES_ENABLED && product != null) {
+        for (plan in listOf("monthly", "yearly")) {
+            val offer = product!!.subscriptionOfferDetails.orEmpty()
+                .firstOrNull { it.basePlanId == plan && it.offerId == null }
+            if (offer != null) {
+                val price = offer.pricingPhases.pricingPhaseList.lastOrNull()?.formattedPrice ?: ""
+                Button(onClick = { model.startPlayPurchase(activity, billing, product!!, plan) },
+                    enabled = !model.busy) { Text("Gold ${plan.replaceFirstChar { it.uppercase() }} $price") }
+            }
+        }
+        TextButton(onClick = { billing.restore() }) { Text("Restore Google Play purchase") }
+    } else Text("Google Play purchasing is being prepared. Gold access is granted only after server verification.")
     Text("Automated trading remains disabled.")
+    TextButton(onClick = {
+        activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://otisexecutionsystems.com/privacy")))
+    }) { Text("Privacy policy") }
+    TextButton(onClick = { confirmDelete = true }) { Text("Delete ChaseINGreen account") }
+    if (confirmDelete) AlertDialog(onDismissRequest = { confirmDelete = false },
+        title = { Text("Delete account?") },
+        text = { Text("This permanently removes your ChaseINGreen application account and associated data. Your identity-provider login may still exist.") },
+        confirmButton = { TextButton(onClick = { confirmDelete = false; model.deleteAccount() }) { Text("Delete permanently") } },
+        dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } })
 }

@@ -11,6 +11,28 @@ internal class Unauthorized : Exception()
 
 /** Existing customer API only. This prototype makes no broker or execution mutation. */
 internal class ChaseApi {
+    private suspend fun request(path: String, accessToken: String, method: String, body: String? = null): String = withContext(Dispatchers.IO) {
+        require(path.startsWith("/") && !path.startsWith("//"))
+        val connection = URL(BuildConfig.API_BASE + path).openConnection() as HttpURLConnection
+        try {
+            connection.requestMethod = method
+            connection.connectTimeout = 10_000
+            connection.readTimeout = 15_000
+            connection.setRequestProperty("Authorization", "Bearer $accessToken")
+            connection.setRequestProperty("Accept", "application/json")
+            if (body != null) {
+                connection.doOutput = true
+                connection.setRequestProperty("Content-Type", "application/json")
+                connection.outputStream.bufferedWriter().use { it.write(body) }
+            }
+            when (connection.responseCode) {
+                200 -> connection.inputStream.bufferedReader().use { it.readText() }
+                401, 403 -> throw Unauthorized()
+                else -> throw IllegalStateException("ChaseINGreen API returned HTTP ${connection.responseCode}")
+            }
+        } finally { connection.disconnect() }
+    }
+
     private suspend fun get(path: String, accessToken: String): String = withContext(Dispatchers.IO) {
         require(path.startsWith("/") && !path.startsWith("//"))
         val connection = URL(BuildConfig.API_BASE + path).openConnection() as HttpURLConnection
@@ -35,6 +57,19 @@ internal class ChaseApi {
         return Customer(json.text("email"), json.optString("plan", "free"),
             json.optBoolean("is_gold"), json.optBoolean("is_banned"))
     }
+
+    suspend fun playAccountId(token: String): String =
+        JSONObject(request("/me/google-play-subscription/context", token, "GET"))
+            .getString("obfuscated_account_id")
+
+    suspend fun syncPlayPurchase(token: String, purchaseToken: String): Boolean {
+        val body = JSONObject().put("purchase_token", purchaseToken).toString()
+        return JSONObject(request("/me/google-play-subscription/sync", token, "POST", body))
+            .optBoolean("success", false)
+    }
+
+    suspend fun deleteAccount(token: String): Boolean =
+        JSONObject(request("/me", token, "DELETE")).optBoolean("account_deleted", false)
 
     suspend fun portfolio(token: String): Portfolio {
         val json = JSONObject(get("/portfolio", token))

@@ -1,6 +1,6 @@
 # ChaseINGreen Android internal build
 
-This is a native Kotlin/Jetpack Compose internal testing app. It uses the existing ChaseINGreen backend and Auth0 tenant. Broker mutations and automated trading are absent. Google Play purchases remain disabled until the backend verifies purchase tokens and binds entitlements to the authenticated customer.
+This is a native Kotlin/Jetpack Compose internal testing app. It uses the existing ChaseINGreen backend and Auth0 tenant. Broker mutations and automated trading are absent. The Google Play purchase flow is prepared but disabled by default until the verified backend, Play products, and license testing are ready.
 
 ## Auth0
 
@@ -21,4 +21,4 @@ From this directory run `gradlew.bat :app:assembleDebug`. The APK is `app/build/
 
 Current physical test coverage: APK installs and launches on Motorola moto g play (2023); the new iOS bull-and-bear icon and branded login screen render; the Auth0 callback returns an error to the app. A successful Google login, account data, session restoration, logout, and dashboard screens remain unverified until the Android client's user-delegated API grant is enabled and the owner signs in.
 
-Google Play Billing code can query a product catalog only. Purchases and Gold entitlement grants are disabled pending server-side Play Developer API verification in [backend issue 3](https://github.com/OtisyoungII/ChaseINGreenPY/issues/3). This is not a Play release build.
+The isolated Play preparation branch includes a signed release AAB and a backend-verified billing flow behind a default-off build flag. See [Play internal readiness](play/PLAY_INTERNAL_READINESS.md) and the [store listing draft](play/STORE_LISTING_EN_US.md). The existing Auth0 API access issue above still blocks signed-in internal testing.
