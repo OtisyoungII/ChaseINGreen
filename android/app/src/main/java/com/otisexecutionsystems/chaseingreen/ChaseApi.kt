@@ -5,10 +5,12 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import android.util.Base64
+import android.net.Uri
 import java.net.HttpURLConnection
 import java.net.URL
 
 internal class Unauthorized : Exception()
+internal class AccessDenied : Exception()
 
 /** Decoded only for local consistency checks; the backend verifies the token signature. */
 internal fun tokenAudienceMatches(accessToken: String): Boolean = runCatching {
@@ -40,7 +42,8 @@ internal class ChaseApi {
             }
             when (connection.responseCode) {
                 200 -> connection.inputStream.bufferedReader().use { it.readText() }
-                401, 403 -> throw Unauthorized()
+                401 -> throw Unauthorized()
+                403 -> throw AccessDenied()
                 else -> throw IllegalStateException("ChaseINGreen API returned HTTP ${connection.responseCode}")
             }
         } finally { connection.disconnect() }
@@ -57,7 +60,8 @@ internal class ChaseApi {
             connection.setRequestProperty("Accept", "application/json")
             when (connection.responseCode) {
                 200 -> connection.inputStream.bufferedReader().use { it.readText() }
-                401, 403 -> throw Unauthorized()
+                401 -> throw Unauthorized()
+                403 -> throw AccessDenied()
                 else -> throw IllegalStateException("ChaseINGreen API returned HTTP ${connection.responseCode}")
             }
         } finally {
@@ -68,7 +72,30 @@ internal class ChaseApi {
     suspend fun me(token: String): Customer {
         val json = JSONObject(get("/me", token))
         return Customer(json.text("user_id"), json.text("email"), json.optString("plan", "free"),
-            json.optBoolean("is_gold"), json.optBoolean("is_banned"))
+            json.optBoolean("is_gold"), json.optBoolean("is_banned"), json.optBoolean("is_admin"),
+            json.optBoolean("is_secret"))
+    }
+
+    suspend fun health(token: String): String = JSONObject(get("/health", token)).text("status") ?: "unavailable"
+
+    suspend fun tradeStats(token: String): TradeStats {
+        val json = JSONObject(get("/trade-stats/summary", token))
+        return TradeStats(json.optInt("total_closed_trades"), json.optInt("winning_trades"),
+            json.optDoubleOrNull("win_rate"), json.optDoubleOrNull("total_net_pnl"),
+            json.optDoubleOrNull("total_realized_pnl"), json.text("currency"),
+            json.optBoolean("monetary_totals_comparable"), json.optInt("unconfirmed_closed_trades"))
+    }
+
+    suspend fun tradingCalendar(token: String, start: String, end: String): TradingCalendar {
+        val json = JSONObject(get("/trading-calendar?start_date=$start&end_date=$end&timezone=America%2FNew_York", token))
+        val rows = json.optJSONArray("days") ?: JSONArray()
+        return TradingCalendar(json.optJSONObject("summary")?.optInt("activity_days"),
+            (0 until minOf(rows.length(), 31)).mapNotNull { index ->
+                val item = rows.optJSONObject(index) ?: return@mapNotNull null
+                TradingDay(item.text("trade_date") ?: return@mapNotNull null,
+                    item.text("summary"), item.text("calendar_tone"),
+                    item.optDoubleOrNull("net_pnl"), item.text("currency"))
+            })
     }
 
     suspend fun playAccountId(token: String): String =
@@ -87,14 +114,18 @@ internal class ChaseApi {
     suspend fun portfolio(token: String): Portfolio {
         val json = JSONObject(get("/portfolio", token))
         val accounts = json.optJSONArray("accounts") ?: JSONArray()
-        return Portfolio(json.optDouble("total_equity", 0.0), json.optDouble("total_cash", 0.0),
-            json.optDouble("total_daily_pnl", 0.0), json.optString("summary", ""),
+        return Portfolio(json.optDoubleOrNull("total_equity"), json.optDoubleOrNull("total_cash"),
+            json.optDoubleOrNull("total_daily_pnl"), json.optString("summary", ""),
             (0 until accounts.length()).map { index ->
                 val item = accounts.getJSONObject(index)
                 Account(item.optString("broker", "Broker"), item.optString("account_id", ""),
-                    item.text("account_name"), item.optDouble("equity", 0.0),
-                    item.optString("account_group", ""))
-            })
+                    item.text("account_name"), item.optDoubleOrNull("equity"),
+                    item.optString("account_group", ""), item.optBoolean("stale"),
+                    item.optBoolean("connected"), item.optString("risk_tone", "unknown"),
+                    item.optDoubleOrNull("available_funds"), item.optDoubleOrNull("buying_power"))
+            }, json.optString("portfolio_tone", "unknown"),
+            json.optJSONArray("warnings")?.strings() ?: emptyList(),
+            json.optJSONArray("actions")?.strings() ?: emptyList())
     }
 
     suspend fun watchlists(token: String): List<Watchlist> {
@@ -114,16 +145,180 @@ internal class ChaseApi {
             BrokerAccount(item.optString("id"), item.optString("broker", "Broker"),
                 item.text("account_name") ?: item.text("account_number") ?: "Account",
                 item.text("connection_status") ?: "Unknown",
-                item.text("data_state") ?: "Unknown")
+                item.text("data_state") ?: "Unknown", item.text("canonical_account_id"),
+                item.optDoubleOrNull("equity") ?: item.optDoubleOrNull("balance"),
+                item.text("account_type") ?: item.text("broker_account_type"),
+                item.text("account_status"), item.optDoubleOrNull("daily_drawdown_limit"),
+                item.optDoubleOrNull("daily_drawdown_remaining"), item.text("last_successful_sync"),
+                item.text("currency"))
         }
     }
+
+    suspend fun openTrades(token: String): List<OpenTrade> {
+        val rows = JSONArray(get("/trades/open", token))
+        return (0 until minOf(rows.length(), 100)).mapNotNull { index ->
+            val item = rows.optJSONObject(index) ?: return@mapNotNull null
+            OpenTrade(item.text("id") ?: return@mapNotNull null,
+                item.text("symbol") ?: return@mapNotNull null,
+                item.text("direction") ?: "unknown", item.optDoubleOrNull("quantity"),
+                item.text("broker_account_name") ?: item.text("account_display_name"),
+                item.optDoubleOrNull("current_unrealized_pnl") ?: item.optDoubleOrNull("open_pnl"),
+                item.text("broker_freshness"), item.text("mark_at"), item.optBoolean("broker_confirmed"),
+                item.text("currency"), item.text("provider") ?: item.text("platform") ?: "unknown",
+                item.text("connection_id"), item.text("canonical_account_id"),
+                item.text("account_group_key"), item.text("broker_account_id"),
+                item.text("activity_subtype"), item.optBoolean("active_eligible", true),
+                item.text("open_state"), item.text("source_mode"), item.text("entry_source"),
+                item.text("external_position_id"), item.text("provider_pair"),
+                item.optDoubleOrNull("entry_price"), item.optDoubleOrNull("current_price"),
+                item.optDoubleOrNull("stop_loss"), item.optDoubleOrNull("take_profit"))
+        }
+    }
+
+    suspend fun adminSummary(token: String): AdminSummary {
+        val json = JSONObject(get("/admin/dashboard", token))
+        val users = json.optJSONObject("users")
+        val trades = json.optJSONObject("trades")
+        return AdminSummary(users?.optInt("total"), users?.optInt("gold"),
+            trades?.optInt("open"), trades?.optInt("closed"))
+    }
+
+    suspend fun autoTraderSnapshot(token: String): AutoTraderSnapshot {
+        val json = JSONObject(get("/admin/auto-trader/snapshot", token))
+        return AutoTraderSnapshot(json.text("generated_at"), json.text("mode"),
+            json.text("blocker"), json.optBoolean("trading_enabled"),
+            json.text("risk_status"), json.text("recovery"))
+    }
+
+    suspend fun discoverOpportunities(token: String): ScreenerSnapshot {
+        val json = JSONObject(get("/opportunity-screener?asset=ALL&direction=BOTH", token))
+        val generation = json.optJSONObject("generation")
+        val rows = generation?.optJSONArray("candidates") ?: JSONArray()
+        return ScreenerSnapshot(json.text("availability") ?: "unavailable", json.text("status") ?: "unavailable",
+            generation?.text("evaluated_at"), (0 until minOf(rows.length(), 40)).mapNotNull { index ->
+                val item = rows.optJSONObject(index) ?: return@mapNotNull null
+                val instrument = item.optJSONObject("instrument") ?: return@mapNotNull null
+                ScreenerCandidate(instrument.text("symbol") ?: return@mapNotNull null,
+                    instrument.text("name"), item.text("qualification"), item.text("state"),
+                    item.optDoubleOrNull("score"), item.text("freshness"))
+            })
+    }
+
+    suspend fun preTradeContext(token: String, symbol: String): PreTradeContext {
+        val body = JSONObject().put("symbol", symbol).toString()
+        val json = JSONObject(request("/pre-trade/context", token, "POST", body))
+        return PreTradeContext(json.text("symbol"), json.optBoolean("can_enter"),
+            json.text("setup_quality"), json.text("plain_english_read"),
+            json.text("confirmation"), json.text("invalidation"),
+            json.optJSONArray("warnings")?.strings() ?: emptyList())
+    }
+
+    suspend fun tradeOpportunity(token: String, symbol: String): TradeOpportunity {
+        val body = JSONObject().put("symbol", symbol).toString()
+        val json = JSONObject(request("/trade-opportunities/analyze", token, "POST", body))
+            .optJSONObject("opportunity") ?: throw IllegalStateException("Opportunity unavailable")
+        return TradeOpportunity(json.text("symbol"), json.text("bias"), json.text("setup_quality"),
+            json.text("decision"), json.text("alert_text"),
+            json.optJSONArray("data_needed")?.strings() ?: emptyList())
+    }
+
+    suspend fun createManualTrade(token: String, symbol: String, direction: String,
+                                  entryPrice: Double, quantity: Double,
+                                  stopLoss: Double?, takeProfit: Double?, notes: String): Boolean {
+        val body = JSONObject().put("symbol", symbol).put("direction", direction)
+            .put("entry_price", entryPrice).put("quantity", quantity)
+            .put("platform", "manual")
+        if (stopLoss != null) body.put("stop_loss", stopLoss)
+        if (takeProfit != null) body.put("take_profit", takeProfit)
+        if (notes.isNotBlank()) body.put("notes", notes.take(1000))
+        return JSONObject(request("/trades", token, "POST", body.toString())).text("id") != null
+    }
+
+    suspend fun tradeAlert(token: String, trade: OpenTrade): TradeAlert {
+        val entry = trade.entryPrice ?: throw IllegalStateException("Entry evidence unavailable")
+        val body = JSONObject().put("trade_id", trade.id).put("symbol", trade.symbol)
+            .put("direction", trade.direction).put("entry_price", entry)
+            .put("execution_availability", "unknown")
+        trade.externalPositionId?.let { body.put("position_id", it) }
+        trade.canonicalAccountId?.let { body.put("account_id", it) }
+        trade.quantity?.let { body.put("quantity", it) }
+        trade.stopLoss?.let { body.put("stop_loss", it) }
+        trade.takeProfit?.let { body.put("take_profit", it) }
+        if (trade.brokerConfirmed && trade.freshness.equals("fresh", true))
+            trade.currentPrice?.let { body.put("current_broker_price", it) }
+        val json = JSONObject(request("/trade-alerts/", token, "POST", body.toString()))
+        return TradeAlert(json.text("symbol"), json.text("title"), json.text("message"),
+            json.text("severity"), json.text("decision"),
+            json.optJSONArray("warnings")?.strings() ?: emptyList(),
+            json.text("price_source"))
+    }
+
+    suspend fun quote(token: String, symbol: String): MarketQuote {
+        val json = JSONObject(get("/quotes/${Uri.encode(symbol)}?freshness=normal", token))
+        return MarketQuote(
+            json.optString("display_symbol", symbol), json.text("instrument_name"),
+            json.optDoubleOrNull("price"), json.optDoubleOrNull("percent_change"),
+            json.text("currency"), json.text("provider"), json.text("freshness"),
+            json.text("last_updated"), json.text("market_data_status"),
+        )
+    }
+
+    suspend fun candles(token: String, symbol: String, timeframe: String): List<MarketCandle> {
+        require(timeframe in setOf("1m", "5m", "15m", "30m", "1h", "4h"))
+        val rows = JSONArray(get("/market/candles/${Uri.encode(symbol)}?timeframe=$timeframe", token))
+        return (0 until rows.length()).mapNotNull { index ->
+            val item = rows.optJSONObject(index) ?: return@mapNotNull null
+            val close = item.optDoubleOrNull("close") ?: return@mapNotNull null
+            MarketCandle(item.text("timestamp"), close)
+        }.takeLast(80)
+    }
 }
+
+private fun JSONObject.optDoubleOrNull(key: String): Double? =
+    if (isNull(key) || !has(key)) null else optDouble(key).takeIf { it.isFinite() }
+private fun JSONArray.strings(): List<String> = (0 until length()).mapNotNull { optString(it).takeIf(String::isNotBlank) }
 
 private fun JSONObject.text(key: String): String? =
     if (isNull(key)) null else optString(key).takeIf { it.isNotBlank() && it != "null" }
 
-internal data class Customer(val userId: String?, val email: String?, val plan: String, val isGold: Boolean, val isBanned: Boolean)
-internal data class Account(val broker: String, val nativeId: String, val name: String?, val equity: Double, val group: String)
-internal data class Portfolio(val equity: Double, val cash: Double, val dailyPnl: Double, val summary: String, val accounts: List<Account>)
+internal data class Customer(val userId: String?, val email: String?, val plan: String, val isGold: Boolean,
+    val isBanned: Boolean, val isAdmin: Boolean, val isSecret: Boolean)
+internal data class TradeStats(val closed: Int, val winning: Int, val winRate: Double?, val netPnl: Double?,
+    val realizedPnl: Double?, val currency: String?, val comparable: Boolean, val unconfirmed: Int)
+internal data class TradingCalendar(val activityDays: Int?, val days: List<TradingDay>)
+internal data class TradingDay(val date: String, val summary: String?, val tone: String?, val netPnl: Double?, val currency: String?)
+internal data class Account(val broker: String, val nativeId: String, val name: String?, val equity: Double?,
+    val group: String, val stale: Boolean, val connected: Boolean, val riskTone: String,
+    val availableFunds: Double?, val buyingPower: Double?)
+internal data class Portfolio(val equity: Double?, val cash: Double?, val dailyPnl: Double?,
+    val summary: String, val accounts: List<Account>, val tone: String,
+    val warnings: List<String>, val actions: List<String>)
 internal data class Watchlist(val id: String, val title: String, val symbols: List<String>)
-internal data class BrokerAccount(val id: String, val broker: String, val name: String, val status: String, val dataState: String)
+internal data class BrokerAccount(val id: String, val broker: String, val name: String, val status: String,
+    val dataState: String, val canonicalId: String?, val equity: Double?, val accountType: String?,
+    val accountStatus: String?, val dailyDrawdownLimit: Double?, val dailyDrawdownRemaining: Double?,
+    val lastSync: String?, val currency: String?)
+internal data class OpenTrade(val id: String, val symbol: String, val direction: String, val quantity: Double?,
+    val account: String?, val unrealizedPnl: Double?, val freshness: String?,
+    val markedAt: String?, val brokerConfirmed: Boolean, val currency: String?, val provider: String,
+    val connectionId: String?, val canonicalAccountId: String?, val accountGroupKey: String?,
+    val brokerAccountId: String?, val activitySubtype: String?, val activeEligible: Boolean, val openState: String?,
+    val sourceMode: String?, val entrySource: String?, val externalPositionId: String?, val providerPair: String?,
+    val entryPrice: Double?, val currentPrice: Double?, val stopLoss: Double?, val takeProfit: Double?)
+internal data class TradeAlert(val symbol: String?, val title: String?, val message: String?, val severity: String?,
+    val decision: String?, val warnings: List<String>, val priceSource: String?)
+internal data class AdminSummary(val users: Int?, val goldUsers: Int?, val openTrades: Int?, val closedTrades: Int?)
+internal data class AutoTraderSnapshot(val generatedAt: String?, val mode: String?, val blocker: String?,
+    val tradingEnabled: Boolean, val riskStatus: String?, val recovery: String?)
+internal data class ScreenerSnapshot(val availability: String, val status: String, val evaluatedAt: String?,
+    val candidates: List<ScreenerCandidate>)
+internal data class ScreenerCandidate(val symbol: String, val name: String?, val qualification: String?,
+    val state: String?, val score: Double?, val freshness: String?)
+internal data class PreTradeContext(val symbol: String?, val canEnter: Boolean, val setupQuality: String?,
+    val plainEnglish: String?, val confirmation: String?, val invalidation: String?, val warnings: List<String>)
+internal data class TradeOpportunity(val symbol: String?, val bias: String?, val setupQuality: String?,
+    val decision: String?, val alertText: String?, val dataNeeded: List<String>)
+internal data class MarketQuote(val symbol: String, val name: String?, val price: Double?,
+    val percentChange: Double?, val currency: String?, val provider: String?,
+    val freshness: String?, val providerTime: String?, val dataStatus: String?)
+internal data class MarketCandle(val timestamp: String?, val close: Double)

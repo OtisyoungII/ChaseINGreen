@@ -1,0 +1,10 @@
+<resources>
+    <style name="Theme.ChaseINGreen" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/chase_navy</item>
+        <item name="android:statusBarColor">@color/chase_navy</item>
+        <item name="android:navigationBarColor">@color/chase_navy</item>
+        <item name="android:windowSplashScreenBackground">@color/chase_navy</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@mipmap/ic_launcher</item>
+        <item name="android:windowSplashScreenIconBackgroundColor">@color/chase_navy</item>
+    </style>
+</resources>

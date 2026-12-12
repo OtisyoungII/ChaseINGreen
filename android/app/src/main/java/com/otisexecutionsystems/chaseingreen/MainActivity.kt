@@ -10,16 +10,23 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.painterResource
@@ -27,8 +34,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.input.ImeAction
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -41,7 +51,12 @@ import com.auth0.android.provider.WebAuthProvider
 import com.android.billingclient.api.ProductDetails
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import java.text.NumberFormat
+import java.time.ZonedDateTime
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -54,6 +69,16 @@ private val Gold = Color(0xFFDBA640)
 private val SoftGold = Color(0xFFFAD67A)
 private val Black = Color(0xFF060609)
 private val Surface = Color(0xFF1A1A21)
+private val Success = Color(0xFF7ADE89)
+private val Warning = Color(0xFFFFB067)
+
+private enum class ChaseDestination(val title: String, val mark: String) {
+    HOME("Trade Home", "⌂"), WATCHLISTS("Full Watchlist", "☆"),
+    BATCAVE("Bat Cave", "◈"), BROKERS("Broker Room", "▣"), GOLD("Gold", "♛"),
+    ACCOUNT("Account & Settings", "◉"), ADMIN("Admin Panel", "✦"), AUTOMATION("Auto Trader", "◎"),
+    DISCOVER("Discover opportunities", "⌕"), NEW_TRADE("New Trade", "+"), TRADER_OS("Trader OS", "◈"), ABOUT("About", "ⓘ"),
+    CALENDAR("Trading Calendar", "▦")
+}
 
 @Composable
 private fun ChaseTheme(content: @Composable () -> Unit) {
@@ -78,12 +103,74 @@ internal class ChaseModel(application: Application) : AndroidViewModel(applicati
         private set
     var brokers by mutableStateOf<List<BrokerAccount>?>(null)
         private set
+    var openTrades by mutableStateOf<List<OpenTrade>?>(null)
+        private set
+    var tradeStats by mutableStateOf<TradeStats?>(null)
+        private set
+    var tradingCalendar by mutableStateOf<TradingCalendar?>(null)
+        private set
+    var adminSummary by mutableStateOf<AdminSummary?>(null)
+        private set
+    var autoTraderSnapshot by mutableStateOf<AutoTraderSnapshot?>(null)
+        private set
+    var screener by mutableStateOf<ScreenerSnapshot?>(null)
+        private set
+    var preTradeContext by mutableStateOf<PreTradeContext?>(null)
+        private set
+    var tradeOpportunity by mutableStateOf<TradeOpportunity?>(null)
+        private set
+    var currentTradeAlert by mutableStateOf<TradeAlert?>(null)
+        private set
+    var analysisGap by mutableStateOf<String?>(null)
+        private set
+    var manualTradeStatus by mutableStateOf<String?>(null)
+        private set
     var busy by mutableStateOf(false)
         private set
     var message by mutableStateOf<String?>(null)
         private set
+    var marketSymbol by mutableStateOf<String?>(null)
+        private set
+    var marketQuote by mutableStateOf<MarketQuote?>(null)
+        private set
+    var selectedHomeSymbol by mutableStateOf("TQQQ")
+        private set
+    var homeQuote by mutableStateOf<MarketQuote?>(null)
+        private set
+    var homeQuoteError by mutableStateOf<String?>(null)
+        private set
+    var engineStatus by mutableStateOf("Checking…")
+        private set
+    var marketCandles by mutableStateOf<List<MarketCandle>?>(null)
+        private set
+    var marketTimeframe by mutableStateOf("15m")
+        private set
+    var marketGap by mutableStateOf<String?>(null)
+        private set
+    var runtimeEntered by mutableStateOf(false)
+        private set
     val authConfigured get() = auth != null
     val hasSession get() = customer != null
+    val identityProvider get() = when {
+        customer?.userId?.startsWith("google-oauth2|") == true -> "Google"
+        customer?.userId?.startsWith("auth0|") == true -> "Auth0 database"
+        customer?.userId != null -> "Other Auth0 connection"
+        else -> "Unknown"
+    }
+    fun enterRuntime() {
+        runtimeEntered = true
+        run {
+            val token = credentials?.awaitCredentials()?.accessToken ?: throw Unauthorized()
+            load(0, token)
+            watchlists = runCatching { api.watchlists(token) }.getOrNull()
+            engineStatus = runCatching { api.health(token) }.getOrDefault("Unavailable")
+            homeQuote = runCatching { api.quote(token, selectedHomeSymbol) }.getOrNull()
+            homeQuoteError = if (homeQuote == null) "Market quote unavailable." else null
+            brokers = runCatching { api.brokerAccounts(token) }.getOrNull()
+            tradeStats = runCatching { api.tradeStats(token) }.getOrNull()
+        }
+    }
+    fun leaveRuntime() { runtimeEntered = false; closeMarket() }
 
     fun syncPlayPurchase(purchaseToken: String) = run {
         val token = credentials?.awaitCredentials()?.accessToken ?: throw Unauthorized()
@@ -135,6 +222,110 @@ internal class ChaseModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun refresh(tab: Int) = run { load(tab, credentials?.awaitCredentials()?.accessToken ?: throw Unauthorized()) }
+    fun loadAdmin() = run {
+        if (customer?.isAdmin != true) throw Unauthorized()
+        adminSummary = api.adminSummary(credentials?.awaitCredentials()?.accessToken ?: throw Unauthorized())
+    }
+    fun loadAutoTrader() = run {
+        if (customer?.isAdmin != true) throw Unauthorized()
+        autoTraderSnapshot = api.autoTraderSnapshot(credentials?.awaitCredentials()?.accessToken ?: throw Unauthorized())
+    }
+    fun loadScreener() = run {
+        screener = api.discoverOpportunities(credentials?.awaitCredentials()?.accessToken ?: throw Unauthorized())
+    }
+    fun loadCalendar() = run {
+        val now = LocalDate.now(ZoneId.of("America/New_York"))
+        tradingCalendar = api.tradingCalendar(credentials?.awaitCredentials()?.accessToken ?: throw Unauthorized(),
+            now.withDayOfMonth(1).toString(), now.toString())
+    }
+    fun analyzeSelectedSymbol() {
+        if (customer?.isAdmin != true && customer?.isSecret != true) return
+        val symbol = selectedHomeSymbol
+        preTradeContext = null
+        tradeOpportunity = null
+        analysisGap = null
+        run {
+            val token = credentials?.awaitCredentials()?.accessToken ?: throw Unauthorized()
+            val context = runCatching { api.preTradeContext(token, symbol) }.getOrNull()
+            val opportunity = runCatching { api.tradeOpportunity(token, symbol) }.getOrNull()
+            if (selectedHomeSymbol == symbol) {
+                preTradeContext = context
+                tradeOpportunity = opportunity
+                if (context == null || opportunity == null) analysisGap = "Some analysis evidence is unavailable."
+            }
+        }
+    }
+    fun loadSelectedTradeAlert() {
+        val eligible = customer?.isAdmin == true || customer?.isSecret == true ||
+            customer?.isGold == true || customer?.plan == "premium"
+        if (!eligible) return
+        val symbol = selectedHomeSymbol
+        val trade = openTrades.orEmpty().firstOrNull { showsPositionSnapshot(it) && it.symbol.equals(symbol, true) }
+        if (trade == null) { analysisGap = "No selected open trade supports an alert."; return }
+        currentTradeAlert = null
+        run {
+            val token = credentials?.awaitCredentials()?.accessToken ?: throw Unauthorized()
+            val result = runCatching { api.tradeAlert(token, trade) }.getOrNull()
+            if (selectedHomeSymbol == symbol) {
+                currentTradeAlert = result
+                if (result == null) analysisGap = "Trade Alert evidence is unavailable."
+            }
+        }
+    }
+    fun saveManualTrade(symbol: String, direction: String, entry: Double, quantity: Double,
+                        stop: Double?, target: Double?, notes: String) = run {
+        val token = credentials?.awaitCredentials()?.accessToken ?: throw Unauthorized()
+        if (api.createManualTrade(token, symbol, direction, entry, quantity, stop, target, notes)) {
+            manualTradeStatus = "Manual trade logged. No broker order was placed."
+            openTrades = api.openTrades(token)
+        } else manualTradeStatus = "Manual trade could not be confirmed."
+    }
+
+    fun openMarket(symbol: String) {
+        val resolved = resolveMarketSymbol(symbol)
+        if (!resolved.matches(Regex("[A-Za-z0-9^._=-]{1,24}"))) return
+        marketSymbol = resolved
+        marketQuote = null
+        marketCandles = null
+        marketGap = null
+        run {
+            val token = credentials?.awaitCredentials()?.accessToken ?: throw Unauthorized()
+            marketQuote = runCatching { api.quote(token, resolved) }.getOrNull()
+            marketCandles = runCatching { api.candles(token, resolved, marketTimeframe) }.getOrNull()
+            if (marketQuote == null || marketCandles.isNullOrEmpty())
+                marketGap = "Live quote or chart evidence is unavailable for this symbol."
+        }
+    }
+
+    fun closeMarket() { marketSymbol = null; marketQuote = null; marketCandles = null; marketGap = null }
+    fun selectHomeSymbol(symbol: String) {
+        val resolved = resolveMarketSymbol(symbol)
+        if (!resolved.matches(Regex("[A-Za-z0-9^._=-]{1,24}"))) return
+        selectedHomeSymbol = resolved
+        homeQuote = null
+        homeQuoteError = null
+        preTradeContext = null
+        tradeOpportunity = null
+        currentTradeAlert = null
+        analysisGap = null
+        manualTradeStatus = null
+        run {
+            val token = credentials?.awaitCredentials()?.accessToken ?: throw Unauthorized()
+            homeQuote = runCatching { api.quote(token, resolved) }.getOrNull()
+            if (selectedHomeSymbol == resolved && homeQuote == null) homeQuoteError = "Market quote unavailable."
+        }
+    }
+    fun selectMarketTimeframe(timeframe: String) {
+        if (timeframe !in setOf("1m", "5m", "15m", "30m", "1h", "4h")) return
+        marketTimeframe = timeframe
+        val symbol = marketSymbol ?: return
+        marketCandles = null
+        run {
+            val token = credentials?.awaitCredentials()?.accessToken ?: throw Unauthorized()
+            marketCandles = api.candles(token, symbol, timeframe)
+            if (marketCandles.isNullOrEmpty()) marketGap = "No chart evidence for $timeframe."
+        }
+    }
 
     private suspend fun load(tab: Int, token: String) {
         if (!tokenAudienceMatches(token)) throw Unauthorized()
@@ -142,17 +333,41 @@ internal class ChaseModel(application: Application) : AndroidViewModel(applicati
         if (customer == null || tab == 0) customer = api.me(token)
         if (customer?.isBanned == true) throw Unauthorized()
         when (tab) {
-            0 -> portfolio = api.portfolio(token)
+            0 -> {
+                openTrades = runCatching { api.openTrades(token) }.getOrNull()
+                watchlists = runCatching { api.watchlists(token) }.getOrNull()
+                brokers = runCatching { api.brokerAccounts(token) }.getOrNull()
+                tradeStats = runCatching { api.tradeStats(token) }.getOrNull()
+                val symbol = selectedHomeSymbol
+                homeQuote = runCatching { api.quote(token, symbol) }.getOrNull()
+                if (homeQuote == null) homeQuoteError = "Market quote unavailable."
+            }
             1 -> watchlists = api.watchlists(token)
             2 -> brokers = api.brokerAccounts(token)
+            3 -> { brokers = api.brokerAccounts(token); portfolio = api.portfolio(token) }
         }
     }
 
     private fun clear() {
+        runtimeEntered = false
         customer = null
         portfolio = null
         watchlists = null
         brokers = null
+        openTrades = null
+        tradeStats = null
+        tradingCalendar = null
+        adminSummary = null
+        autoTraderSnapshot = null
+        screener = null
+        preTradeContext = null
+        tradeOpportunity = null
+        currentTradeAlert = null
+        analysisGap = null
+        closeMarket()
+        homeQuote = null
+        homeQuoteError = null
+        engineStatus = "Checking…"
     }
 
     private fun run(action: suspend () -> Unit) {
@@ -167,6 +382,7 @@ internal class ChaseModel(application: Application) : AndroidViewModel(applicati
                 clear()
                 message = "Session expired. Sign in again."
             }
+            catch (_: AccessDenied) { message = "This feature is not available for your current access level." }
             catch (e: AuthenticationException) {
                 message = if (BuildConfig.DEBUG) "Auth0 ${e.getCode()}: ${e.getDescription().take(140)}"
                     else "Secure sign-in could not complete. Try again."
@@ -180,31 +396,67 @@ internal class ChaseModel(application: Application) : AndroidViewModel(applicati
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ChaseScreen(context: Context, model: ChaseModel = viewModel()) {
-    var tab by remember { mutableIntStateOf(0) }
+    var destination by remember { mutableStateOf(ChaseDestination.HOME) }
+    var showMenu by remember { mutableStateOf(false) }
     val billing = remember { GoldBillingGateway(context) { purchaseToken -> model.syncPlayPurchase(purchaseToken) } }
     DisposableEffect(billing) { onDispose { billing.close() } }
-    val labels = listOf("Trade Home", "Watchlists", "Broker Room", "Account", "Gold")
-    Scaffold(topBar = { if (model.hasSession) TopAppBar(title = { Text("ChaseINGreen", color = SoftGold, fontWeight = FontWeight.Black) },
-        actions = { if (model.hasSession) TextButton(onClick = { model.logout(context) }) { Text("Log out") } }) },
-        bottomBar = { if (model.hasSession) NavigationBar {
-            labels.forEachIndexed { index, title ->
-                NavigationBarItem(selected = tab == index, onClick = {
-                    tab = index
-                    if (index < 3) model.refresh(index)
-                }, label = { Text(title) }, icon = { Text(if (index == tab) "◆" else "◇") })
+    fun navigate(to: ChaseDestination) {
+        destination = to
+        showMenu = false
+        model.closeMarket()
+    }
+    LaunchedEffect(destination, model.runtimeEntered) {
+        if (model.runtimeEntered) {
+            while (model.busy) delay(100)
+            when (destination) {
+                ChaseDestination.HOME -> if (model.openTrades == null) model.refresh(0)
+                ChaseDestination.WATCHLISTS -> if (model.watchlists == null) model.refresh(1)
+                ChaseDestination.BROKERS -> if (model.brokers == null) model.refresh(2)
+                ChaseDestination.BATCAVE -> if (model.portfolio == null) model.refresh(3)
+                ChaseDestination.ADMIN -> if (model.adminSummary == null) model.loadAdmin()
+                ChaseDestination.AUTOMATION -> if (model.autoTraderSnapshot == null) model.loadAutoTrader()
+                ChaseDestination.DISCOVER -> if (model.screener == null) model.loadScreener()
+                ChaseDestination.CALENDAR -> if (model.tradingCalendar == null) model.loadCalendar()
+                else -> Unit
             }
-        } }) { padding ->
+        }
+    }
+    Scaffold(topBar = { if (model.hasSession && model.runtimeEntered) TopAppBar(
+        title = { Text(model.marketSymbol ?: destination.title, color = SoftGold, fontWeight = FontWeight.Black) },
+        navigationIcon = {
+            if (model.marketSymbol != null) TextButton(onClick = { model.closeMarket() }) { Text("Back") }
+            else if (destination != ChaseDestination.HOME) TextButton(onClick = { navigate(ChaseDestination.HOME) }) { Text("Back") }
+            else TextButton(onClick = { model.leaveRuntime() }) { Text("Exit") }
+        },
+        actions = {
+            if (destination == ChaseDestination.HOME && model.marketSymbol == null) {
+                TextButton(onClick = { navigate(ChaseDestination.GOLD) }) { Text("♛", color = SoftGold, fontSize = 24.sp) }
+                TextButton(onClick = { navigate(ChaseDestination.ABOUT) }) { Text("ⓘ", color = SoftGold, fontSize = 22.sp) }
+                TextButton(onClick = { model.logout(context) }) { Text("Logout", color = SoftGold) }
+            }
+        }
+    ) }) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).background(Brush.linearGradient(listOf(Black, Color(0xFF0E0E13), Color(0xFF1A1306))))) {
             if (!model.hasSession) {
                 LoginScreen(context, model)
+            } else if (!model.runtimeEntered) {
+                EntranceScreen(context, model, { to -> model.enterRuntime(); navigate(to) }, { model.enterRuntime() })
             } else {
                 Column(Modifier.fillMaxSize().padding(16.dp)) {
-                when (tab) {
-                    0 -> Dashboard(model)
-                    1 -> Watchlists(model)
-                    2 -> BrokerRoom(model)
-                    3 -> AccountScreen(model, context)
-                    4 -> GoldAccess(context as Activity, model, billing)
+                if (model.marketSymbol != null) MarketDetail(model) else when (destination) {
+                    ChaseDestination.HOME -> TradeHome(model, ::navigate)
+                    ChaseDestination.WATCHLISTS -> Watchlists(model)
+                    ChaseDestination.BATCAVE -> BatCave(model)
+                    ChaseDestination.BROKERS -> BrokerRoom(model)
+                    ChaseDestination.GOLD -> GoldAccess(context as Activity, model, billing)
+                    ChaseDestination.ACCOUNT -> AccountScreen(model, context)
+                    ChaseDestination.ADMIN -> AdminPanel(model)
+                    ChaseDestination.AUTOMATION -> AutoTraderMonitor(model)
+                    ChaseDestination.DISCOVER -> DiscoverOpportunities(model)
+                    ChaseDestination.NEW_TRADE -> NewTradeEntry(model)
+                    ChaseDestination.TRADER_OS -> TraderOS(model, ::navigate)
+                    ChaseDestination.ABOUT -> AboutChase()
+                    ChaseDestination.CALENDAR -> CalendarScreen(model)
                 }
                 }
             }
@@ -260,7 +512,62 @@ private fun LoginScreen(context: Context, model: ChaseModel) {
     }
 }
 
+@Composable
+private fun EntranceScreen(context: Context, model: ChaseModel,
+                           navigate: (ChaseDestination) -> Unit, enter: () -> Unit) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(13.dp)) {
+        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
+            .background(Color.White.copy(alpha = 0.07f))
+            .border(1.dp, Gold.copy(alpha = 0.25f), RoundedCornerShape(18.dp)).padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Image(painterResource(R.drawable.chase_icon), null, Modifier.size(34.dp))
+            Spacer(Modifier.width(10.dp))
+            Column { Text("Otis Execution Systems", color = SoftGold, fontWeight = FontWeight.Black)
+                Text("OES Secure Access", color = Color.LightGray, fontSize = 12.sp) }
+        }
+        Spacer(Modifier.height(12.dp))
+        Image(painterResource(R.drawable.chase_icon), "ChaseINGreen mark",
+            Modifier.size(150.dp).clip(RoundedCornerShape(34.dp)).border(1.dp, Gold, RoundedCornerShape(34.dp)))
+        Text("ChaseINGreen", color = SoftGold, fontSize = 36.sp, fontWeight = FontWeight.Black)
+        Text("Trade smarter. Protect profits.", color = Color.White.copy(alpha = 0.85f))
+        Text("Powered by Otis Execution Systems", color = SoftGold, fontSize = 13.sp)
+        Spacer(Modifier.height(10.dp))
+        EntranceAction("Enter ChaseINGreen", "Start Trade Home and live market services", Success, enter)
+        EntranceAction("Subscriptions", "Manage Premium and Gold access", Gold) { navigate(ChaseDestination.GOLD) }
+        EntranceAction("Account & Settings", "Privacy, subscriptions, and account deletion", Gold) { navigate(ChaseDestination.ACCOUNT) }
+        EntranceAction("Logout", "Switch account or clear session", Color(0xFFFF8585)) { model.logout(context) }
+        Text("Signed in • ${model.customer?.plan ?: "access unknown"}", color = Color.LightGray, fontSize = 12.sp)
+    }
+}
+
+@Composable
+private fun EntranceAction(title: String, subtitle: String, accent: Color, onClick: () -> Unit) {
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
+        .background(Color.White.copy(alpha = 0.07f))
+        .border(1.dp, accent.copy(alpha = 0.55f), RoundedCornerShape(18.dp))
+        .clickable(onClick = onClick).padding(16.dp)) {
+        Text(title, color = accent, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        Text(subtitle, color = Color.White.copy(alpha = 0.74f), fontSize = 13.sp)
+    }
+}
+
 private fun money(value: Double): String = NumberFormat.getCurrencyInstance().format(value)
+private fun moneyOrUnknown(value: Double?): String = value?.let(::money) ?: "Unavailable"
+internal fun safeAccountLabel(value: String): String = Regex("[A-Za-z]?[0-9]{5,}").replace(value) { match ->
+    "••••${match.value.takeLast(4)}"
+}
+internal fun resolveMarketSymbol(value: String): String = when (value.trim().uppercase()) {
+    "NQ" -> "NQ=F"
+    "ES" -> "ES=F"
+    "GOLD", "XAUUSD" -> "GC=F"
+    "SILVER", "XAGUSD" -> "SI=F"
+    "OIL", "WTI" -> "CL=F"
+    "BTC", "BTCUSD", "BITCOIN" -> "BTC-USD"
+    "ETH", "ETHUSD", "ETHEREUM" -> "ETH-USD"
+    else -> value.trim().uppercase()
+}
 
 @Composable
 private fun ChaseCard(content: @Composable ColumnScope.() -> Unit) {
@@ -275,54 +582,417 @@ private fun ChaseCard(content: @Composable ColumnScope.() -> Unit) {
 }
 
 @Composable
-private fun Dashboard(model: ChaseModel) {
-    val snapshot = model.portfolio
-    LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+private fun TradeHome(model: ChaseModel, navigate: (ChaseDestination) -> Unit) {
+    var ticker by remember { mutableStateOf("") }
+    var chosenList by remember { mutableIntStateOf(0) }
+    var listMenu by remember { mutableStateOf(false) }
+    val presets = listOf("TQQQ", "QQQ", "SPY", "NQ=F", "ES=F", "NVDA", "AAPL", "GC=F", "BTC-USD")
+    val selected = model.selectedHomeSymbol
+    val currentList = model.watchlists?.getOrNull(chosenList)
+    val matchingTrades = model.openTrades.orEmpty().filter { showsPositionSnapshot(it) && it.symbol.equals(selected, true) }
+    val groups = model.openTrades.orEmpty().filter(::showsPositionSnapshot)
+        .groupBy(::brokerAccountGroupIdentity).toSortedMap()
+    val expandedOpen = remember { mutableStateMapOf<String, Boolean>() }
+    val expandedPnl = remember { mutableStateMapOf<String, Boolean>() }
+    var showGrouped by remember { mutableStateOf(false) }
+    var showPerformance by remember { mutableStateOf(false) }
+    val currentTrades = matchingTrades.filter { it.brokerConfirmed && it.freshness.equals("fresh", true) }
+    val comparableCurrency = currentTrades.mapNotNull { it.currency }.distinct().singleOrNull()
+    val knownPnl = if (currentTrades.isNotEmpty() && currentTrades.all { it.unrealizedPnl != null } &&
+        currentTrades.all { it.currency == comparableCurrency } && comparableCurrency != null)
+        currentTrades.mapNotNull { it.unrealizedPnl } else emptyList()
+    val canAnalyze = model.customer?.isAdmin == true || model.customer?.isSecret == true
+    val canAlert = canAnalyze || model.customer?.isGold == true || model.customer?.plan == "premium"
+    val canBrokerRoom = canAnalyze || model.customer?.isGold == true
+    LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(15.dp)) {
         item {
             ChaseCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Image(painterResource(R.drawable.chase_icon), "ChaseINGreen mark", Modifier.size(64.dp).clip(RoundedCornerShape(18.dp)))
-                    Spacer(Modifier.width(14.dp))
+                    Image(painterResource(R.drawable.chase_icon), "ChaseINGreen mark", Modifier.size(62.dp).clip(RoundedCornerShape(16.dp)))
+                    Spacer(Modifier.width(12.dp))
                     Column {
                         Text("ChaseINGreen", color = SoftGold, fontSize = 26.sp, fontWeight = FontWeight.Black)
-                        Text("Trade smarter. Protect profits.", color = Color.White.copy(alpha = 0.86f))
+                        Text("Trade smarter. Protect profits.", color = Color.LightGray)
                     }
                 }
             }
-            Text("Trade Home", color = SoftGold, fontSize = 23.sp, fontWeight = FontWeight.Bold)
         }
         item {
-            Text("Portfolio Overview", color = SoftGold, fontSize = 19.sp, fontWeight = FontWeight.Bold)
-            ChaseCard {
-                if (snapshot == null) Text("Loading account summary…") else {
-                    Text("Total Equity", color = Color.White.copy(alpha = 0.72f))
-                    Text(money(snapshot.equity), color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Black)
-                    Text("Cash ${money(snapshot.cash)}   •   Today ${money(snapshot.dailyPnl)}", color = SoftGold)
-                    if (snapshot.summary.isNotBlank()) Text(snapshot.summary, color = Color.White.copy(alpha = 0.86f))
+            Text("TradeChaser", color = Color.White, fontSize = 29.sp, fontWeight = FontWeight.Black)
+            Text(ZonedDateTime.now(java.time.ZoneId.of("America/New_York"))
+                .format(DateTimeFormatter.ofPattern("MMM d, yyyy • h:mm a z")), color = Color.LightGray)
+            Text("Engine: ${model.engineStatus}", color = if (model.engineStatus.equals("healthy", true)) Success else Warning,
+                fontSize = 13.sp)
+        }
+        if (model.customer?.isAdmin == true) item {
+            EntranceAction("Admin Panel", "Owner administration", Gold) { navigate(ChaseDestination.ADMIN) }
+        }
+        if (canBrokerRoom) item { EntranceAction("Accounts · Batcave", "Account-specific positions and broker context", SoftGold) { navigate(ChaseDestination.BATCAVE) } }
+        item { EntranceAction(if (canBrokerRoom) "New Trade" else "Quick Log Trade",
+            "Manual journal entry; broker execution unavailable on Android", Gold) { navigate(ChaseDestination.NEW_TRADE) } }
+        if (canBrokerRoom) item { EntranceAction("Trader OS · tools & journal", "Charts, analysis and trading calendar", Gold) { navigate(ChaseDestination.TRADER_OS) } }
+        if (model.customer?.isAdmin == true) item {
+            EntranceAction("Auto Trader · monitoring", "Read-only operating state", Gold) { navigate(ChaseDestination.AUTOMATION) }
+        }
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ChaseMiniStat("Open Trades", groups.values.sumOf { it.size }.toString(), Modifier.weight(1f))
+                ChaseMiniStat("Watching", selected, Modifier.weight(1f))
+            }
+        }
+        item { EntranceAction("Broker Accounts", "Connected account status", Gold) { navigate(ChaseDestination.BROKERS) } }
+        item {
+            Text("Search Any Ticker", color = SoftGold, fontSize = 21.sp, fontWeight = FontWeight.Bold)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(ticker, { ticker = it.take(24).uppercase() }, label = { Text("Symbol or name") },
+                    singleLine = true, modifier = Modifier.weight(1f))
+                Spacer(Modifier.width(7.dp))
+                Button(onClick = { model.selectHomeSymbol(ticker.trim()) },
+                    enabled = ticker.trim().matches(Regex("[A-Za-z0-9^._=-]{1,24}"))) { Text("Search") }
+            }
+            Text("NQ, ES, Gold, Silver, Oil and Bitcoin use the Apple market symbols.", color = Color.LightGray, fontSize = 12.sp)
+        }
+        item { EntranceAction("Open Full Watchlist", "View saved symbols", Gold) { navigate(ChaseDestination.WATCHLISTS) } }
+        item {
+            Text("Watchlist", color = SoftGold, fontSize = 21.sp, fontWeight = FontWeight.Bold)
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                presets.forEach { symbol ->
+                    OutlinedButton(onClick = { model.selectHomeSymbol(symbol) }) {
+                        Text(symbol, color = if (selected == symbol) SoftGold else Color.White)
+                    }
                 }
             }
         }
-        item { Text("Grouped Accounts", color = SoftGold, fontSize = 19.sp, fontWeight = FontWeight.Bold) }
-        if (snapshot != null) {
-            if (snapshot.accounts.isEmpty()) item { ChaseCard { Text("No connected account values are available.") } }
-            items(snapshot.accounts) { account ->
+        item { EntranceAction("Discover opportunities", "Existing ChaseINGreen opportunity discovery", Gold) { navigate(ChaseDestination.DISCOVER) } }
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Selected Watchlist", color = SoftGold, fontSize = 21.sp, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f))
+                Box {
+                    TextButton(onClick = { listMenu = true }) { Text(currentList?.title ?: "Choose") }
+                    DropdownMenu(listMenu, onDismissRequest = { listMenu = false }) {
+                        model.watchlists.orEmpty().forEachIndexed { index, list ->
+                            DropdownMenuItem(text = { Text(list.title) }, onClick = { chosenList = index; listMenu = false })
+                        }
+                    }
+                }
+            }
+            if (currentList == null || currentList.symbols.isEmpty())
+                ChaseCard { Text("No saved symbols returned. Open Full Watchlist.") }
+            else Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                currentList.symbols.forEach { symbol ->
+                    OutlinedButton(onClick = { model.selectHomeSymbol(symbol) }) { Text(symbol) }
+                }
+            }
+        }
+        item {
+            Text("Live Market", color = SoftGold, fontSize = 21.sp, fontWeight = FontWeight.Bold)
+            Text("General market • broker source selection is account-specific", color = Color.LightGray, fontSize = 12.sp)
+            ChaseCard {
+                val quote = model.homeQuote
+                if (quote == null) Text(model.homeQuoteError ?: "Loading $selected market evidence…")
+                else {
+                    Text(quote.name ?: selected, fontWeight = FontWeight.Bold)
+                    Text(quote.price?.let(::money) ?: "Price unavailable", color = SoftGold, fontSize = 27.sp, fontWeight = FontWeight.Black)
+                    Text("${quote.provider ?: "Source unknown"} • ${quote.freshness ?: "freshness unknown"}", color = Color.LightGray)
+                    quote.providerTime?.let { Text("Provider: $it", color = Color.LightGray, fontSize = 12.sp) }
+                    Text("Open instrument details and chart ›", Modifier.fillMaxWidth().clickable { model.openMarket(selected) },
+                        color = SoftGold, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+        item {
+            Text("Selected Symbol P/L", color = SoftGold, fontSize = 21.sp, fontWeight = FontWeight.Bold)
+            ChaseCard {
+                Text("Open P/L: ${if (knownPnl.isEmpty()) "Unavailable" else money(knownPnl.sum()) + " " + comparableCurrency}")
+                if (matchingTrades.size != currentTrades.size) Text("Some position marks are stale or unconfirmed.", color = Warning, fontSize = 12.sp)
+                Text("Account impact: unavailable without comparable account evidence", color = Color.LightGray, fontSize = 12.sp)
+            }
+        }
+        if (canAnalyze) {
+            item {
+                Text("Pre-Trade Context", color = SoftGold, fontSize = 21.sp, fontWeight = FontWeight.Bold)
                 ChaseCard {
-                    Text("${account.broker} — ${account.name ?: account.nativeId}", fontWeight = FontWeight.Bold)
-                    Text("${account.group}   •   ${account.nativeId}", color = Color.White.copy(alpha = 0.72f))
-                    Text(money(account.equity), color = SoftGold, fontSize = 21.sp, fontWeight = FontWeight.Bold)
+                    val context = model.preTradeContext
+                    if (context == null) Text(model.analysisGap ?: "Analysis has not been loaded for $selected.")
+                    else {
+                        Text(context.plainEnglish ?: "Context unavailable")
+                        Text("Setup: ${context.setupQuality ?: "unknown"} • Entry eligible: ${context.canEnter}", color = SoftGold)
+                        context.confirmation?.let { Text("Confirmation: $it") }
+                        context.invalidation?.let { Text("Invalidation: $it") }
+                        context.warnings.take(3).forEach { Text(it, color = Warning) }
+                    }
+                    TextButton(onClick = { model.analyzeSelectedSymbol() }, enabled = !model.busy) { Text("Load analysis") }
+                    Text("Decision context, not a live execution feed.", color = Color.LightGray, fontSize = 12.sp)
+                }
+            }
+            item {
+                Text("Trade Opportunity", color = SoftGold, fontSize = 21.sp, fontWeight = FontWeight.Bold)
+                ChaseCard {
+                    val opportunity = model.tradeOpportunity
+                    if (opportunity == null) Text(model.analysisGap ?: "Opportunity analysis has not been loaded for $selected.")
+                    else {
+                        Text("${opportunity.bias ?: "Bias unknown"} • ${opportunity.setupQuality ?: "setup unknown"}", color = SoftGold)
+                        opportunity.decision?.let { Text("Decision: $it") }
+                        opportunity.alertText?.let { Text(it) }
+                        if (opportunity.dataNeeded.isNotEmpty()) Text("Needed: ${opportunity.dataNeeded.take(3).joinToString()}", color = Warning)
+                    }
                 }
             }
         }
         item {
-            Text("Selected Watchlist", color = SoftGold, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+            Text("Trade Alert", color = SoftGold, fontSize = 21.sp, fontWeight = FontWeight.Bold)
             ChaseCard {
-                val selected = model.watchlists?.firstOrNull()
-                Text(selected?.title ?: "Open Watchlists to view your symbols", fontWeight = FontWeight.Bold)
-                selected?.symbols?.take(8)?.let { Text(it.joinToString("   "), color = SoftGold) }
+                val alert = model.currentTradeAlert
+                if (!canAlert) Text("Gold access is required for trade alerts.")
+                else if (alert == null) Text(model.analysisGap ?: "No current verified alert for $selected.")
+                else {
+                    Text(alert.title ?: "Trade Alert", color = Warning, fontWeight = FontWeight.Bold)
+                    alert.message?.let { Text(it) }
+                    Text("${alert.severity ?: "Severity unknown"} • ${alert.decision ?: "Decision unknown"}", color = SoftGold)
+                    alert.warnings.take(3).forEach { Text(it, color = Warning) }
+                    alert.priceSource?.let { Text("Price source: $it", color = Color.LightGray, fontSize = 12.sp) }
+                }
+                if (canAlert && matchingTrades.isNotEmpty()) TextButton(onClick = { model.loadSelectedTradeAlert() },
+                    enabled = !model.busy) { Text("Review selected trade alert") }
             }
-            Text("Trade alerts, live quotes and open-trade actions require separate verified Android integration.", color = Color.White.copy(alpha = 0.58f), fontSize = 12.sp)
+        }
+        item {
+            Text("Open Trades", color = SoftGold, fontSize = 21.sp, fontWeight = FontWeight.Bold)
+            if (groups.isEmpty()) ChaseCard { Text("No open trades are currently available.") }
+        }
+        groups.forEach { (key, trades) -> item(key = "open:$key") {
+            AccountGroupCard(key, trades, model.brokers.orEmpty(), expandedOpen[key] == true,
+                onToggle = { expandedOpen[key] = !(expandedOpen[key] ?: false) }, showPositions = true)
+        } }
+        item { Text("Accounts · grouped positions & P/L ${if (showGrouped) "⌃" else "⌄"}",
+            Modifier.fillMaxWidth().clickable { showGrouped = !showGrouped },
+            color = SoftGold, fontSize = 21.sp, fontWeight = FontWeight.Bold) }
+        if (showGrouped) {
+            if (groups.isEmpty()) item { ChaseCard { Text("No account groups are currently available.") } }
+            groups.forEach { (key, trades) -> item(key = "pnl:$key") {
+                AccountGroupCard(key, trades, model.brokers.orEmpty(), expandedPnl[key] == true,
+                    onToggle = { expandedPnl[key] = !(expandedPnl[key] ?: false) }, showPositions = true)
+            } }
+        }
+        item { EntranceAction("Trading Calendar", "Review confirmed daily trade activity", SoftGold) { navigate(ChaseDestination.CALENDAR) } }
+        item { Text("Performance summary ${if (showPerformance) "⌃" else "⌄"}",
+            Modifier.fillMaxWidth().clickable { showPerformance = !showPerformance },
+            color = SoftGold, fontSize = 21.sp, fontWeight = FontWeight.Bold) }
+        if (showPerformance) item {
+            ChaseCard {
+                val stats = model.tradeStats
+                if (stats == null) Text("No performance summary is available.") else {
+                    Text("Win Rate: ${stats.winRate?.let { "%.1f%%".format(it) } ?: "Unavailable"} • Closed: ${stats.closed}")
+                    Text("Winning trades: ${stats.winning}")
+                    Text("Net P/L: ${if (stats.comparable && stats.currency != null) moneyOrUnknown(stats.netPnl ?: stats.realizedPnl) + " " + stats.currency else "Unavailable: mixed or unknown currencies"}")
+                    if (stats.unconfirmed > 0) Text("${stats.unconfirmed} unconfirmed closes excluded from outcomes.", color = Warning)
+                }
+            }
         }
     }
+}
+
+@Composable
+private fun TraderOS(model: ChaseModel, navigate: (ChaseDestination) -> Unit) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("Trader OS · tools & journal", color = SoftGold, fontSize = 24.sp, fontWeight = FontWeight.Black)
+        EntranceAction("Charts, analysis & planning", "Open selected symbol detail and chart", Gold) {
+            model.openMarket(model.selectedHomeSymbol)
+        }
+        EntranceAction("Record trade / journal", "Manual record; no broker order", Gold) {
+            navigate(ChaseDestination.NEW_TRADE)
+        }
+        EntranceAction("Journal, calendar & performance", "Confirmed activity and daily summary", Gold) {
+            navigate(ChaseDestination.CALENDAR)
+        }
+    }
+}
+
+@Composable
+private fun AccountGroupCard(key: String, trades: List<OpenTrade>, accounts: List<BrokerAccount>,
+                             expanded: Boolean, onToggle: () -> Unit, showPositions: Boolean) {
+    val first = trades.first()
+    val account = matchedBrokerAccount(first, accounts)
+    val name = safeAccountLabel(account?.name ?: first.account ?: "Ungrouped Account")
+    val available = trades.mapNotNull { trade ->
+        trade.unrealizedPnl?.takeIf { trade.brokerConfirmed && trade.freshness.equals("fresh", true) }
+    }
+    val currencies = trades.mapNotNull { it.currency }.distinct()
+    val comparable = currencies.size == 1 && trades.all { it.currency == currencies.first() }
+    val pnl = available.sum().takeIf { available.isNotEmpty() && comparable }
+    ChaseCard {
+        Row(Modifier.fillMaxWidth().clickable(onClick = onToggle), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("${first.provider.uppercase()} — $name", color = Color.White, fontWeight = FontWeight.Bold)
+                Text("${trades.size} ${if (trades.all { it.activitySubtype == "spotHolding" }) "spot holdings" else "open trades"}",
+                    color = Color.LightGray, fontSize = 12.sp)
+            }
+            Text(pnl?.let(::money) ?: "P/L unavailable", color = if ((pnl ?: 0.0) >= 0) Success else Warning,
+                fontWeight = FontWeight.Bold, fontSize = 13.sp)
+            Text(if (expanded) "⌃" else "⌄", color = SoftGold, modifier = Modifier.padding(start = 6.dp))
+        }
+        val freshness = if (trades.all { it.freshness.equals("fresh", true) }) "Fresh broker marks" else "Stale or unknown marks"
+        Text(freshness, color = if (freshness.startsWith("Fresh")) Color.LightGray else Warning, fontSize = 12.sp)
+        if (available.size < trades.size) Text("Partial P/L • ${trades.size - available.size} position(s) unavailable", color = Warning, fontSize = 12.sp)
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Equity ${moneyOrUnknown(account?.equity)}", color = Color.LightGray, fontSize = 11.sp)
+            Text("Model ${account?.accountType ?: "unknown"}", color = Color.LightGray, fontSize = 11.sp)
+        }
+        Text("Status: ${account?.accountStatus ?: account?.status ?: "unknown"}", color = Color.LightGray, fontSize = 11.sp)
+        val remaining = account?.dailyDrawdownRemaining
+        val limit = account?.dailyDrawdownLimit
+        Text(if (remaining != null && limit != null) "Daily drawdown remaining: ${money(remaining)} of ${money(limit)}"
+            else "Daily drawdown: unavailable from broker account data", color = Color.LightGray, fontSize = 11.sp)
+        account?.lastSync?.let { Text("Account observation: $it", color = Color.LightGray, fontSize = 11.sp) }
+        if (expanded && showPositions) trades.forEach { trade ->
+            HorizontalDivider(color = Gold.copy(alpha = 0.2f))
+            Text("${trade.symbol} • ${trade.direction.uppercase()}", color = SoftGold, fontWeight = FontWeight.Bold)
+            Text("Quantity ${trade.quantity ?: "unknown"} • P/L ${moneyOrUnknown(trade.unrealizedPnl)}", fontSize = 12.sp)
+            Text("${if (trade.brokerConfirmed) "Broker confirmed" else "Unconfirmed"} • ${trade.freshness ?: "freshness unknown"}",
+                color = Warning, fontSize = 11.sp)
+        }
+    }
+}
+
+@Composable
+private fun ChaseMiniStat(label: String, value: String, modifier: Modifier = Modifier) {
+    Column(modifier.clip(RoundedCornerShape(17.dp)).background(Surface)
+        .border(1.dp, Gold.copy(alpha = 0.35f), RoundedCornerShape(17.dp)).padding(13.dp)) {
+        Text(label, color = Color.LightGray, fontSize = 12.sp)
+        Text(value, color = SoftGold, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+private fun ChaseEvidenceSection(title: String, detail: String) {
+    Text(title, color = SoftGold, fontSize = 21.sp, fontWeight = FontWeight.Bold)
+    ChaseCard { Text(detail, color = Color.LightGray) }
+}
+
+@Composable
+private fun AboutChase() {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("ChaseINGreen", color = SoftGold, fontSize = 29.sp, fontWeight = FontWeight.Black)
+        Text("Android internal test", color = Color.LightGray)
+        ChaseCard { Text("What ChaseINGreen Does", color = SoftGold, fontWeight = FontWeight.Bold)
+            Text("Review market context, track trades, monitor active positions, and make more disciplined decisions.") }
+        ChaseCard { Text("Access Levels", color = SoftGold, fontWeight = FontWeight.Bold)
+            Text("Free access includes core market context, charts, watchlists and trade tracking. Gold and internal access are controlled by the existing server.") }
+        ChaseCard { Text("Trading Risk Notice", color = SoftGold, fontWeight = FontWeight.Bold)
+            Text("Market context and AI tools cannot guarantee outcomes. Verify account, instrument, session, prices and risk before any live action.") }
+        ChaseCard { Text("Privacy", color = SoftGold, fontWeight = FontWeight.Bold)
+            Text("ChaseINGreen stores account, trade and application activity needed for its features. User data is not sold to third parties.") }
+        Text("© Otis Execution Systems LLC", color = Color.LightGray, fontSize = 12.sp)
+    }
+}
+
+@Composable
+private fun CalendarScreen(model: ChaseModel) {
+    val calendar = model.tradingCalendar
+    LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        item {
+            Text("Trading Calendar", color = SoftGold, fontSize = 27.sp, fontWeight = FontWeight.Black)
+            Text("Current month • America/New_York", color = Color.LightGray)
+            ChaseCard {
+                if (calendar == null) Text("Calendar evidence unavailable.")
+                else Text("Activity days: ${calendar.activityDays ?: calendar.days.size}", color = SoftGold)
+                Text("Broker-linked outcomes are shown only where confirmed.", color = Color.LightGray)
+            }
+        }
+        calendar?.days?.let { days -> items(days) { day ->
+            ChaseCard {
+                Text(day.date, color = SoftGold, fontWeight = FontWeight.Bold)
+                Text(day.summary ?: "Activity recorded")
+                Text("Net P/L: ${if (day.netPnl == null || day.currency == null) "Unavailable" else money(day.netPnl) + " " + day.currency}",
+                    color = Color.LightGray)
+            }
+        } }
+    }
+}
+
+@Composable
+private fun DiscoverOpportunities(model: ChaseModel) {
+    val snapshot = model.screener
+    LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        item {
+            Text("Discover opportunities", color = SoftGold, fontSize = 26.sp, fontWeight = FontWeight.Black)
+            Text("Public market research • no broker connection required", color = Color.LightGray)
+            ChaseCard {
+                if (snapshot == null) Text("Research generation unavailable.") else {
+                    Text("Availability: ${snapshot.availability} • ${snapshot.status}", color = SoftGold)
+                    snapshot.evaluatedAt?.let { Text("Evaluated: $it", color = Color.LightGray, fontSize = 12.sp) }
+                    Text("Candidates are research observations, not order instructions.", color = Color.LightGray)
+                }
+            }
+        }
+        snapshot?.candidates?.let { rows -> items(rows) { candidate ->
+            ChaseCard {
+                Text("${candidate.symbol} • ${candidate.name ?: "Instrument"}", color = SoftGold, fontWeight = FontWeight.Bold)
+                Text("${candidate.qualification ?: "unqualified"} • ${candidate.state ?: "state unknown"}")
+                Text("Score: ${candidate.score ?: "unavailable"} • ${candidate.freshness ?: "freshness unknown"}",
+                    color = Color.LightGray)
+                Text("Open market details ›", Modifier.fillMaxWidth().clickable { model.openMarket(candidate.symbol) }, color = SoftGold)
+            }
+        } }
+    }
+}
+
+@Composable
+private fun NewTradeEntry(model: ChaseModel) {
+    var symbol by remember { mutableStateOf(model.selectedHomeSymbol) }
+    var direction by remember { mutableStateOf("long") }
+    var entry by remember { mutableStateOf("") }
+    var quantity by remember { mutableStateOf("") }
+    var stop by remember { mutableStateOf("") }
+    var target by remember { mutableStateOf("") }
+    var notes by remember { mutableStateOf("") }
+    var confirm by remember { mutableStateOf(false) }
+    val entryNumber = entry.toDoubleOrNull()?.takeIf { it.isFinite() && it > 0 }
+    val quantityNumber = quantity.toDoubleOrNull()?.takeIf { it.isFinite() && it > 0 }
+    val stopNumber = if (stop.isBlank()) null else stop.toDoubleOrNull()?.takeIf { it.isFinite() && it > 0 }
+    val targetNumber = if (target.isBlank()) null else target.toDoubleOrNull()?.takeIf { it.isFinite() && it > 0 }
+    val valid = symbol.trim().matches(Regex("[A-Za-z0-9^._=-]{1,20}")) &&
+        entryNumber != null && quantityNumber != null && (stop.isBlank() || stopNumber != null) &&
+        (target.isBlank() || targetNumber != null)
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("Quick Trade Entry", color = SoftGold, fontSize = 27.sp, fontWeight = FontWeight.Black)
+        ChaseCard {
+            Text("Manual trade journal", color = SoftGold, fontWeight = FontWeight.Bold)
+            Text("This records a trade in ChaseINGreen. It does not send a broker order.", color = Color.LightGray)
+        }
+        OutlinedTextField(symbol, { symbol = it.take(20).uppercase() }, label = { Text("Symbol") }, singleLine = true,
+            modifier = Modifier.fillMaxWidth())
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("long", "short").forEach { value ->
+                FilterChip(selected = direction == value, onClick = { direction = value },
+                    label = { Text(value.replaceFirstChar { it.uppercase() }) })
+            }
+        }
+        OutlinedTextField(entry, { entry = it.take(20) }, label = { Text("Entry price") }, singleLine = true,
+            modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(quantity, { quantity = it.take(20) }, label = { Text("Quantity") }, singleLine = true,
+            modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(stop, { stop = it.take(20) }, label = { Text("Stop loss (optional)") }, singleLine = true,
+            modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(target, { target = it.take(20) }, label = { Text("Take profit (optional)") }, singleLine = true,
+            modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(notes, { notes = it.take(1000) }, label = { Text("Notes (optional)") },
+            modifier = Modifier.fillMaxWidth())
+        Button(onClick = { confirm = true }, enabled = valid && !model.busy,
+            modifier = Modifier.fillMaxWidth()) { Text("Review manual trade") }
+        model.manualTradeStatus?.let { Text(it, color = SoftGold) }
+    }
+    if (confirm) AlertDialog(onDismissRequest = { confirm = false },
+        title = { Text("Log manual trade?") },
+        text = { Text("${symbol.trim()} • ${direction.uppercase()} • quantity $quantity at $entry. This saves a journal trade only; no broker order is placed.") },
+        confirmButton = { TextButton(onClick = {
+            confirm = false
+            if (valid) model.saveManualTrade(symbol.trim(), direction, entryNumber!!, quantityNumber!!,
+                stopNumber, targetNumber, notes)
+        }) { Text("Save journal trade") } },
+        dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } })
 }
 
 @Composable
@@ -332,6 +1002,7 @@ private fun AccountScreen(model: ChaseModel, context: Context) {
         ChaseCard {
             Text("Signed in to ChaseINGreen", fontWeight = FontWeight.Bold)
             Text(model.customer?.email ?: "Email unavailable")
+            Text("Sign-in provider: ${model.identityProvider}", color = Color.White.copy(alpha = 0.72f))
             Text("Plan: ${model.customer?.plan ?: "Unknown"}", color = SoftGold)
         }
         Button(onClick = { model.logout(context) }, enabled = !model.busy) { Text("Logout") }
@@ -340,34 +1011,203 @@ private fun AccountScreen(model: ChaseModel, context: Context) {
 
 @Composable
 private fun Watchlists(model: ChaseModel) {
-    Text("Watchlist", style = MaterialTheme.typography.headlineSmall, color = Gold)
-    Text("Your existing ChaseINGreen watchlists")
     val lists = model.watchlists
-    if (lists == null) Text("Loading…") else if (lists.isEmpty()) Text("No watchlists yet")
-    else LazyColumn { items(lists) { list ->
-        Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-            Column(Modifier.padding(12.dp)) {
-                Text(list.title, color = Gold)
-                Text(list.symbols.joinToString(" · "))
+    LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        item {
+            Text("Watchlists", color = SoftGold, fontSize = 23.sp, fontWeight = FontWeight.Bold)
+            Text("Select a symbol for its current market context.", color = Color.White.copy(alpha = 0.72f))
+        }
+        if (lists == null) item { ChaseCard { Text("Loading watchlists…") } }
+        else if (lists.isEmpty()) item { ChaseCard { Text("No watchlists are available for this account.") } }
+        else items(lists) { list ->
+            ChaseCard {
+                Text(list.title, color = SoftGold, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                list.symbols.forEach { symbol ->
+                    Text(symbol, Modifier.fillMaxWidth().clickable { model.openMarket(symbol) }.padding(vertical = 7.dp),
+                        color = Color.White)
+                }
             }
         }
-    } }
+    }
+}
+
+@Composable
+private fun BatCave(model: ChaseModel) {
+    if (model.customer?.isGold != true && model.customer?.isAdmin != true && model.customer?.isSecret != true) {
+        ChaseCard { Text("Gold or internal access is required for Accounts · Batcave.", color = Warning) }
+        return
+    }
+    LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        item {
+            Text("Accounts · Batcave", color = SoftGold, fontSize = 27.sp, fontWeight = FontWeight.Black)
+            Text("Account-specific broker truth", color = Color.LightGray)
+            ChaseCard {
+                Text("Account context", color = SoftGold, fontWeight = FontWeight.Bold)
+                val accounts = model.brokers
+                if (accounts == null) Text("Loading authorized broker connections…")
+                else if (accounts.isEmpty()) Text("No active broker connection was returned.")
+                else accounts.forEach { account ->
+                    Text(account.broker.uppercase())
+                    Text("${account.status} • ${account.dataState}", color = Color.LightGray, fontSize = 12.sp)
+                }
+            }
+        }
+        model.portfolio?.accounts?.let { accounts -> items(accounts) { account ->
+            ChaseCard {
+                Text("${account.broker.uppercase()} • ${safeAccountLabel(account.name ?: "Account")}", color = SoftGold, fontWeight = FontWeight.Bold)
+                Text("${if (account.stale) "Last reported" else "Reported"} equity: ${moneyOrUnknown(account.equity)}")
+                Text("Available funds: ${moneyOrUnknown(account.availableFunds)} • Buying power: ${moneyOrUnknown(account.buyingPower)}")
+                Text("${if (account.connected) "Connected" else "Connection unavailable"} • ${if (account.stale) "Stale" else "Status reported current"}",
+                    color = if (account.stale) Warning else Color.LightGray)
+            }
+        } }
+        item {
+            ChaseCard {
+                Text("Risk and capital", color = SoftGold, fontWeight = FontWeight.Bold)
+                Text("Portfolio tone: ${model.portfolio?.tone ?: "Unknown"}")
+                model.portfolio?.warnings?.take(5)?.forEach { Text("• $it", color = Warning) }
+                if (model.portfolio == null) Text("Account risk evidence is unavailable.")
+            }
+        }
+        item {
+            ChaseCard {
+                Text("Trader OS · tools & journal", color = SoftGold, fontWeight = FontWeight.Bold)
+                if (model.customer?.isAdmin == true || model.customer?.isSecret == true)
+                    Text("Internal analysis is available on Trade Home for the selected symbol. Broker execution controls have not passed Android qualification.")
+                else Text("Internal Trader OS analysis requires authorized access.", color = Warning)
+            }
+        }
+    }
+}
+
+@Composable
+private fun AdminPanel(model: ChaseModel) {
+    if (model.customer?.isAdmin != true) { ChaseCard { Text("Administrator access required.") }; return }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        Text("Admin Panel", color = SoftGold, fontSize = 27.sp, fontWeight = FontWeight.Black)
+        ChaseCard { Text("Customer access", color = SoftGold, fontWeight = FontWeight.Bold)
+            val data = model.adminSummary
+            if (data == null) Text("Administrator summary unavailable.") else {
+                Text("Customers: ${data.users ?: "unknown"} • Gold: ${data.goldUsers ?: "unknown"}")
+                Text("Open logged trades: ${data.openTrades ?: "unknown"} • Closed: ${data.closedTrades ?: "unknown"}")
+            } }
+        ChaseCard { Text("Operations", color = SoftGold, fontWeight = FontWeight.Bold)
+            Text("Auto Trader monitoring is read-only. Execution and control actions are disabled in Android.") }
+        ChaseCard { Text("Customer administration", color = SoftGold, fontWeight = FontWeight.Bold)
+            Text("Management controls are pending Android parity and authorization review.") }
+    }
+}
+
+@Composable
+private fun AutoTraderMonitor(model: ChaseModel) {
+    if (model.customer?.isAdmin != true) { ChaseCard { Text("Administrator access required.") }; return }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        Text("Auto Trader", color = SoftGold, fontSize = 27.sp, fontWeight = FontWeight.Black)
+        ChaseCard { Text("Monitoring", color = SoftGold, fontWeight = FontWeight.Bold)
+            val state = model.autoTraderSnapshot
+            if (state == null) Text("Live operations snapshot unavailable; trading state is unknown.") else {
+                Text("Mode: ${state.mode ?: "unknown"}")
+                Text("Trading enabled: ${state.tradingEnabled}", color = if (state.tradingEnabled) Warning else Success)
+                Text("Risk: ${state.riskStatus ?: "unknown"} • Recovery: ${state.recovery ?: "unknown"}")
+                state.blocker?.let { Text(it, color = Warning) }
+                state.generatedAt?.let { Text("Snapshot: $it", color = Color.LightGray, fontSize = 12.sp) }
+            }
+            Text("Execution controls are disabled in Android.", color = Warning) }
+    }
+}
+
+@Composable
+private fun MarketDetail(model: ChaseModel) {
+    val quote = model.marketQuote
+    val candles = model.marketCandles
+    var selectedCandle by remember(model.marketSymbol, model.marketTimeframe) { mutableIntStateOf(-1) }
+    var chartWidth by remember { mutableIntStateOf(1) }
+    LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item {
+            Text(model.marketSymbol ?: "Market", color = SoftGold, fontSize = 25.sp, fontWeight = FontWeight.Black)
+            Text("Market Intelligence", color = Color.White.copy(alpha = 0.72f))
+        }
+        item {
+            ChaseCard {
+                if (quote == null) Text(if (model.busy) "Loading market evidence…" else "Quote unavailable")
+                else {
+                    Text(quote.name ?: quote.symbol, fontWeight = FontWeight.Bold)
+                    Text(quote.price?.let { money(it) } ?: "Price unavailable", color = SoftGold,
+                        fontSize = 28.sp, fontWeight = FontWeight.Black)
+                    quote.percentChange?.let { Text("${"%.2f".format(it)}%", color = if (it >= 0) Color(0xFF7ADE89) else Color(0xFFFF8585)) }
+                    Text("Source: ${quote.provider ?: "unknown"}  •  ${quote.freshness ?: "freshness unknown"}")
+                    quote.providerTime?.let { Text("Provider time: $it", color = Color.White.copy(alpha = 0.72f)) }
+                    quote.dataStatus?.let { Text("Data status: $it", color = Color.White.copy(alpha = 0.72f)) }
+                }
+            }
+        }
+        item {
+            Text("Interactive chart", color = SoftGold, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                listOf("1m", "5m", "15m", "30m", "1h", "4h").forEach { frame ->
+                    FilterChip(selected = model.marketTimeframe == frame,
+                        onClick = { model.selectMarketTimeframe(frame) }, label = { Text(frame, fontSize = 10.sp) })
+                }
+            }
+            ChaseCard {
+                if (candles.isNullOrEmpty()) Text("No usable candle evidence is available.")
+                else {
+                    Text("${candles.size} received candles  •  observed closes only", color = Color.White.copy(alpha = 0.72f))
+                    val prices = candles.map { it.close }
+                    val low = prices.minOrNull() ?: 0.0
+                    val high = prices.maxOrNull() ?: 0.0
+                    Canvas(Modifier.fillMaxWidth().height(190.dp).onSizeChanged { chartWidth = it.width }
+                        .pointerInput(candles) { detectTapGestures { offset ->
+                            selectedCandle = ((offset.x / chartWidth.coerceAtLeast(1)) * (candles.size - 1))
+                                .toInt().coerceIn(0, candles.lastIndex)
+                        } }) {
+                        val spread = (high - low).takeIf { it > 0 } ?: 1.0
+                        val line = Path()
+                        prices.forEachIndexed { index, price ->
+                            val x = size.width * index / (prices.size - 1).coerceAtLeast(1)
+                            val y = size.height * (1.0 - (price - low) / spread).toFloat()
+                            if (index == 0) line.moveTo(x, y) else line.lineTo(x, y)
+                        }
+                        drawPath(line, SoftGold, style = Stroke(width = 3.dp.toPx()))
+                    }
+                    if (selectedCandle in candles.indices) {
+                        val selected = candles[selectedCandle]
+                        Text("Selected close ${money(selected.close)} • ${selected.timestamp ?: "time unknown"}",
+                            color = SoftGold, fontWeight = FontWeight.Bold)
+                    } else Text("Tap the chart to inspect an observed candle.", color = Color.LightGray, fontSize = 12.sp)
+                    Text("First: ${candles.first().timestamp ?: "unknown"}  •  Last: ${candles.last().timestamp ?: "unknown"}",
+                        color = Color.White.copy(alpha = 0.72f), fontSize = 12.sp)
+                }
+            }
+            model.marketGap?.let { Text(it, color = Color(0xFFFFB067)) }
+        }
+        item { Text("Order entry and automated execution are unavailable in this Android build.", color = Color.White.copy(alpha = 0.58f), fontSize = 12.sp) }
+    }
 }
 
 @Composable
 private fun BrokerRoom(model: ChaseModel) {
-    Text("Broker Room", style = MaterialTheme.typography.headlineSmall, color = Gold)
-    Text("Read-only connected account status")
     val accounts = model.brokers
-    if (accounts == null) Text("Loading…") else if (accounts.isEmpty()) Text("No active broker accounts")
-    else LazyColumn { items(accounts) { account ->
-        Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-            Column(Modifier.padding(12.dp)) {
-                Text("${account.broker} · ${account.name}", color = Gold)
-                Text("Connection: ${account.status} · Data: ${account.dataState}")
+    LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        item {
+            Text("Broker Room", color = SoftGold, fontSize = 27.sp, fontWeight = FontWeight.Black)
+            Text("Broker Management • read-only account status", color = Color.LightGray)
+            ChaseCard {
+                Text("Account separation", color = SoftGold, fontWeight = FontWeight.Bold)
+                Text("Connections and accounts are displayed under your authenticated customer identity. Broker data can be delayed or unavailable.")
             }
         }
-    } }
+        if (accounts == null) item { ChaseCard { Text("Loading broker connections…") } }
+        else if (accounts.isEmpty()) item { ChaseCard { Text("No active broker accounts were returned.") } }
+        else items(accounts) { account ->
+            ChaseCard {
+                Text(account.broker.uppercase(), color = SoftGold, fontWeight = FontWeight.Bold)
+                Text(safeAccountLabel(account.name), fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                Text("Connection: ${account.status}", color = Color.LightGray)
+                Text("Data: ${account.dataState}", color = if (account.dataState.contains("stale", true)) Warning else Color.LightGray)
+            }
+        }
+    }
 }
 
 @Composable
@@ -377,8 +1217,19 @@ private fun GoldAccess(activity: Activity, model: ChaseModel, billing: GoldBilli
     LaunchedEffect(BuildConfig.PLAY_PURCHASES_ENABLED, BuildConfig.GOLD_PRODUCT_ID) {
         if (BuildConfig.PLAY_PURCHASES_ENABLED) billing.queryProduct { product = it }
     }
-    Text("ChaseINGreen Gold", style = MaterialTheme.typography.headlineSmall, color = Gold)
-    Text("Current server access: ${if (model.customer?.isGold == true) "Gold" else "Free"}")
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Text("ChaseINGreen Gold", color = SoftGold, fontSize = 27.sp, fontWeight = FontWeight.Black)
+    ChaseCard {
+        Text("Your access", color = SoftGold, fontWeight = FontWeight.Bold)
+        Text("Current server plan: ${model.customer?.plan ?: "Unknown"}")
+        Text("Gold entitlement: ${if (model.customer?.isGold == true) "Active" else "Not active"}",
+            color = if (model.customer?.isGold == true) Success else Color.LightGray)
+        Text("Entitlement comes from the existing ChaseINGreen server.", color = Color.LightGray, fontSize = 12.sp)
+    }
+    ChaseCard {
+        Text("Trade intelligence", color = SoftGold, fontWeight = FontWeight.Bold)
+        Text("Gold features include market context, alerts and profit-protection research where supported by the existing service. Live availability depends on your account and current provider evidence.")
+    }
     if (BuildConfig.PLAY_PURCHASES_ENABLED && product != null) {
         for (plan in listOf("monthly", "yearly")) {
             val offer = product!!.subscriptionOfferDetails.orEmpty()
@@ -391,11 +1242,12 @@ private fun GoldAccess(activity: Activity, model: ChaseModel, billing: GoldBilli
         }
         TextButton(onClick = { billing.restore() }) { Text("Restore Google Play purchase") }
     } else Text("Google Play purchasing is being prepared. Gold access is granted only after server verification.")
-    Text("Automated trading remains disabled.")
+    Text("Automated trading remains disabled.", color = Warning)
     TextButton(onClick = {
         activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://otisexecutionsystems.com/privacy")))
     }) { Text("Privacy policy") }
     TextButton(onClick = { confirmDelete = true }) { Text("Delete ChaseINGreen account") }
+    }
     if (confirmDelete) AlertDialog(onDismissRequest = { confirmDelete = false },
         title = { Text("Delete account?") },
         text = { Text("This permanently removes your ChaseINGreen application account and associated data. Your identity-provider login may still exist.") },
