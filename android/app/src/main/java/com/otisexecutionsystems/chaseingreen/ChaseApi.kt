@@ -4,10 +4,23 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import android.util.Base64
 import java.net.HttpURLConnection
 import java.net.URL
 
 internal class Unauthorized : Exception()
+
+/** Decoded only for local consistency checks; the backend verifies the token signature. */
+internal fun tokenAudienceMatches(accessToken: String): Boolean = runCatching {
+    val payload = accessToken.split('.').getOrNull(1) ?: return false
+    val claims = JSONObject(String(Base64.decode(payload, Base64.URL_SAFE or Base64.NO_WRAP)))
+    val audience = claims.opt("aud")
+    when (audience) {
+        is String -> audience == BuildConfig.AUTH_AUDIENCE
+        is JSONArray -> (0 until audience.length()).any { audience.optString(it) == BuildConfig.AUTH_AUDIENCE }
+        else -> false
+    }
+}.getOrDefault(false)
 
 /** Existing customer API only. This prototype makes no broker or execution mutation. */
 internal class ChaseApi {
@@ -54,7 +67,7 @@ internal class ChaseApi {
 
     suspend fun me(token: String): Customer {
         val json = JSONObject(get("/me", token))
-        return Customer(json.text("email"), json.optString("plan", "free"),
+        return Customer(json.text("user_id"), json.text("email"), json.optString("plan", "free"),
             json.optBoolean("is_gold"), json.optBoolean("is_banned"))
     }
 
@@ -109,7 +122,7 @@ internal class ChaseApi {
 private fun JSONObject.text(key: String): String? =
     if (isNull(key)) null else optString(key).takeIf { it.isNotBlank() && it != "null" }
 
-internal data class Customer(val email: String?, val plan: String, val isGold: Boolean, val isBanned: Boolean)
+internal data class Customer(val userId: String?, val email: String?, val plan: String, val isGold: Boolean, val isBanned: Boolean)
 internal data class Account(val broker: String, val nativeId: String, val name: String?, val equity: Double, val group: String)
 internal data class Portfolio(val equity: Double, val cash: Double, val dailyPnl: Double, val summary: String, val accounts: List<Account>)
 internal data class Watchlist(val id: String, val title: String, val symbols: List<String>)

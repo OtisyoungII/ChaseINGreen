@@ -120,6 +120,7 @@ internal class ChaseModel(application: Application) : AndroidViewModel(applicati
                 .withAudience(BuildConfig.AUTH_AUDIENCE)
                 .withScope("openid profile email offline_access")
                 .await(context)
+            if (!tokenAudienceMatches(result.accessToken)) throw Unauthorized()
             credentials!!.saveCredentials(result)
             load(0, result.accessToken)
         }
@@ -136,6 +137,7 @@ internal class ChaseModel(application: Application) : AndroidViewModel(applicati
     fun refresh(tab: Int) = run { load(tab, credentials?.awaitCredentials()?.accessToken ?: throw Unauthorized()) }
 
     private suspend fun load(tab: Int, token: String) {
+        if (!tokenAudienceMatches(token)) throw Unauthorized()
         // Every tab uses the same Auth0 subject and the existing owner-scoped backend.
         if (customer == null || tab == 0) customer = api.me(token)
         if (customer?.isBanned == true) throw Unauthorized()
@@ -181,7 +183,7 @@ private fun ChaseScreen(context: Context, model: ChaseModel = viewModel()) {
     var tab by remember { mutableIntStateOf(0) }
     val billing = remember { GoldBillingGateway(context) { purchaseToken -> model.syncPlayPurchase(purchaseToken) } }
     DisposableEffect(billing) { onDispose { billing.close() } }
-    val labels = listOf("Dashboard", "Watchlist", "Broker Room", "Gold")
+    val labels = listOf("Trade Home", "Watchlists", "Broker Room", "Account", "Gold")
     Scaffold(topBar = { if (model.hasSession) TopAppBar(title = { Text("ChaseINGreen", color = SoftGold, fontWeight = FontWeight.Black) },
         actions = { if (model.hasSession) TextButton(onClick = { model.logout(context) }) { Text("Log out") } }) },
         bottomBar = { if (model.hasSession) NavigationBar {
@@ -201,7 +203,8 @@ private fun ChaseScreen(context: Context, model: ChaseModel = viewModel()) {
                     0 -> Dashboard(model)
                     1 -> Watchlists(model)
                     2 -> BrokerRoom(model)
-                    3 -> GoldAccess(context as Activity, model, billing)
+                    3 -> AccountScreen(model, context)
+                    4 -> GoldAccess(context as Activity, model, billing)
                 }
                 }
             }
@@ -260,25 +263,78 @@ private fun LoginScreen(context: Context, model: ChaseModel) {
 private fun money(value: Double): String = NumberFormat.getCurrencyInstance().format(value)
 
 @Composable
+private fun ChaseCard(content: @Composable ColumnScope.() -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().padding(vertical = 5.dp)
+            .clip(RoundedCornerShape(22.dp))
+            .background(Brush.linearGradient(listOf(Color.White.copy(alpha = 0.13f), Surface, Gold.copy(alpha = 0.08f))))
+            .border(1.dp, Gold.copy(alpha = 0.42f), RoundedCornerShape(22.dp))
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp), content = content
+    )
+}
+
+@Composable
 private fun Dashboard(model: ChaseModel) {
     val snapshot = model.portfolio
-    Text("Dashboard", style = MaterialTheme.typography.headlineSmall, color = Gold)
-    Text(model.customer?.email ?: "Customer account")
-    Spacer(Modifier.height(12.dp))
-    if (snapshot == null) Text("Loading account summary…") else {
-        Text("Equity ${money(snapshot.equity)}", style = MaterialTheme.typography.titleLarge)
-        Text("Cash ${money(snapshot.cash)} · Today ${money(snapshot.dailyPnl)}")
-        Text(snapshot.summary)
-        Spacer(Modifier.height(12.dp))
-        Text("Accounts", color = Gold)
-        LazyColumn { items(snapshot.accounts) { account ->
-            Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                Column(Modifier.padding(12.dp)) {
-                    Text("${account.broker} · ${account.name ?: account.nativeId}")
-                    Text("${account.group} · ${money(account.equity)}")
+    LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        item {
+            ChaseCard {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Image(painterResource(R.drawable.chase_icon), "ChaseINGreen mark", Modifier.size(64.dp).clip(RoundedCornerShape(18.dp)))
+                    Spacer(Modifier.width(14.dp))
+                    Column {
+                        Text("ChaseINGreen", color = SoftGold, fontSize = 26.sp, fontWeight = FontWeight.Black)
+                        Text("Trade smarter. Protect profits.", color = Color.White.copy(alpha = 0.86f))
+                    }
                 }
             }
-        } }
+            Text("Trade Home", color = SoftGold, fontSize = 23.sp, fontWeight = FontWeight.Bold)
+        }
+        item {
+            Text("Portfolio Overview", color = SoftGold, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+            ChaseCard {
+                if (snapshot == null) Text("Loading account summary…") else {
+                    Text("Total Equity", color = Color.White.copy(alpha = 0.72f))
+                    Text(money(snapshot.equity), color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Black)
+                    Text("Cash ${money(snapshot.cash)}   •   Today ${money(snapshot.dailyPnl)}", color = SoftGold)
+                    if (snapshot.summary.isNotBlank()) Text(snapshot.summary, color = Color.White.copy(alpha = 0.86f))
+                }
+            }
+        }
+        item { Text("Grouped Accounts", color = SoftGold, fontSize = 19.sp, fontWeight = FontWeight.Bold) }
+        if (snapshot != null) {
+            if (snapshot.accounts.isEmpty()) item { ChaseCard { Text("No connected account values are available.") } }
+            items(snapshot.accounts) { account ->
+                ChaseCard {
+                    Text("${account.broker} — ${account.name ?: account.nativeId}", fontWeight = FontWeight.Bold)
+                    Text("${account.group}   •   ${account.nativeId}", color = Color.White.copy(alpha = 0.72f))
+                    Text(money(account.equity), color = SoftGold, fontSize = 21.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+        item {
+            Text("Selected Watchlist", color = SoftGold, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+            ChaseCard {
+                val selected = model.watchlists?.firstOrNull()
+                Text(selected?.title ?: "Open Watchlists to view your symbols", fontWeight = FontWeight.Bold)
+                selected?.symbols?.take(8)?.let { Text(it.joinToString("   "), color = SoftGold) }
+            }
+            Text("Trade alerts, live quotes and open-trade actions require separate verified Android integration.", color = Color.White.copy(alpha = 0.58f), fontSize = 12.sp)
+        }
+    }
+}
+
+@Composable
+private fun AccountScreen(model: ChaseModel, context: Context) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("Account & Settings", color = SoftGold, fontSize = 23.sp, fontWeight = FontWeight.Bold)
+        ChaseCard {
+            Text("Signed in to ChaseINGreen", fontWeight = FontWeight.Bold)
+            Text(model.customer?.email ?: "Email unavailable")
+            Text("Plan: ${model.customer?.plan ?: "Unknown"}", color = SoftGold)
+        }
+        Button(onClick = { model.logout(context) }, enabled = !model.busy) { Text("Logout") }
     }
 }
 
