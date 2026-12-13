@@ -8,6 +8,7 @@ struct OwnerRegistryView: View {
     @State private var failure: String?
     @State private var selected: OwnerRegistry.Account?
     @State private var revision = 0
+    @State private var validation: [UUID: String] = [:]
 
     private var permitted: Bool {
         session.isCurrentSession(generation) && EpisodeReplayAccess.permits(session.capabilityProfile)
@@ -47,7 +48,21 @@ struct OwnerRegistryView: View {
                             }
                         }
                         .disabled(c == nil || (c?.provider == "kraken" && c?.ownership != "personal"))
-                        if let e = registry.retained_evidence, e.account_id == a.id { details(e) }
+                        if let e = registry.retained_evidence, e.account_id == a.id {
+                            details(e)
+                            if a.broker == "kraken", c?.provider == "kraken", c?.ownership == "personal" {
+                                if let result = validation[a.id] {
+                                    Text(result).font(.footnote)
+                                } else {
+                                    Button("Validate only · Sell 5 USDT at 1.01000 USD once") {
+                                        guard validation[a.id] == nil, permitted else { return }
+                                        validation[a.id] = "Checking with Kraken…"
+                                        Task { await validate(a) }
+                                    }
+                                    .buttonStyle(.bordered)
+                                }
+                            }
+                        }
                     }
                     if registry.accounts.isEmpty { Text("No active broker accounts returned.") }
                 }
@@ -73,6 +88,18 @@ struct OwnerRegistryView: View {
                 default: failure = "Cannot verify registry. No account evidence shown."
                 }
             }
+        }
+    }
+
+    @MainActor
+    private func validate(_ account: OwnerRegistry.Account) async {
+        guard permitted else { return }
+        do {
+            let message = try await APIService.shared.validatePersonalOnce(
+                account: account, generation: generation)
+            if permitted { validation[account.id] = message }
+        } catch {
+            if permitted { validation[account.id] = "Validation unconfirmed. Check server evidence before retrying." }
         }
     }
 
