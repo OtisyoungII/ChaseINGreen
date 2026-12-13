@@ -6,6 +6,8 @@ internal object ChaseAccessPolicy {
         (customer.isSecret || customer.isAdmin)
     fun brokerRoom(customer: Customer?): Boolean = customer != null && !customer.isBanned &&
         (customer.isGold || internal(customer))
+    fun chartTools(customer: Customer?): Boolean = basicAI(customer)
+    fun quantWorkbench(customer: Customer?): Boolean = internal(customer)
     fun basicAI(customer: Customer?): Boolean = customer != null && !customer.isBanned &&
         (customer.isGold || internal(customer))
     fun discovery(customer: Customer?): Boolean = internal(customer)

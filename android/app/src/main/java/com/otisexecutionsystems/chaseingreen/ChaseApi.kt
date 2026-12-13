@@ -191,7 +191,7 @@ internal class ChaseApi {
                 item.text("participation_state"), item.text("source_mode"), item.text("account_mode"),
                 item.text("ownership_type"), item.text("funding_type"), item.optBoolean("stale", false),
                 item.text("last_manual_update_at"), item.text("broker_connection_id"),
-                item.optInt("positions_count").takeIf { item.has("positions_count") })
+                item.optInt("positions_count").takeIf { item.has("positions_count") }, item.text("connection_mode"))
         }
     }
 
@@ -276,7 +276,9 @@ internal class ChaseApi {
             json.optJSONArray("actions")?.strings() ?: emptyList(), json.text("price_source"),
             json.text("direction_signal"), semantics?.text("entry_side"),
             semanticEvidence?.text("confirmation_through"), semantics?.optBoolean("should_avoid", false) == true,
-            semanticEvidence?.text("status") == "available" && semanticEvidence.optBoolean("confirmed"))
+            semanticEvidence?.text("status") == "available" && semanticEvidence.optBoolean("confirmed"),
+            json.optDoubleOrNull("support_level"), json.optDoubleOrNull("resistance_level"),
+            json.optDoubleOrNull("target_1"), json.optDoubleOrNull("breakout_above"), json.optDoubleOrNull("breakdown_below"))
     }
 
     suspend fun tradeOpportunity(token: String, symbol: String): TradeOpportunity {
@@ -371,7 +373,8 @@ internal class ChaseApi {
             val close = item.optDoubleOrNull("close") ?: return@mapNotNull null
             MarketCandle(item.text("timestamp"), close, item.optDoubleOrNull("open"),
                 item.optDoubleOrNull("high"), item.optDoubleOrNull("low"),
-                item.text("provider"), item.text("data_status"), item.text("effective_timeframe"))
+                item.text("provider"), item.text("data_status"), item.text("effective_timeframe"),
+                item.optDoubleOrNull("volume"), item.text("volume_kind"), item.text("session_id"), item.text("finality"))
         }.takeLast(80)
     }
 }
@@ -413,7 +416,8 @@ internal data class BrokerAccount(val id: String, val broker: String, val name: 
     val displayName: String? = null, val providerAccountName: String? = null, val isActive: Boolean = true,
     val participation: String? = null, val sourceMode: String? = null, val accountMode: String? = null,
     val ownershipType: String? = null, val fundingType: String? = null, val stale: Boolean = false,
-    val lastManualUpdate: String? = null, val connectionId: String? = null, val positionsCount: Int? = null)
+    val lastManualUpdate: String? = null, val connectionId: String? = null, val positionsCount: Int? = null,
+    val connectionMode: String? = null)
 internal data class OpenTrade(val id: String, val symbol: String, val direction: String, val quantity: Double?,
     val account: String?, val unrealizedPnl: Double?, val freshness: String?,
     val markedAt: String?, val brokerConfirmed: Boolean, val currency: String?, val provider: String,
@@ -445,7 +449,9 @@ internal data class PreTradeContext(val symbol: String?, val canEnter: Boolean, 
     val entryGrade: Int?, val evidenceAvailable: Boolean, val setupBias: String?, val tradeTiming: String?,
     val scenario: String?, val nextExpectedEvent: String?, val reasons: List<String>,
     val actions: List<String>, val priceSource: String?, val directionSignal: String?, val entrySide: String?,
-    val confirmationThrough: String?, val shouldAvoid: Boolean, val closedEvidenceConfirmed: Boolean)
+    val confirmationThrough: String?, val shouldAvoid: Boolean, val closedEvidenceConfirmed: Boolean,
+    val supportLevel: Double? = null, val resistanceLevel: Double? = null, val target1: Double? = null,
+    val breakoutAbove: Double? = null, val breakdownBelow: Double? = null)
 internal data class TradeOpportunity(val symbol: String?, val bias: String?, val setupQuality: String?,
     val decision: String?, val alertText: String?, val dataNeeded: List<String>,
     val entryType: String?, val entryLow: Double?, val entryHigh: Double?, val entryTrigger: Double?,
@@ -459,4 +465,6 @@ internal data class MarketQuote(val symbol: String, val name: String?, val price
     val freshness: String?, val providerTime: String?, val dataStatus: String?)
 internal data class MarketCandle(val timestamp: String?, val close: Double,
     val open: Double? = null, val high: Double? = null, val low: Double? = null,
-    val provider: String? = null, val dataStatus: String? = null, val effectiveTimeframe: String? = null)
+    val provider: String? = null, val dataStatus: String? = null, val effectiveTimeframe: String? = null,
+    val volume: Double? = null, val volumeKind: String? = null, val sessionId: String? = null,
+    val finality: String? = null)

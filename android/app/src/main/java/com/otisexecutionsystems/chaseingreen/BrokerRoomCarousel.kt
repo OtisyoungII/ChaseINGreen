@@ -37,6 +37,11 @@ private fun accountMoney(value: Double?, currency: String?): String {
         NumberFormat.getCurrencyInstance().apply { this.currency = Currency.getInstance(currency) }.format(value) + " $currency"
     }.getOrElse { "Unavailable" }
 }
+internal fun roomAccountLabel(account: BrokerAccount): String {
+    val name = safeAccountLabel(account.displayName ?: account.name)
+    val lastFour = account.accountId?.takeLast(4)?.takeIf { it.length == 4 && it.all(Char::isDigit) }
+    return if (lastFour == null || name.contains(lastFour)) name else "$name · ••••$lastFour"
+}
 
 internal enum class RoomBroker(val title: String, val glyph: String, val scope: String,
     val headline: String, val accent: Color) {
@@ -107,6 +112,7 @@ internal fun BrokerRoomCarousel(model: ChaseModel, navigate: (ChaseDestination) 
                 .background(Brush.linearGradient(listOf(Color(0xFF19202B), room.accent.copy(alpha = 0.13f), roomBlack)))
                 .border(1.dp, Color.White.copy(alpha = 0.27f), RoundedCornerShape(25.dp))
                 .clickable(enabled = front && !expanded) { expanded = true }
+                .then(if (expanded) Modifier.verticalScroll(rememberScrollState()) else Modifier)
                 .padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(room.glyph, color = roomBlack, fontWeight = FontWeight.Bold,
@@ -151,11 +157,11 @@ internal fun BrokerRoomCarousel(model: ChaseModel, navigate: (ChaseDestination) 
                         val retained = chosen ?: visible.singleOrNull()
                         Box {
                             OutlinedButton(onClick = { menu = true }) {
-                                Text(retained?.let { safeAccountLabel(it.displayName ?: it.name) } ?: "Choose an account", color = room.accent)
+                                Text(retained?.let(::roomAccountLabel) ?: "Choose an account", color = room.accent)
                             }
                             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                                 visible.forEach { account ->
-                                    DropdownMenuItem(text = { Text(safeAccountLabel(account.displayName ?: account.name)) },
+                                    DropdownMenuItem(text = { Text(roomAccountLabel(account)) },
                                         onClick = { selectedByRoom[room] = account.id; menu = false })
                                 }
                             }
@@ -216,8 +222,8 @@ internal fun BrokerRoomCarousel(model: ChaseModel, navigate: (ChaseDestination) 
 @Composable
 private fun AccountRoomDetail(account: BrokerAccount, room: RoomBroker, trades: List<OpenTrade>) {
     val positions = trades.filter { it.brokerAccountId == account.id && showsPositionSnapshot(it) }
-    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-        Text(safeAccountLabel(account.displayName ?: account.name), color = room.accent,
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        Text(roomAccountLabel(account), color = room.accent,
             fontSize = 20.sp, fontWeight = FontWeight.Bold)
         Text("${account.accountMode ?: account.sourceMode ?: "Account mode unknown"} · ${account.accountType ?: "type unknown"}", color = Color.LightGray)
         Text("${account.accountStatus ?: account.status} · ${account.dataState}",

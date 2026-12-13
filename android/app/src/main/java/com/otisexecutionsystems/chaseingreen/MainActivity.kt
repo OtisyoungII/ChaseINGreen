@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -148,6 +149,7 @@ internal class ChaseModel(application: Application) : AndroidViewModel(applicati
     var engineStatus by mutableStateOf("Checking…")
         private set
     var marketCandles by mutableStateOf<List<MarketCandle>?>(null)
+    var marketContext by mutableStateOf<PreTradeContext?>(null)
         private set
     var marketTimeframe by mutableStateOf("15m")
         private set
@@ -320,17 +322,20 @@ internal class ChaseModel(application: Application) : AndroidViewModel(applicati
         marketSymbol = resolved
         marketQuote = null
         marketCandles = null
+        marketContext = null
         marketGap = null
         run {
             val token = credentials?.awaitCredentials()?.accessToken ?: throw Unauthorized()
             marketQuote = runCatching { api.quote(token, resolved) }.getOrNull()
             marketCandles = runCatching { api.candles(token, resolved, marketTimeframe) }.getOrNull()
+            if (ChaseAccessPolicy.basicAI(customer) && marketQuote != null && !marketCandles.isNullOrEmpty())
+                marketContext = runCatching { api.preTradeContext(token, resolved) }.getOrNull()
             if (marketQuote == null || marketCandles.isNullOrEmpty())
                 marketGap = "Live quote or chart evidence is unavailable for this symbol."
         }
     }
 
-    fun closeMarket() { marketSymbol = null; marketQuote = null; marketCandles = null; marketGap = null }
+    fun closeMarket() { marketSymbol = null; marketQuote = null; marketCandles = null; marketContext = null; marketGap = null }
     fun selectHomeSymbol(symbol: String) {
         val resolved = resolveMarketSymbol(symbol)
         if (!resolved.matches(Regex("[A-Za-z0-9^._=-]{1,24}"))) return
@@ -1188,9 +1193,13 @@ private fun NewTradeEntry(model: ChaseModel) {
     var confirm by remember { mutableStateOf(false) }
     var selectedAccountId by remember { mutableStateOf<String?>(null) }
     var accountMenu by remember { mutableStateOf(false) }
+    var officialDraft by remember { mutableStateOf(false) }
     val availableAccounts = model.brokers.orEmpty().filter { it.isActive &&
         !it.participation.equals("ignored", true) && it.accountStatus?.lowercase() !in setOf("deleted", "revoked", "closed") }
     val selectedAccount = availableAccounts.firstOrNull { it.id == selectedAccountId }
+    val officialAccount = selectedAccount?.takeIf { model.customer?.isAdmin == true && model.customer?.isBanned == false &&
+        (it.broker.contains("aqua", true) || it.broker.contains("match", true)) &&
+        it.connectionMode == "official_trader_api" && it.connectionId != null }
     val entryNumber = entry.toDoubleOrNull()?.takeIf { it.isFinite() && it > 0 }
     val quantityNumber = quantity.toDoubleOrNull()?.takeIf { it.isFinite() && it > 0 }
     val stopNumber = if (stop.isBlank()) null else stop.toDoubleOrNull()?.takeIf { it.isFinite() && it > 0 }
@@ -1199,6 +1208,10 @@ private fun NewTradeEntry(model: ChaseModel) {
         symbol.trim().matches(Regex("[A-Za-z0-9^._=-]{1,20}")) &&
         entryNumber != null && quantityNumber != null && (stop.isBlank() || stopNumber != null) &&
         (target.isBlank() || targetNumber != null)
+    if (officialDraft && officialAccount != null) {
+        OfficialOrderDraftPane(officialAccount, symbol) { officialDraft = false }
+        return
+    }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("Quick Trade Entry", color = SoftGold, fontSize = 27.sp, fontWeight = FontWeight.Black)
         ChaseCard {
@@ -1218,6 +1231,9 @@ private fun NewTradeEntry(model: ChaseModel) {
                         onClick = { selectedAccountId = account.id; accountMenu = false })
                 }
             }
+        }
+        if (officialAccount != null) TextButton(onClick = { officialDraft = true }) {
+            Text("Open Aqua order draft · review only")
         }
         OutlinedTextField(symbol, { symbol = it.take(20).uppercase() }, label = { Text("Symbol") }, singleLine = true,
             modifier = Modifier.fillMaxWidth())
@@ -1337,6 +1353,10 @@ private fun MarketDetail(model: ChaseModel) {
     val candles = model.marketCandles
     var selectedCandle by remember(model.marketSymbol, model.marketTimeframe) { mutableIntStateOf(-1) }
     var showCandles by remember(model.marketSymbol) { mutableStateOf(true) }
+    var heikinAshi by remember(model.marketSymbol) { mutableStateOf(false) }
+    var expandedChart by remember(model.marketSymbol) { mutableStateOf(false) }
+    var aiLevelsVisible by remember(model.marketSymbol) { mutableStateOf(false) }
+    val indicators = remember(model.marketSymbol) { mutableStateListOf<String>() }
     var visibleCount by remember(model.marketSymbol, model.marketTimeframe, candles?.size) { mutableIntStateOf(40) }
     var windowEnd by remember(model.marketSymbol, model.marketTimeframe, candles?.size) { mutableIntStateOf(candles?.size ?: 0) }
     var chartWidth by remember { mutableIntStateOf(1) }
@@ -1361,7 +1381,10 @@ private fun MarketDetail(model: ChaseModel) {
             }
         }
         item {
-            Text("Interactive chart", color = SoftGold, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("Interactive chart", Modifier.weight(1f), color = SoftGold, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                TextButton(onClick = { expandedChart = !expandedChart }) { Text(if (expandedChart) "Collapse" else "Expand") }
+            }
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 listOf("1m", "5m", "15m", "30m", "1h", "4h").forEach { frame ->
                     FilterChip(selected = model.marketTimeframe == frame,
@@ -1374,32 +1397,62 @@ private fun MarketDetail(model: ChaseModel) {
                     Text("${candles.size} received candles  •  ${if (candles.all { it.open != null && it.high != null && it.low != null }) "observed OHLC" else "observed closes only"}",
                         color = Color.White.copy(alpha = 0.72f))
                     val visible = candles.take(windowEnd.coerceIn(1, candles.size)).takeLast(visibleCount.coerceIn(1, candles.size))
-                    val prices = visible.map { it.close }
                     val fullOhlc = visible.all { it.open != null && it.high != null && it.low != null }
+                    val displayed = if (heikinAshi) ChartIndicators.heikinAshi(candles)?.take(windowEnd.coerceIn(1, candles.size))
+                        ?.takeLast(visible.size) ?: visible else visible
+                    val prices = displayed.map { it.close }
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        FilterChip(selected = showCandles, enabled = fullOhlc, onClick = { showCandles = true }, label = { Text("Candles") })
-                        FilterChip(selected = !showCandles, onClick = { showCandles = false }, label = { Text("Closes") })
+                        FilterChip(selected = showCandles && !heikinAshi, enabled = fullOhlc, onClick = { showCandles = true; heikinAshi = false }, label = { Text("Candles") })
+                        FilterChip(selected = heikinAshi, enabled = fullOhlc, onClick = { showCandles = true; heikinAshi = true }, label = { Text("Heikin Ashi") })
+                        FilterChip(selected = !showCandles, onClick = { showCandles = false; heikinAshi = false }, label = { Text("Closes") })
                     }
                     if (!fullOhlc) Text("OHLC evidence unavailable; showing observed closes.", color = Warning, fontSize = 12.sp)
-                    val low = if (showCandles && fullOhlc) visible.mapNotNull { it.low }.minOrNull() ?: 0.0 else prices.minOrNull() ?: 0.0
-                    val high = if (showCandles && fullOhlc) visible.mapNotNull { it.high }.maxOrNull() ?: 0.0 else prices.maxOrNull() ?: 0.0
-                    Canvas(Modifier.fillMaxWidth().height(190.dp).onSizeChanged { chartWidth = it.width }
-                        .pointerInput(visible) { detectTapGestures { offset ->
-                            selectedCandle = ((offset.x / chartWidth.coerceAtLeast(1)) * (visible.size - 1))
-                                .toInt().coerceIn(0, visible.lastIndex)
+                    val chartTools = ChaseAccessPolicy.chartTools(model.customer)
+                    if (chartTools) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("EMA", "VWAP", "Bollinger", "RSI", "MACD").forEach { metric ->
+                            FilterChip(selected = metric in indicators, onClick = {
+                                if (metric in indicators) indicators.remove(metric) else indicators.add(metric)
+                            }, label = { Text(metric) })
+                        }
+                    }
+                    val fullCloses = candles.map { it.close }
+                    val startIndex = windowEnd.coerceIn(1, candles.size) - visible.size
+                    val ema = if ("EMA" in indicators) ChartIndicators.ema(fullCloses, 20) else emptyList()
+                    val bands = if ("Bollinger" in indicators) ChartIndicators.bollinger(fullCloses) else null
+                    val vwap = if ("VWAP" in indicators) ChartIndicators.vwap(candles) else emptyList()
+                    val overlayValues = listOf(ema, vwap, bands?.upper ?: emptyList(), bands?.lower ?: emptyList())
+                        .flatMap { it.drop(startIndex).take(visible.size).filterNotNull() }.filter { it.isFinite() }
+                    val levels = model.marketContext?.takeIf { ChaseAccessPolicy.basicAI(model.customer) && aiLevelsVisible &&
+                        it.evidenceAvailable && it.entryGrade != null && quote?.freshness.equals("fresh", true) &&
+                        it.symbol.equals(model.marketSymbol, true) }?.let { listOfNotNull(it.supportLevel, it.resistanceLevel, it.target1, it.breakoutAbove, it.breakdownBelow) }
+                        .orEmpty().filter { it.isFinite() && it > 0 }
+                    val low = (if (showCandles && fullOhlc) displayed.mapNotNull { it.low } else prices)
+                        .plus(overlayValues).plus(levels).minOrNull() ?: 0.0
+                    val high = (if (showCandles && fullOhlc) displayed.mapNotNull { it.high } else prices)
+                        .plus(overlayValues).plus(levels).maxOrNull() ?: 0.0
+                    Canvas(Modifier.fillMaxWidth().height(if (expandedChart) 500.dp else 190.dp).onSizeChanged { chartWidth = it.width }
+                        .pointerInput(displayed) { detectTapGestures { offset ->
+                            selectedCandle = ((offset.x / chartWidth.coerceAtLeast(1)) * (displayed.size - 1))
+                                .toInt().coerceIn(0, displayed.lastIndex)
+                        } }
+                        .pointerInput(candles.size, visibleCount) { detectTransformGestures { _, pan, zoom, _ ->
+                            if (zoom != 1f) visibleCount = (visibleCount / zoom).toInt().coerceIn(5.coerceAtMost(candles.size), candles.size)
+                            if (kotlin.math.abs(pan.x) > 2f)
+                                windowEnd = (windowEnd - (pan.x / chartWidth.coerceAtLeast(1) * candles.size).toInt())
+                                    .coerceIn(visibleCount.coerceAtMost(candles.size), candles.size)
                         } }) {
                         val spread = (high - low).takeIf { it > 0 } ?: 1.0
+                        fun y(value: Double) = size.height * (1.0 - (value - low) / spread).toFloat()
                         if (showCandles && fullOhlc) {
-                            visible.forEachIndexed { index, candle ->
-                                val x = size.width * (index + 0.5f) / visible.size
-                                fun y(value: Double) = size.height * (1.0 - (value - low) / spread).toFloat()
+                            displayed.forEachIndexed { index, candle ->
+                                val x = size.width * (index + 0.5f) / displayed.size
                                 val color = if (candle.close >= candle.open!!) Success else Warning
                                 drawLine(color, androidx.compose.ui.geometry.Offset(x, y(candle.high!!)),
                                     androidx.compose.ui.geometry.Offset(x, y(candle.low!!)), strokeWidth = 1.dp.toPx())
                                 val top = minOf(y(candle.open), y(candle.close))
                                 val bodyHeight = kotlin.math.abs(y(candle.open) - y(candle.close)).coerceAtLeast(1.dp.toPx())
-                                drawRect(color, androidx.compose.ui.geometry.Offset(x - (size.width / visible.size * 0.28f), top),
-                                    androidx.compose.ui.geometry.Size((size.width / visible.size * 0.56f).coerceAtLeast(1.dp.toPx()), bodyHeight))
+                                drawRect(color, androidx.compose.ui.geometry.Offset(x - (size.width / displayed.size * 0.28f), top),
+                                    androidx.compose.ui.geometry.Size((size.width / displayed.size * 0.56f).coerceAtLeast(1.dp.toPx()), bodyHeight))
                             }
                         } else {
                             val line = Path()
@@ -1410,10 +1463,42 @@ private fun MarketDetail(model: ChaseModel) {
                             }
                             drawPath(line, SoftGold, style = Stroke(width = 3.dp.toPx()))
                         }
+                        fun overlay(series: List<Double?>, color: Color) {
+                            val path = Path(); var started = false
+                            displayed.indices.forEach { index ->
+                                val value = series.getOrNull(startIndex + index)
+                                if (value == null || !value.isFinite()) { started = false; return@forEach }
+                                val x = size.width * (index + 0.5f) / displayed.size
+                                if (!started) { path.moveTo(x, y(value)); started = true } else path.lineTo(x, y(value))
+                            }
+                            drawPath(path, color, style = Stroke(width = 1.5.dp.toPx()))
+                        }
+                        if (ema.isNotEmpty()) overlay(ema, SoftGold)
+                        if (vwap.isNotEmpty()) overlay(vwap, Color.Cyan)
+                        bands?.let { overlay(it.upper, Color.Magenta); overlay(it.middle, Color.Magenta.copy(alpha = 0.5f)); overlay(it.lower, Color.Magenta) }
+                        levels.forEach { value -> drawLine(Gold, androidx.compose.ui.geometry.Offset(0f, y(value)),
+                            androidx.compose.ui.geometry.Offset(size.width, y(value)), strokeWidth = 1.dp.toPx()) }
                     }
-                    if (selectedCandle in visible.indices) {
-                        val selected = visible[selectedCandle]
-                        Text("Selected close ${money(selected.close)} • ${selected.timestamp ?: "time unknown"}",
+                    if (chartTools) {
+                        if ("EMA" in indicators) Text("EMA 20: ${ema.lastOrNull()?.let(::money) ?: "Unavailable · fewer than 20 candles"}")
+                        if ("VWAP" in indicators) Text("Session VWAP: ${vwap.lastOrNull()?.let(::money) ?: "Unavailable · closed traded-volume session required"}")
+                        if ("Bollinger" in indicators) Text("Bollinger 20: ${bands?.middle?.lastOrNull()?.let(::money) ?: "Unavailable · fewer than 20 candles"}")
+                        if ("RSI" in indicators) Text("RSI 14: ${ChartIndicators.rsi(fullCloses)?.let { "%.1f".format(it) } ?: "Unavailable · fewer than 15 candles"}")
+                        if ("MACD" in indicators) Text("MACD: ${ChartIndicators.macd(fullCloses)?.let { "%.3f · signal %.3f".format(it.line, it.signal) } ?: "Unavailable · fewer than 35 candles"}")
+                        Text("Indicators use received candles only; they do not authorize execution.", color = Color.LightGray, fontSize = 12.sp)
+                    }
+                    if (ChaseAccessPolicy.basicAI(model.customer)) {
+                        val context = model.marketContext
+                        val verified = context?.evidenceAvailable == true && context.entryGrade != null &&
+                            quote?.freshness.equals("fresh", true) && context.symbol.equals(model.marketSymbol, true)
+                        TextButton(onClick = { aiLevelsVisible = true }, enabled = verified && !aiLevelsVisible) { Text("Reveal AI Levels") }
+                        Text(if (verified) (if (aiLevelsVisible) "Verified levels shown where supplied by the backend." else "Verified market context available.")
+                            else "AI Levels unavailable until fresh, verified market evidence is present.",
+                            color = if (verified) SoftGold else Warning, fontSize = 12.sp)
+                    }
+                    if (selectedCandle in displayed.indices) {
+                        val selected = displayed[selectedCandle]
+                        Text("${if (heikinAshi) "Heikin Ashi (derived)" else "Selected"} close ${money(selected.close)} • ${selected.timestamp ?: "time unknown"}",
                             color = SoftGold, fontWeight = FontWeight.Bold)
                         if (selected.open != null && selected.high != null && selected.low != null)
                             Text("O ${money(selected.open)} · H ${money(selected.high)} · L ${money(selected.low)}", color = Color.LightGray, fontSize = 12.sp)

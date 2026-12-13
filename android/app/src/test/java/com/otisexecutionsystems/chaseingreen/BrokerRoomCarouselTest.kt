@@ -22,4 +22,11 @@ class BrokerRoomCarouselTest {
             groupRoomAccounts(roomAccounts(all, RoomBroker.IBKR, true),
                 mapOf("personal-a" to "Owner", "business" to "Owner", "personal-b" to "Other"), "Owner").map { it.id })
     }
+
+    @Test fun sameNameAccountsShowDifferentMaskedNativeSuffixes() {
+        val first = account("first", "IBKR").copy(displayName = "Owner", accountId = "U21161141")
+        val second = account("second", "IBKR").copy(displayName = "Owner", accountId = "U21665747")
+        assertEquals("Owner · ••••1141", roomAccountLabel(first))
+        assertEquals("Owner · ••••5747", roomAccountLabel(second))
+    }
 }
