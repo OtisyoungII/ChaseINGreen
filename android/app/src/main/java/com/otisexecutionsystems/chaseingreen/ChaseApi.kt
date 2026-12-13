@@ -165,8 +165,8 @@ internal class ChaseApi {
         }
     }
 
-    suspend fun brokerAccounts(token: String): List<BrokerAccount> {
-        val array = JSONArray(get("/broker-accounts?include_inactive=false", token))
+    suspend fun brokerAccounts(token: String, includeInactive: Boolean = false): List<BrokerAccount> {
+        val array = JSONArray(get("/broker-accounts?include_inactive=$includeInactive", token))
         return (0 until array.length()).map { index ->
             val item = array.getJSONObject(index)
             BrokerAccount(item.optString("id"), item.optString("broker", "Broker"),
@@ -177,7 +177,12 @@ internal class ChaseApi {
                 item.text("account_type") ?: item.text("broker_account_type"),
                 item.text("account_status"), item.optDoubleOrNull("daily_drawdown_limit"),
                 item.optDoubleOrNull("daily_drawdown_remaining"), item.text("last_successful_sync"),
-                item.text("currency"))
+                item.text("currency"), item.text("account_id"), item.text("display_name"),
+                item.text("provider_account_name"), item.optBoolean("is_active", true),
+                item.text("participation_state"), item.text("source_mode"), item.text("account_mode"),
+                item.text("ownership_type"), item.text("funding_type"), item.optBoolean("stale", false),
+                item.text("last_manual_update_at"), item.text("broker_connection_id"),
+                item.optInt("positions_count").takeIf { item.has("positions_count") })
         }
     }
 
@@ -231,7 +236,11 @@ internal class ChaseApi {
                     instrument.text("asset_class"), item.text("direction"), item.optInt("rank").takeIf { item.has("rank") },
                     item.optJSONArray("reasons")?.strings() ?: emptyList(), instrument.text("provider"),
                     instrument.text("provider_symbol"), instrument.text("canonical_id"),
-                    item.optJSONObject("observation")?.text("observed_at"), item.text("candle_observed_at"))
+                    item.optJSONObject("observation")?.text("observed_at"), item.text("candle_observed_at"),
+                    instrument.text("currency"), item.optJSONObject("observation")?.optDoubleOrNull("price"),
+                    item.optJSONObject("thesis")?.text("why_this"), item.optJSONObject("thesis")?.text("why_now"),
+                    item.optJSONObject("thesis")?.text("confirmation"), item.optJSONObject("thesis")?.text("invalidation"),
+                    item.optJSONObject("thesis")?.text("timing_risk"))
             }, generation?.text("expires_at"), generation?.optInt("universe_count"),
             generation?.optInt("observed_count"), generation?.optInt("ranked_count"),
             generation?.optInt("scanned_count"), generation?.optInt("unavailable_count"))
@@ -382,7 +391,11 @@ internal data class Watchlist(val id: String, val title: String, val symbols: Li
 internal data class BrokerAccount(val id: String, val broker: String, val name: String, val status: String,
     val dataState: String, val canonicalId: String?, val equity: Double?, val accountType: String?,
     val accountStatus: String?, val dailyDrawdownLimit: Double?, val dailyDrawdownRemaining: Double?,
-    val lastSync: String?, val currency: String?)
+    val lastSync: String?, val currency: String?, val accountId: String? = null,
+    val displayName: String? = null, val providerAccountName: String? = null, val isActive: Boolean = true,
+    val participation: String? = null, val sourceMode: String? = null, val accountMode: String? = null,
+    val ownershipType: String? = null, val fundingType: String? = null, val stale: Boolean = false,
+    val lastManualUpdate: String? = null, val connectionId: String? = null, val positionsCount: Int? = null)
 internal data class OpenTrade(val id: String, val symbol: String, val direction: String, val quantity: Double?,
     val account: String?, val unrealizedPnl: Double?, val freshness: String?,
     val markedAt: String?, val brokerConfirmed: Boolean, val currency: String?, val provider: String,
@@ -405,7 +418,10 @@ internal data class ScreenerSnapshot(val availability: String, val status: Strin
 internal data class ScreenerCandidate(val symbol: String, val name: String?, val qualification: String?,
     val state: String?, val score: Double?, val freshness: String?, val assetClass: String?,
     val direction: String?, val rank: Int?, val reasons: List<String>, val provider: String?,
-    val providerSymbol: String?, val canonicalId: String?, val observedAt: String?, val candleObservedAt: String?)
+    val providerSymbol: String?, val canonicalId: String?, val observedAt: String?, val candleObservedAt: String?,
+    val currency: String? = null, val observedPrice: Double? = null, val whyThis: String? = null,
+    val whyNow: String? = null, val confirmation: String? = null, val invalidation: String? = null,
+    val timingRisk: String? = null)
 internal data class PreTradeContext(val symbol: String?, val canEnter: Boolean, val setupQuality: String?,
     val plainEnglish: String?, val confirmation: String?, val invalidation: String?, val warnings: List<String>,
     val entryGrade: Int?, val evidenceAvailable: Boolean, val setupBias: String?, val tradeTiming: String?,

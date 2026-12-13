@@ -161,6 +161,13 @@ internal class ChaseModel(application: Application) : AndroidViewModel(applicati
         customer?.userId != null -> "Other Auth0 connection"
         else -> "Unknown"
     }
+    private fun analysisFailure(error: Throwable?): String = when (error) {
+        is Unauthorized -> "Session authorization unavailable"
+        is AccessDenied -> "This access level cannot read this analysis"
+        is IllegalStateException -> Regex("HTTP (\\d{3})").find(error.message.orEmpty())?.groupValues?.get(1)
+            ?.let { "Backend returned HTTP $it" } ?: "Analysis response unavailable"
+        else -> "Analysis response unavailable"
+    }
     fun enterRuntime() {
         runtimeEntered = true
         run {
@@ -169,10 +176,12 @@ internal class ChaseModel(application: Application) : AndroidViewModel(applicati
             engineStatus = runCatching { api.health(token) }.getOrDefault("Unavailable")
             if (ChaseAccessPolicy.basicAI(customer)) {
                 val symbol = selectedHomeSymbol
-                preTradeContext = runCatching { api.preTradeContext(token, symbol) }.getOrNull()
-                tradeOpportunity = runCatching { api.tradeOpportunity(token, symbol) }.getOrNull()
-                if (preTradeContext == null || tradeOpportunity == null)
-                    analysisGap = "Some analysis evidence is unavailable."
+                val contextResult = runCatching { api.preTradeContext(token, symbol) }
+                val opportunityResult = runCatching { api.tradeOpportunity(token, symbol) }
+                preTradeContext = contextResult.getOrNull()
+                tradeOpportunity = opportunityResult.getOrNull()
+                if (contextResult.isFailure) analysisGap = "Pre-Trade Context: ${analysisFailure(contextResult.exceptionOrNull())}"
+                else if (opportunityResult.isFailure) analysisGap = "Trade Opportunity: ${analysisFailure(opportunityResult.exceptionOrNull())}"
             }
         }
     }
@@ -259,12 +268,13 @@ internal class ChaseModel(application: Application) : AndroidViewModel(applicati
         analysisGap = null
         run {
             val token = credentials?.awaitCredentials()?.accessToken ?: throw Unauthorized()
-            val context = runCatching { api.preTradeContext(token, symbol) }.getOrNull()
-            val opportunity = runCatching { api.tradeOpportunity(token, symbol) }.getOrNull()
+            val contextResult = runCatching { api.preTradeContext(token, symbol) }
+            val opportunityResult = runCatching { api.tradeOpportunity(token, symbol) }
             if (selectedHomeSymbol == symbol) {
-                preTradeContext = context
-                tradeOpportunity = opportunity
-                if (context == null || opportunity == null) analysisGap = "Some analysis evidence is unavailable."
+                preTradeContext = contextResult.getOrNull()
+                tradeOpportunity = opportunityResult.getOrNull()
+                if (contextResult.isFailure) analysisGap = "Pre-Trade Context: ${analysisFailure(contextResult.exceptionOrNull())}"
+                else if (opportunityResult.isFailure) analysisGap = "Trade Opportunity: ${analysisFailure(opportunityResult.exceptionOrNull())}"
             }
         }
     }
@@ -329,12 +339,13 @@ internal class ChaseModel(application: Application) : AndroidViewModel(applicati
                 if (quote == null) homeQuoteError = "Market quote unavailable."
             }
             if (ChaseAccessPolicy.basicAI(customer)) {
-                val context = runCatching { api.preTradeContext(token, resolved) }.getOrNull()
-                val opportunity = runCatching { api.tradeOpportunity(token, resolved) }.getOrNull()
+                val contextResult = runCatching { api.preTradeContext(token, resolved) }
+                val opportunityResult = runCatching { api.tradeOpportunity(token, resolved) }
                 if (selectedHomeSymbol == resolved) {
-                    preTradeContext = context
-                    tradeOpportunity = opportunity
-                    if (context == null || opportunity == null) analysisGap = "Some analysis evidence is unavailable."
+                    preTradeContext = contextResult.getOrNull()
+                    tradeOpportunity = opportunityResult.getOrNull()
+                    if (contextResult.isFailure) analysisGap = "Pre-Trade Context: ${analysisFailure(contextResult.exceptionOrNull())}"
+                    else if (opportunityResult.isFailure) analysisGap = "Trade Opportunity: ${analysisFailure(opportunityResult.exceptionOrNull())}"
                 }
             }
         }
@@ -368,7 +379,7 @@ internal class ChaseModel(application: Application) : AndroidViewModel(applicati
             }
             1 -> watchlists = api.watchlists(token)
             2 -> brokers = api.brokerAccounts(token)
-            3 -> { brokers = api.brokerAccounts(token); portfolio = api.portfolio(token) }
+            3 -> { brokers = api.brokerAccounts(token, includeInactive = true); portfolio = api.portfolio(token) }
         }
     }
 
@@ -475,7 +486,7 @@ private fun ChaseScreen(context: Context, model: ChaseModel = viewModel()) {
                     ChaseDestination.BROKERS -> BrokerRoom(model)
                     ChaseDestination.GOLD -> GoldAccess(context as Activity, model, billing)
                     ChaseDestination.ACCOUNT -> AccountScreen(model, context)
-                    ChaseDestination.ADMIN -> AdminPanel(model)
+                    ChaseDestination.ADMIN -> AdminPanel(model, ::navigate)
                     ChaseDestination.AUTOMATION -> AutoTraderMonitor(model)
                     ChaseDestination.DISCOVER -> DiscoverOpportunities(model)
                     ChaseDestination.NEW_TRADE -> NewTradeEntry(model)
@@ -574,7 +585,7 @@ private fun EntranceAction(title: String, subtitle: String, accent: Color, onCli
         .border(1.dp, accent.copy(alpha = 0.55f), RoundedCornerShape(18.dp))
         .clickable(onClick = onClick).padding(16.dp)) {
         Text(title, color = accent, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-        Text(subtitle, color = Color.White.copy(alpha = 0.74f), fontSize = 13.sp)
+        if (subtitle.isNotBlank()) Text(subtitle, color = Color.White.copy(alpha = 0.74f), fontSize = 13.sp)
     }
 }
 
@@ -584,7 +595,7 @@ private fun HomePrimaryAction(title: String, subtitle: String, gradient: Boolean
         .background(if (gradient) Brush.linearGradient(listOf(SoftGold, Gold)) else Brush.linearGradient(listOf(Gold, Gold)))
         .clickable(onClick = onClick).padding(horizontal = 18.dp, vertical = 14.dp)) {
         Text(title, color = Black, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-        Text(subtitle, color = Black.copy(alpha = 0.78f), fontSize = 12.sp)
+        if (subtitle.isNotBlank()) Text(subtitle, color = Black.copy(alpha = 0.78f), fontSize = 12.sp)
     }
 }
 
@@ -661,22 +672,19 @@ private fun TradeHome(model: ChaseModel, navigate: (ChaseDestination) -> Unit) {
                 fontSize = 13.sp)
         }
         if (model.customer?.isAdmin == true) item {
-            HomePrimaryAction("Admin Panel", "Owner administration") { navigate(ChaseDestination.ADMIN) }
+            HomePrimaryAction("Admin Panel", "") { navigate(ChaseDestination.ADMIN) }
         }
-        if (canBrokerRoom) item { HomePrimaryAction("Accounts · Batcave", "Account-specific positions and broker context", gradient = true) { navigate(ChaseDestination.BATCAVE) } }
-        item { EntranceAction(if (canBrokerRoom) "New Trade" else "Quick Log Trade",
-            "Manual journal entry; broker execution unavailable on Android", Gold) { navigate(ChaseDestination.NEW_TRADE) } }
-        if (canBrokerRoom) item { EntranceAction("Trader OS · tools & journal", "Charts, analysis and trading calendar", Gold) { navigate(ChaseDestination.TRADER_OS) } }
-        if (model.customer?.isAdmin == true) item {
-            EntranceAction("Auto Trader · monitoring", "Read-only operating state", Gold) { navigate(ChaseDestination.AUTOMATION) }
-        }
+        if (canBrokerRoom) item { HomePrimaryAction("Accounts · Batcave", "", gradient = true) { navigate(ChaseDestination.BATCAVE) } }
+        if (canBrokerRoom) item { EntranceAction("New Trade", "", Gold) { navigate(ChaseDestination.NEW_TRADE) } }
+        if (canBrokerRoom) item { EntranceAction("Trader OS · tools & journal", "", Gold) { navigate(ChaseDestination.TRADER_OS) } }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ChaseMiniStat("Open Trades", groups.values.sumOf { it.size }.toString(), Modifier.weight(1f))
                 ChaseMiniStat("Watching", selected, Modifier.weight(1f))
             }
         }
-        item { EntranceAction("Broker Accounts", "Connected account status", Gold) { navigate(ChaseDestination.BROKERS) } }
+        if (!canBrokerRoom) item { EntranceAction("Quick Log Trade", "", Gold) { navigate(ChaseDestination.NEW_TRADE) } }
+        if (!canBrokerRoom) item { EntranceAction("Broker Accounts", "", Gold) { navigate(ChaseDestination.BROKERS) } }
         item {
             Text("Search Any Ticker", color = SoftGold, fontSize = 21.sp, fontWeight = FontWeight.Bold)
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -686,9 +694,8 @@ private fun TradeHome(model: ChaseModel, navigate: (ChaseDestination) -> Unit) {
                 Button(onClick = { model.selectHomeSymbol(ticker.trim()) },
                     enabled = ticker.trim().matches(Regex("[A-Za-z0-9^._=-]{1,24}"))) { Text("Search") }
             }
-            Text("NQ, ES, Gold, Silver, Oil and Bitcoin use the Apple market symbols.", color = Color.LightGray, fontSize = 12.sp)
         }
-        item { EntranceAction("Open Full Watchlist", "View saved symbols", Gold) { navigate(ChaseDestination.WATCHLISTS) } }
+        item { EntranceAction("Open Full Watchlist", "", Gold) { navigate(ChaseDestination.WATCHLISTS) } }
         item {
             Text("Watchlist", color = SoftGold, fontSize = 21.sp, fontWeight = FontWeight.Bold)
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -699,7 +706,7 @@ private fun TradeHome(model: ChaseModel, navigate: (ChaseDestination) -> Unit) {
                 }
             }
         }
-        if (internalAccess) item { EntranceAction("Discover opportunities", "Existing ChaseINGreen opportunity discovery", Gold) { navigate(ChaseDestination.DISCOVER) } }
+        if (internalAccess) item { EntranceAction("Discover opportunities", "", Gold) { navigate(ChaseDestination.DISCOVER) } }
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Selected Watchlist", color = SoftGold, fontSize = 21.sp, fontWeight = FontWeight.Bold,
@@ -931,7 +938,7 @@ private fun AccountGroupCard(key: String, trades: List<OpenTrade>, accounts: Lis
                 Text("${trades.size} ${if (trades.all { it.activitySubtype == "spotHolding" }) "spot holdings" else "open trades"}",
                     color = Color.LightGray, fontSize = 12.sp)
             }
-            Text(pnl?.let(::money) ?: "P/L unavailable", color = if ((pnl ?: 0.0) >= 0) Success else Warning,
+            Text(pnl?.let(::money) ?: "P/L unavailable", color = if (pnl == null) Warning else if (pnl >= 0) Success else Warning,
                 fontWeight = FontWeight.Bold, fontSize = 13.sp)
             Text(if (expanded) "⌃" else "⌄", color = SoftGold, modifier = Modifier.padding(start = 6.dp))
         }
@@ -939,7 +946,7 @@ private fun AccountGroupCard(key: String, trades: List<OpenTrade>, accounts: Lis
         Text(freshness, color = if (freshness.startsWith("Fresh")) Color.LightGray else Warning, fontSize = 12.sp)
         if (available.size < trades.size) Text("Partial P/L • ${trades.size - available.size} position(s) unavailable", color = Warning, fontSize = 12.sp)
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("Equity ${moneyOrUnknown(account?.equity)}", color = Color.LightGray, fontSize = 11.sp)
+            Text("${if (account?.stale == true) "Last-known equity" else "Equity"} ${moneyOrUnknown(account?.equity)}", color = Color.LightGray, fontSize = 11.sp)
             Text("Model ${account?.accountType ?: "unknown"}", color = Color.LightGray, fontSize = 11.sp)
         }
         Text("Status: ${account?.accountStatus ?: account?.status ?: "unknown"}", color = Color.LightGray, fontSize = 11.sp)
@@ -1115,7 +1122,14 @@ private fun DiscoverOpportunities(model: ChaseModel) {
                 Text("${candidate.symbol} • ${candidate.name ?: "Instrument"}", color = SoftGold, fontWeight = FontWeight.Bold)
                 Text("${candidate.direction ?: "direction unknown"} • ${candidate.state ?: "state unknown"}")
                 Text("Research strength: ${candidate.score?.let { "%.1f / 100".format(it) } ?: "unavailable"}", color = Color.LightGray)
+                candidate.observedPrice?.let { Text("Observed price: $it ${candidate.currency ?: ""}") }
                 Text("Observed: ${candidate.observedAt ?: "time unavailable"}", color = Color.LightGray, fontSize = 12.sp)
+                candidate.whyThis?.let { Text("Why this: $it") }
+                candidate.whyNow?.let { Text("Why now: $it") }
+                candidate.confirmation?.let { Text("Confirmation: $it") }
+                candidate.invalidation?.let { Text("Invalidation: $it") }
+                candidate.timingRisk?.let { Text("Timing / risk: $it") }
+                if (candidate.whyThis == null) Text("Thesis unavailable in this generation; no levels inferred.", color = Warning)
                 candidate.reasons.take(4).forEach { Text("• $it", color = Color.LightGray, fontSize = 12.sp) }
                 if (candidate.provider in setOf("yahoo", "kraken") && candidate.canonicalId != null && candidate.providerSymbol != null)
                     Text("Open market details ›", Modifier.fillMaxWidth().clickable { model.openMarket(candidate.providerSymbol) }, color = SoftGold)
@@ -1227,55 +1241,11 @@ private fun Watchlists(model: ChaseModel) {
 
 @Composable
 private fun BatCave(model: ChaseModel) {
-    if (model.customer?.isGold != true && model.customer?.isAdmin != true && model.customer?.isSecret != true) {
-        ChaseCard { Text("Gold or internal access is required for Accounts · Batcave.", color = Warning) }
-        return
-    }
-    LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        item {
-            Text("Accounts · Batcave", color = SoftGold, fontSize = 27.sp, fontWeight = FontWeight.Black)
-            Text("Account-specific broker truth", color = Color.LightGray)
-            ChaseCard {
-                Text("Account context", color = SoftGold, fontWeight = FontWeight.Bold)
-                val accounts = model.brokers
-                if (accounts == null) Text("Loading authorized broker connections…")
-                else if (accounts.isEmpty()) Text("No active broker connection was returned.")
-                else accounts.forEach { account ->
-                    Text(account.broker.uppercase())
-                    Text("${account.status} • ${account.dataState}", color = Color.LightGray, fontSize = 12.sp)
-                }
-            }
-        }
-        model.portfolio?.accounts?.let { accounts -> items(accounts) { account ->
-            ChaseCard {
-                Text("${account.broker.uppercase()} • ${safeAccountLabel(account.name ?: "Account")}", color = SoftGold, fontWeight = FontWeight.Bold)
-                Text("${if (account.stale) "Last reported" else "Reported"} equity: ${moneyOrUnknown(account.equity)}")
-                Text("Available funds: ${moneyOrUnknown(account.availableFunds)} • Buying power: ${moneyOrUnknown(account.buyingPower)}")
-                Text("${if (account.connected) "Connected" else "Connection unavailable"} • ${if (account.stale) "Stale" else "Status reported current"}",
-                    color = if (account.stale) Warning else Color.LightGray)
-            }
-        } }
-        item {
-            ChaseCard {
-                Text("Risk and capital", color = SoftGold, fontWeight = FontWeight.Bold)
-                Text("Portfolio tone: ${model.portfolio?.tone ?: "Unknown"}")
-                model.portfolio?.warnings?.take(5)?.forEach { Text("• $it", color = Warning) }
-                if (model.portfolio == null) Text("Account risk evidence is unavailable.")
-            }
-        }
-        item {
-            ChaseCard {
-                Text("Trader OS · tools & journal", color = SoftGold, fontWeight = FontWeight.Bold)
-                if (model.customer?.isAdmin == true || model.customer?.isSecret == true)
-                    Text("Internal analysis is available on Trade Home for the selected symbol. Broker execution controls have not passed Android qualification.")
-                else Text("Internal Trader OS analysis requires authorized access.", color = Warning)
-            }
-        }
-    }
+    BrokerRoomCarousel(model)
 }
 
 @Composable
-private fun AdminPanel(model: ChaseModel) {
+private fun AdminPanel(model: ChaseModel, navigate: (ChaseDestination) -> Unit) {
     if (model.customer?.isAdmin != true) { ChaseCard { Text("Administrator access required.") }; return }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         Text("Admin Panel", color = SoftGold, fontSize = 27.sp, fontWeight = FontWeight.Black)
@@ -1286,7 +1256,9 @@ private fun AdminPanel(model: ChaseModel) {
                 Text("Open logged trades: ${data.openTrades ?: "unknown"} • Closed: ${data.closedTrades ?: "unknown"}")
             } }
         ChaseCard { Text("Operations", color = SoftGold, fontWeight = FontWeight.Bold)
-            Text("Auto Trader monitoring is read-only. Execution and control actions are disabled in Android.") }
+            Text("Auto Trader · monitoring", Modifier.fillMaxWidth().clickable { navigate(ChaseDestination.AUTOMATION) },
+                color = SoftGold, fontWeight = FontWeight.Bold)
+            Text("Read-only owner operating state", color = Color.LightGray, fontSize = 12.sp) }
         ChaseCard { Text("Customer administration", color = SoftGold, fontWeight = FontWeight.Bold)
             Text("Management controls are pending Android parity and authorization review.") }
     }
