@@ -53,3 +53,23 @@ extension OwnerRegistryTests {
         XCTAssertThrowsError(try KrakenCapitalReview.checked(sample(false), expected:[:]))
     }
 }
+
+extension OwnerRegistryTests {
+    func testBusinessConnectionsRequireIndependentSelection() throws {
+        let scopes = ["personal","business","business"]
+        let ids = scopes.map { _ in UUID().uuidString }
+        let connections: [[String:Any]] = zip(ids,scopes).map { id,scope in
+            ["id":id,"provider":"kraken","ownership":scope,"execution_authorized":false]
+        }
+        let accounts: [[String:Any]] = ids.map { id in
+            ["id":UUID().uuidString,"connection_id":id,"broker":"kraken","execution_authorized":false]
+        }
+        let data = try JSONSerialization.data(withJSONObject:[
+            "schema":"oes.owner.registry.v1","mode":"STOPPED","execution_authorized":false,
+            "accounts":accounts,"connections":connections] as [String:Any])
+        let pairs = try OwnerRegistry.decode(data,selected:nil).krakenPairs
+        XCTAssertEqual(pairs.count,2)
+        XCTAssertEqual(pairs[0]["personal"],pairs[1]["personal"])
+        XCTAssertNotEqual(pairs[0]["business"],pairs[1]["business"])
+    }
+}

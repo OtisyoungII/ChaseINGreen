@@ -80,16 +80,18 @@ struct OwnerRegistry: Decodable {
 }
 
 extension OwnerRegistry {
-    var krakenPair: [String: [UUID]]? {
-        var ids: [String: [UUID]] = [:]
-        for a in accounts where a.broker == "kraken" {
-            guard let c = connection(for: a), c.provider == "kraken",
-                  let scope = c.ownership, ["business", "personal"].contains(scope),
-                  !a.execution_authorized, !c.execution_authorized, ids[scope] == nil
-            else { return nil }
-            ids[scope] = [a.id, c.id]
+    var krakenPairs: [[String: [UUID]]] {
+        let candidates = accounts.filter { $0.broker == "kraken" && !$0.execution_authorized }
+        func scoped(_ scope: String) -> [[UUID]] {
+            candidates.compactMap { a in
+                guard let c = connection(for: a), c.provider == "kraken", c.ownership == scope,
+                      !c.execution_authorized else { return nil }
+                return [a.id, c.id]
+            }
         }
-        return ids.count == 2 ? ids : nil
+        let personal = scoped("personal")
+        guard personal.count == 1 else { return [] }
+        return scoped("business").map { ["personal": personal[0], "business": $0] }
     }
 }
 
@@ -112,6 +114,26 @@ struct KrakenCapitalReview: Decodable {
     let markets: [String: Market]
     let activity: Activity?
     let reconciliation: [String: String]?
+    struct Attention: Decodable {
+        let state, qualification, direction, setup, min_base, spread_bps: String
+        let score: Double?
+        let margin_listed: Bool?
+        let execution_authorized: Bool
+    }
+    struct Portfolio: Decodable {
+        let holdings: [String: Holding]
+        let scope, funds_at, allocation: String
+        let account_binding: [UUID]
+        let open_orders, margin_positions: Int
+        let margin: [String: String]?
+        let execution_authorized, borrowing_authorized: Bool
+        let attention: [String: Attention]
+        let markets: [String: Market]
+        let activity: Activity?
+        let reconciliation: [String: String]?
+    }
+    let portfolios: [String: Portfolio]?
+    let excluded: [String]?
     let permissions: [[String]]
 
     static func checked(_ data: Data, expected: [String: [UUID]]) throws -> Self {
@@ -123,6 +145,18 @@ struct KrakenCapitalReview: Decodable {
               r.markets.values.allSatisfy({ !$0.execution_authorized }),
               (r.same_account && r.same_key) || (r.holdings == nil && r.markets.isEmpty && r.activity == nil)
         else { throw OwnerRegistry.Issue.mismatch }
+        if let portfolios = r.portfolios {
+            let excluded = Set(r.excluded ?? [])
+            guard Set(portfolios.keys).isDisjoint(with: excluded),
+                  Set(portfolios.keys).union(excluded) == Set(expected.keys),
+                  !r.same_account || portfolios["business"] == nil,
+                  portfolios.allSatisfy({ key, p in
+                      p.scope == key && p.account_binding == expected[key] &&
+                      !p.execution_authorized && !p.borrowing_authorized && p.allocation == "0"
+                      && p.attention.values.allSatisfy({ !$0.execution_authorized })
+                      && p.markets.values.allSatisfy({ !$0.execution_authorized })
+                  }) else { throw OwnerRegistry.Issue.mismatch }
+        }
         return r
     }
 }
