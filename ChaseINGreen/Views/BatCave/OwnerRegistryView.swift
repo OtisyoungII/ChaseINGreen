@@ -10,6 +10,10 @@ struct OwnerRegistryView: View {
     @State private var revision = 0
     @State private var validation: [UUID: String] = [:]
 
+    @State private var capital: KrakenCapitalReview?
+    @State private var reading = false
+    @State private var readFailed = false
+
     private var permitted: Bool {
         session.isCurrentSession(generation) && EpisodeReplayAccess.permits(session.capabilityProfile)
     }
@@ -23,6 +27,7 @@ struct OwnerRegistryView: View {
                 Text(failure)
                 Button("Reload inventory") { request(nil) }
             } else if let registry {
+                if let pair = registry.krakenPair { capitalSection(pair) }
                 Section("Connections") {
                     ForEach(registry.connections) { c in
                         VStack(alignment: .leading) {
@@ -50,7 +55,7 @@ struct OwnerRegistryView: View {
                         .disabled(c == nil || (c?.provider == "kraken" && c?.ownership != "personal"))
                         if let e = registry.retained_evidence, e.account_id == a.id {
                             details(e)
-                            if a.broker == "kraken", c?.provider == "kraken", c?.ownership == "personal" {
+                            if registry.krakenPair == nil, a.broker == "kraken", c?.provider == "kraken", c?.ownership == "personal" {
                                 if let result = validation[a.id] {
                                     Text(result).font(.footnote)
                                 } else {
@@ -104,6 +109,8 @@ struct OwnerRegistryView: View {
     }
 
     private func request(_ account: OwnerRegistry.Account?) {
+        capital = nil
+        readFailed = false
         registry = nil
         failure = nil
         selected = account
@@ -130,5 +137,60 @@ struct OwnerRegistryView: View {
                 Text("\(asset.asset ?? "Unknown asset") · Available \(asset.available?.text ?? "unknown")")
             }
         }.font(.footnote).textSelection(.disabled)
+    }
+}
+
+private extension OwnerRegistryView {
+    func capitalSection(_ pair: [String: [UUID]]) -> some View {
+        Section("Kraken · Personal and Business") {
+            Text("STOPPED · No trading allocation. Do not add balances across connections.")
+            Button(reading ? "Reading Kraken…" : "Check both connections · Read only") {
+                guard !reading, permitted else { return }
+                reading = true
+                capital = nil
+                readFailed = false
+                let version = revision
+                Task {
+                    defer { reading = false }
+                    let value = try? await APIService.shared.krakenCapital(pair, generation: generation)
+                    guard permitted, revision == version, registry?.krakenPair == pair else { return }
+                    capital = value
+                    readFailed = value == nil
+                }
+            }.disabled(reading)
+            if readFailed { Text("Read unavailable. No balances inferred. Allow one minute between checks.") }
+            if let r = capital, r.bindings == pair {
+                Text(r.same_account ? "Same Kraken account" : "Different Kraken account identifiers")
+                Text(r.same_key ? "Same API key" : "Distinct keys · Review scopes separately")
+                Text("Broker snapshot received \(r.funds_at ?? r.received_at)").font(.caption)
+                Text("API permissions do not authorize Auto Trader.").font(.footnote)
+                ForEach(r.permissions.indices, id: \.self) { i in
+                    Text((i == 0 ? "Personal · " : "Business · ") + r.permissions[i].joined(separator: ", ")).font(.caption)
+                }
+                if let holdings = r.holdings {
+                    ForEach(holdings.keys.sorted(), id: \.self) { asset in
+                        Text("\(asset == "ZUSD" ? "USD" : asset) · Available \(holdings[asset]?.available ?? "unknown") · Held \(holdings[asset]?.held ?? "unknown")")
+                    }
+                    if let checks = r.reconciliation {
+                        ForEach(checks.keys.sorted(), id: \.self) { key in
+                            Text("24h ledger · " + (key == "ZUSD" ? "USD" : key) + " · " + (checks[key] ?? "UNKNOWN")).font(.caption)
+                        }
+                    }
+                    Text("Orders \(r.open_orders?.description ?? "unknown") · Margin positions \(r.margin_positions?.description ?? "unknown")")
+                    if let a = r.activity {
+                        Text("24h · \(a.rows) records · \(a.transfers) transfers · \(a.conversions) paired exchanges")
+                        ForEach(a.deposits_net.keys.sorted(), id: \.self) { asset in
+                            Text("Net deposits \(asset) · \(a.deposits_net[asset] ?? "unknown") · Source unverified")
+                        }
+                    } else { Text("24h ledger incomplete") }
+                    Text("Minimum buy and immediate sale · Observed spread and taker fees only")
+                    ForEach(r.markets.keys.sorted(), id: \.self) { symbol in
+                        if let m = r.markets[symbol] {
+                            Text("\(symbol) · \(m.quantity) · Entry \(m.debit) USDT · Round-trip cost \(m.friction) USDT · Taker \(m.taker_pct)% per leg")
+                        }
+                    }
+                }
+            }
+        }
     }
 }

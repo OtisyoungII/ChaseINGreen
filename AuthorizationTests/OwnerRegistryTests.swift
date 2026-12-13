@@ -37,3 +37,19 @@ final class OwnerRegistryTests: XCTestCase {
         }
     }
 }
+
+extension OwnerRegistryTests {
+    func testKrakenRequiresStoppedAndExactScope() throws {
+        let pair = ["personal": [UUID(),UUID()], "business": [UUID(),UUID()]]
+        func sample(_ allowed: Bool) throws -> Data {
+            try JSONSerialization.data(withJSONObject: [
+                "schema":"oes.kraken.review.v1", "bindings":pair.mapValues { $0.map(\.uuidString) },
+                "mode":"STOPPED", "execution_authorized":allowed, "allocation":"0",
+                "permissions":[[String](),[String]()],"received_at":"test", "same_key":true, "same_account":true, "markets":[:]
+            ] as [String:Any])
+        }
+        XCTAssertTrue(try KrakenCapitalReview.checked(sample(false), expected:pair).same_account)
+        XCTAssertThrowsError(try KrakenCapitalReview.checked(sample(true), expected:pair))
+        XCTAssertThrowsError(try KrakenCapitalReview.checked(sample(false), expected:[:]))
+    }
+}

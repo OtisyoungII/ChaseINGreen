@@ -104,3 +104,17 @@ extension APIService {
         }
     }
 }
+
+extension APIService {
+    func krakenCapital(_ ids: [String: [UUID]], generation: UInt64) async throws -> KrakenCapitalReview {
+        let session = AuthSessionCoordinator.shared
+        guard session.isCurrentSession(generation) else { throw CancellationError() }
+        let token = try await session.validAccessToken()
+        let data = try await sendRequest(path: "/admin/auto-trader/kraken/capital-review",
+            method: "POST", accessToken: token, body: try JSONEncoder().encode(ids),
+            label: "ownerKrakenRead", timeoutInterval: 32, allowsAuthRefresh: false,
+            expectedAuthGeneration: generation)
+        guard session.isCurrentSession(generation) else { throw CancellationError() }
+        return try KrakenCapitalReview.checked(data, expected: ids)
+    }
+}

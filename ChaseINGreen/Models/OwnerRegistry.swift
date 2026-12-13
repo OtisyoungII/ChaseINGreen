@@ -78,3 +78,51 @@ struct OwnerRegistry: Decodable {
         return r
     }
 }
+
+extension OwnerRegistry {
+    var krakenPair: [String: [UUID]]? {
+        var ids: [String: [UUID]] = [:]
+        for a in accounts where a.broker == "kraken" {
+            guard let c = connection(for: a), c.provider == "kraken",
+                  let scope = c.ownership, ["business", "personal"].contains(scope),
+                  !a.execution_authorized, !c.execution_authorized, ids[scope] == nil
+            else { return nil }
+            ids[scope] = [a.id, c.id]
+        }
+        return ids.count == 2 ? ids : nil
+    }
+}
+
+struct KrakenCapitalReview: Decodable {
+    struct Holding: Decodable { let available, held: String? }
+    struct Market: Decodable {
+        let quantity, debit, friction, taker_pct: String
+        let execution_authorized: Bool
+    }
+    struct Activity: Decodable {
+        let rows, transfers, conversions: Int
+        let deposits_net: [String: String]
+    }
+    let schema, mode, allocation, received_at: String
+    let bindings: [String: [UUID]]
+    let same_account, same_key, execution_authorized: Bool
+    let holdings: [String: Holding]?
+    let funds_at: String?
+    let open_orders, margin_positions: Int?
+    let markets: [String: Market]
+    let activity: Activity?
+    let reconciliation: [String: String]?
+    let permissions: [[String]]
+
+    static func checked(_ data: Data, expected: [String: [UUID]]) throws -> Self {
+        let r = try JSONDecoder().decode(Self.self, from: data)
+        guard r.permissions.count == 2, r.schema == "oes.kraken.review.v1", r.mode == "STOPPED", !r.execution_authorized,
+              r.allocation == "0", r.bindings == expected, Set(expected.keys) == ["business","personal"],
+              expected.values.allSatisfy({ $0.count == 2 }), Set(expected.values.flatMap { $0 }).count == 4,
+              !r.same_key || r.same_account,
+              r.markets.values.allSatisfy({ !$0.execution_authorized }),
+              (r.same_account && r.same_key) || (r.holdings == nil && r.markets.isEmpty && r.activity == nil)
+        else { throw OwnerRegistry.Issue.mismatch }
+        return r
+    }
+}
