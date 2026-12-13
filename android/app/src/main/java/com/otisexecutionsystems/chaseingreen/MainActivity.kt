@@ -51,6 +51,7 @@ import com.auth0.android.authentication.storage.SharedPreferencesStorage
 import com.auth0.android.provider.WebAuthProvider
 import com.android.billingclient.api.ProductDetails
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import java.text.NumberFormat
@@ -98,6 +99,8 @@ internal class ChaseModel(application: Application) : AndroidViewModel(applicati
         SecureCredentialsManager(AuthenticationAPIClient(it), application, SharedPreferencesStorage(application))
     }
     private val api = ChaseApi()
+    private var activeAction: Job? = null
+    private var actionGeneration = 0
     var customer by mutableStateOf<Customer?>(null)
         private set
     var portfolio by mutableStateOf<Portfolio?>(null)
@@ -225,6 +228,7 @@ internal class ChaseModel(application: Application) : AndroidViewModel(applicati
                 .withScheme(BuildConfig.APPLICATION_ID)
                 .withAudience(BuildConfig.AUTH_AUDIENCE)
                 .withScope("openid profile email offline_access")
+                .withParameters(mapOf("prompt" to "select_account"))
                 .await(context)
             if (!tokenAudienceMatches(result.accessToken)) throw Unauthorized()
             credentials!!.saveCredentials(result)
@@ -233,11 +237,18 @@ internal class ChaseModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun logout(context: Context) {
-        if (busy) return
+        activeAction?.cancel()
+        busy = false
         credentials?.clearCredentials()
         clear()
         val account = auth ?: return
-        run { WebAuthProvider.logout(account).withScheme(BuildConfig.APPLICATION_ID).await(context) }
+        run {
+            WebAuthProvider.logout(account)
+                .withScheme(BuildConfig.APPLICATION_ID)
+                .withFederated()
+                .await(context)
+            message = "Logged out. Choose the account to use next."
+        }
     }
 
     fun refresh(tab: Int) = run { load(tab, credentials?.awaitCredentials()?.accessToken ?: throw Unauthorized()) }
@@ -269,6 +280,8 @@ internal class ChaseModel(application: Application) : AndroidViewModel(applicati
         calendarAccountKey = accountKey
         calendarAllHistory = allHistory
         tradingCalendar = null
+        calendarAccountKey = null
+        calendarAllHistory = false
         calendarDay = null
         loadCalendar(month)
     }
@@ -424,9 +437,10 @@ internal class ChaseModel(application: Application) : AndroidViewModel(applicati
 
     private fun run(action: suspend () -> Unit) {
         if (busy) return
+        val generation = ++actionGeneration
         busy = true
         message = null
-        viewModelScope.launch {
+        activeAction = viewModelScope.launch {
             try { action() }
             catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Unauthorized) {
@@ -440,7 +454,12 @@ internal class ChaseModel(application: Application) : AndroidViewModel(applicati
                     else "Secure sign-in could not complete. Try again."
             }
             catch (_: Exception) { message = "Unable to load this view. Try again." }
-            finally { busy = false }
+            finally {
+                if (generation == actionGeneration) {
+                    busy = false
+                    activeAction = null
+                }
+            }
         }
     }
 }
