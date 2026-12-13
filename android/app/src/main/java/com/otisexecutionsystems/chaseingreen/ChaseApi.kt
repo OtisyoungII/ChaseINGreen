@@ -35,6 +35,8 @@ internal class ChaseApi {
             connection.readTimeout = 15_000
             connection.setRequestProperty("Authorization", "Bearer $accessToken")
             connection.setRequestProperty("Accept", "application/json")
+            if (path == "/pre-trade/context" || path == "/trade-opportunities/analyze")
+                connection.setRequestProperty("X-CIG-Market-Evidence", "2")
             if (body != null) {
                 connection.doOutput = true
                 connection.setRequestProperty("Content-Type", "application/json")
@@ -88,12 +90,18 @@ internal class ChaseApi {
             json.optDoubleOrNull("avg_win"), json.optDoubleOrNull("avg_loss"))
     }
 
-    suspend fun tradingCalendar(token: String, start: String, end: String): TradingCalendar {
-        val json = JSONObject(get("/trading-calendar?start_date=$start&end_date=$end&timezone=America%2FNew_York", token))
+    suspend fun tradingCalendar(token: String, start: String?, end: String?, accountKey: String? = null): TradingCalendar {
+        val query = buildList {
+            add("timezone=America%2FNew_York")
+            start?.let { add("start_date=$it") }
+            end?.let { add("end_date=$it") }
+            accountKey?.let { add("account_key=${Uri.encode(it)}") }
+        }.joinToString("&")
+        val json = JSONObject(get("/trading-calendar?$query", token))
         val rows = json.optJSONArray("days") ?: JSONArray()
         val summary = json.optJSONObject("summary")
         return TradingCalendar(summary?.optInt("total_days"),
-            (0 until minOf(rows.length(), 31)).mapNotNull { index ->
+            (0 until rows.length()).mapNotNull { index ->
                 val item = rows.optJSONObject(index) ?: return@mapNotNull null
                 TradingDay(item.text("trade_date") ?: return@mapNotNull null,
                     item.text("summary"), item.text("calendar_tone"),
@@ -107,9 +115,10 @@ internal class ChaseApi {
             summary?.optInt("total_trades"), summary?.optInt("unconfirmed_pnl_count"))
     }
 
-    suspend fun tradingCalendarDay(token: String, date: String): TradingCalendarDayDetail {
+    suspend fun tradingCalendarDay(token: String, date: String, accountKey: String? = null): TradingCalendarDayDetail {
         require(date.matches(Regex("\\d{4}-\\d{2}-\\d{2}")))
-        val json = JSONObject(get("/trading-calendar/day/$date?timezone=America%2FNew_York", token))
+        val accountQuery = accountKey?.let { "&account_key=${Uri.encode(it)}" }.orEmpty()
+        val json = JSONObject(get("/trading-calendar/day/$date?timezone=America%2FNew_York$accountQuery", token))
         val day = json.optJSONObject("day")
         val trades = json.optJSONArray("trades") ?: JSONArray()
         val fills = json.optJSONArray("broker_executions") ?: JSONArray()
@@ -247,7 +256,9 @@ internal class ChaseApi {
     }
 
     suspend fun preTradeContext(token: String, symbol: String): PreTradeContext {
-        val body = JSONObject().put("symbol", symbol).toString()
+        val body = JSONObject().put("symbol", symbol)
+            .put("use_match_trader_quote", false)
+            .put("include_match_trader_timeframes", false).toString()
         val json = JSONObject(request("/pre-trade/context", token, "POST", body))
         val semantics = json.optJSONObject("market_semantics")
         val semanticEvidence = semantics?.optJSONObject("evidence")
@@ -301,10 +312,15 @@ internal class ChaseApi {
 
     suspend fun createManualTrade(token: String, symbol: String, direction: String,
                                   entryPrice: Double, quantity: Double,
-                                  stopLoss: Double?, takeProfit: Double?, notes: String): Boolean {
+                                  stopLoss: Double?, takeProfit: Double?, notes: String,
+                                  account: BrokerAccount? = null): Boolean {
         val body = JSONObject().put("symbol", symbol).put("direction", direction)
             .put("entry_price", entryPrice).put("quantity", quantity)
-            .put("platform", "manual")
+            .put("platform", account?.broker ?: "manual")
+        account?.let {
+            body.put("canonical_account_id", it.id)
+            body.put("broker_account_name", it.displayName ?: it.name)
+        }
         if (stopLoss != null) body.put("stop_loss", stopLoss)
         if (takeProfit != null) body.put("take_profit", takeProfit)
         if (notes.isNotBlank()) body.put("notes", notes.take(1000))
@@ -353,7 +369,9 @@ internal class ChaseApi {
         return (0 until rows.length()).mapNotNull { index ->
             val item = rows.optJSONObject(index) ?: return@mapNotNull null
             val close = item.optDoubleOrNull("close") ?: return@mapNotNull null
-            MarketCandle(item.text("timestamp"), close)
+            MarketCandle(item.text("timestamp"), close, item.optDoubleOrNull("open"),
+                item.optDoubleOrNull("high"), item.optDoubleOrNull("low"),
+                item.text("provider"), item.text("data_status"), item.text("effective_timeframe"))
         }.takeLast(80)
     }
 }
@@ -439,4 +457,6 @@ internal data class TradeOpportunity(val symbol: String?, val bias: String?, val
 internal data class MarketQuote(val symbol: String, val name: String?, val price: Double?,
     val percentChange: Double?, val currency: String?, val provider: String?,
     val freshness: String?, val providerTime: String?, val dataStatus: String?)
-internal data class MarketCandle(val timestamp: String?, val close: Double)
+internal data class MarketCandle(val timestamp: String?, val close: Double,
+    val open: Double? = null, val high: Double? = null, val low: Double? = null,
+    val provider: String? = null, val dataStatus: String? = null, val effectiveTimeframe: String? = null)

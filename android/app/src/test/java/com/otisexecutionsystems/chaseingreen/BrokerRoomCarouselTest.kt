@@ -18,5 +18,8 @@ class BrokerRoomCarouselTest {
         assertEquals(listOf("personal-a", "business", "personal-b", "historical"),
             roomAccounts(all, RoomBroker.IBKR, true).map { it.id })
         assertEquals(listOf("funded"), roomAccounts(all, RoomBroker.AQUA, false).map { it.id })
+        assertEquals(listOf("personal-a", "business"),
+            groupRoomAccounts(roomAccounts(all, RoomBroker.IBKR, true),
+                mapOf("personal-a" to "Owner", "business" to "Owner", "personal-b" to "Other"), "Owner").map { it.id })
     }
 }

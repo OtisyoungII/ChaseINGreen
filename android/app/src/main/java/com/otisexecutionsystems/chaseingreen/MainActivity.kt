@@ -74,7 +74,7 @@ private val Surface = Color(0xFF1A1A21)
 private val Success = Color(0xFF7ADE89)
 private val Warning = Color(0xFFFFB067)
 
-private enum class ChaseDestination(val title: String, val mark: String) {
+internal enum class ChaseDestination(val title: String, val mark: String) {
     HOME("Trade Home", "⌂"), WATCHLISTS("Full Watchlist", "☆"),
     BATCAVE("Bat Cave", "◈"), BROKERS("Broker Room", "▣"), GOLD("Gold", "♛"),
     ACCOUNT("Account & Settings", "◉"), ADMIN("Admin Panel", "✦"), AUTOMATION("Auto Trader", "◎"),
@@ -110,6 +110,8 @@ internal class ChaseModel(application: Application) : AndroidViewModel(applicati
     var tradeStats by mutableStateOf<TradeStats?>(null)
         private set
     var tradingCalendar by mutableStateOf<TradingCalendar?>(null)
+    var calendarAccountKey by mutableStateOf<String?>(null)
+    var calendarAllHistory by mutableStateOf(false)
         private set
     var calendarDay by mutableStateOf<TradingCalendarDayDetail?>(null)
         private set
@@ -253,11 +255,20 @@ internal class ChaseModel(application: Application) : AndroidViewModel(applicati
         val now = LocalDate.now(ZoneId.of("America/New_York"))
         val end = month.atEndOfMonth().coerceAtMost(now)
         tradingCalendar = api.tradingCalendar(credentials?.awaitCredentials()?.accessToken ?: throw Unauthorized(),
-            month.atDay(1).toString(), end.toString())
+            if (calendarAllHistory) null else month.atDay(1).toString(),
+            if (calendarAllHistory) null else end.toString(), calendarAccountKey)
         calendarDay = null
     }
     fun loadCalendarDay(date: String) = run {
-        calendarDay = api.tradingCalendarDay(credentials?.awaitCredentials()?.accessToken ?: throw Unauthorized(), date)
+        calendarDay = api.tradingCalendarDay(credentials?.awaitCredentials()?.accessToken ?: throw Unauthorized(), date, calendarAccountKey)
+    }
+    fun setCalendarScope(accountKey: String?, allHistory: Boolean = false,
+                         month: YearMonth = YearMonth.now(ZoneId.of("America/New_York"))) {
+        calendarAccountKey = accountKey
+        calendarAllHistory = allHistory
+        tradingCalendar = null
+        calendarDay = null
+        loadCalendar(month)
     }
     fun clearCalendarDay() { calendarDay = null }
     fun analyzeSelectedSymbol() {
@@ -295,9 +306,9 @@ internal class ChaseModel(application: Application) : AndroidViewModel(applicati
         }
     }
     fun saveManualTrade(symbol: String, direction: String, entry: Double, quantity: Double,
-                        stop: Double?, target: Double?, notes: String) = run {
+                        stop: Double?, target: Double?, notes: String, account: BrokerAccount?) = run {
         val token = credentials?.awaitCredentials()?.accessToken ?: throw Unauthorized()
-        if (api.createManualTrade(token, symbol, direction, entry, quantity, stop, target, notes)) {
+        if (api.createManualTrade(token, symbol, direction, entry, quantity, stop, target, notes, account)) {
             manualTradeStatus = "Manual trade logged. No broker order was placed."
             openTrades = api.openTrades(token)
         } else manualTradeStatus = "Manual trade could not be confirmed."
@@ -482,7 +493,7 @@ private fun ChaseScreen(context: Context, model: ChaseModel = viewModel()) {
                 if (model.marketSymbol != null) MarketDetail(model) else when (destination) {
                     ChaseDestination.HOME -> TradeHome(model, ::navigate)
                     ChaseDestination.WATCHLISTS -> Watchlists(model)
-                    ChaseDestination.BATCAVE -> BatCave(model)
+                    ChaseDestination.BATCAVE -> BatCave(model, ::navigate)
                     ChaseDestination.BROKERS -> BrokerRoom(model)
                     ChaseDestination.GOLD -> GoldAccess(context as Activity, model, billing)
                     ChaseDestination.ACCOUNT -> AccountScreen(model, context)
@@ -877,7 +888,7 @@ private fun TradeHome(model: ChaseModel, navigate: (ChaseDestination) -> Unit) {
                     onToggle = { expandedPnl[key] = !(expandedPnl[key] ?: false) }, showPositions = true)
             } }
         }
-        item { EntranceAction("Trading Calendar", "Review confirmed daily trade activity", SoftGold) { navigate(ChaseDestination.CALENDAR) } }
+        item { EntranceAction("Trading Calendar", "", SoftGold) { model.setCalendarScope(null); navigate(ChaseDestination.CALENDAR) } }
         item { Text("Performance summary ${if (showPerformance) "⌃" else "⌄"}",
             Modifier.fillMaxWidth().clickable { showPerformance = !showPerformance },
             color = SoftGold, fontSize = 21.sp, fontWeight = FontWeight.Bold) }
@@ -914,6 +925,7 @@ private fun TraderOS(model: ChaseModel, navigate: (ChaseDestination) -> Unit) {
             navigate(ChaseDestination.NEW_TRADE)
         }
         EntranceAction("Journal, calendar & performance", "Confirmed activity and daily summary", Gold) {
+            model.setCalendarScope(null)
             navigate(ChaseDestination.CALENDAR)
         }
     }
@@ -1008,7 +1020,20 @@ private fun CalendarScreen(model: ChaseModel) {
         item {
             Text("Trading Calendar", color = SoftGold, fontSize = 27.sp, fontWeight = FontWeight.Black)
             Text("Daily P/L, trade count, win rate and behavior review", color = Color.LightGray)
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(if (model.calendarAccountKey == null) "Account scope: All my accounts" else
+                "Account scope: Selected account", color = SoftGold, fontWeight = FontWeight.Bold)
+            if (model.calendarAccountKey != null) TextButton(onClick = { model.setCalendarScope(null, model.calendarAllHistory, month) }) {
+                Text("Show all my accounts")
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                FilterChip(selected = !model.calendarAllHistory, onClick = {
+                    if (model.calendarAllHistory) model.setCalendarScope(model.calendarAccountKey, false, month)
+                }, label = { Text("Month") })
+                FilterChip(selected = model.calendarAllHistory, onClick = {
+                    if (!model.calendarAllHistory) model.setCalendarScope(model.calendarAccountKey, true, month)
+                }, label = { Text("All") })
+            }
+            if (!model.calendarAllHistory) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = { month = month.minusMonths(1); model.loadCalendar(month) }) { Text("‹") }
                 Text(month.month.name.lowercase().replaceFirstChar(Char::uppercase) + " " + month.year,
                     Modifier.weight(1f), textAlign = TextAlign.Center, color = SoftGold, fontWeight = FontWeight.Bold)
@@ -1016,6 +1041,8 @@ private fun CalendarScreen(model: ChaseModel) {
                     enabled = month < YearMonth.now(ZoneId.of("America/New_York"))) { Text("›") }
                 TextButton(onClick = { model.loadCalendar(month) }, enabled = !model.busy) { Text("Refresh") }
             }
+            else Text("All recorded dates for this account scope, grouped by month. Missing broker synchronization does not prove no history.",
+                color = Color.LightGray, fontSize = 12.sp)
             ChaseCard {
                 if (calendar == null) Text("Calendar evidence unavailable.")
                 else {
@@ -1027,12 +1054,12 @@ private fun CalendarScreen(model: ChaseModel) {
                 }
             }
         }
-        item {
+        if (!model.calendarAllHistory) item {
             Row(Modifier.fillMaxWidth()) { listOf("M", "T", "W", "T", "F", "S", "S").forEach { label ->
                 Text(label, Modifier.weight(1f), color = Color.LightGray, textAlign = TextAlign.Center)
             } }
         }
-        items(weekCount) { week ->
+        if (!model.calendarAllHistory) items(weekCount) { week ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 repeat(7) { column ->
                     val number = week * 7 + column - offset + 1
@@ -1049,7 +1076,9 @@ private fun CalendarScreen(model: ChaseModel) {
                 }
             }
         }
-        calendar?.days?.let { records -> items(records) { day ->
+        calendar?.days?.sortedByDescending { it.date }?.groupBy { it.date.take(7) }?.forEach { (yearMonth, records) ->
+            if (model.calendarAllHistory) item { Text(yearMonth, color = SoftGold, fontWeight = FontWeight.Bold) }
+            items(records) { day ->
             ChaseCard {
                 Text(day.date, color = SoftGold, fontWeight = FontWeight.Bold)
                 Text(day.summary ?: "Activity recorded")
@@ -1157,11 +1186,17 @@ private fun NewTradeEntry(model: ChaseModel) {
     var target by remember { mutableStateOf("") }
     var notes by remember { mutableStateOf("") }
     var confirm by remember { mutableStateOf(false) }
+    var selectedAccountId by remember { mutableStateOf<String?>(null) }
+    var accountMenu by remember { mutableStateOf(false) }
+    val availableAccounts = model.brokers.orEmpty().filter { it.isActive &&
+        !it.participation.equals("ignored", true) && it.accountStatus?.lowercase() !in setOf("deleted", "revoked", "closed") }
+    val selectedAccount = availableAccounts.firstOrNull { it.id == selectedAccountId }
     val entryNumber = entry.toDoubleOrNull()?.takeIf { it.isFinite() && it > 0 }
     val quantityNumber = quantity.toDoubleOrNull()?.takeIf { it.isFinite() && it > 0 }
     val stopNumber = if (stop.isBlank()) null else stop.toDoubleOrNull()?.takeIf { it.isFinite() && it > 0 }
     val targetNumber = if (target.isBlank()) null else target.toDoubleOrNull()?.takeIf { it.isFinite() && it > 0 }
-    val valid = symbol.trim().matches(Regex("[A-Za-z0-9^._=-]{1,20}")) &&
+    val valid = (selectedAccountId == null || selectedAccount != null) &&
+        symbol.trim().matches(Regex("[A-Za-z0-9^._=-]{1,20}")) &&
         entryNumber != null && quantityNumber != null && (stop.isBlank() || stopNumber != null) &&
         (target.isBlank() || targetNumber != null)
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1169,6 +1204,20 @@ private fun NewTradeEntry(model: ChaseModel) {
         ChaseCard {
             Text("Manual trade journal", color = SoftGold, fontWeight = FontWeight.Bold)
             Text("This records a trade in ChaseINGreen. It does not send a broker order.", color = Color.LightGray)
+        }
+        Box {
+            OutlinedButton(onClick = { accountMenu = true }) {
+                Text(selectedAccount?.let { safeAccountLabel(it.displayName ?: it.name) } ?: "Manual · no connected account")
+            }
+            DropdownMenu(expanded = accountMenu, onDismissRequest = { accountMenu = false }) {
+                DropdownMenuItem(text = { Text("Manual · no connected account") }, onClick = {
+                    selectedAccountId = null; accountMenu = false
+                })
+                availableAccounts.forEach { account ->
+                    DropdownMenuItem(text = { Text("${account.broker} · ${safeAccountLabel(account.displayName ?: account.name)}") },
+                        onClick = { selectedAccountId = account.id; accountMenu = false })
+                }
+            }
         }
         OutlinedTextField(symbol, { symbol = it.take(20).uppercase() }, label = { Text("Symbol") }, singleLine = true,
             modifier = Modifier.fillMaxWidth())
@@ -1194,11 +1243,11 @@ private fun NewTradeEntry(model: ChaseModel) {
     }
     if (confirm) AlertDialog(onDismissRequest = { confirm = false },
         title = { Text("Log manual trade?") },
-        text = { Text("${symbol.trim()} • ${direction.uppercase()} • quantity $quantity at $entry. This saves a journal trade only; no broker order is placed.") },
+        text = { Text("${symbol.trim()} • ${direction.uppercase()} • quantity $quantity at $entry. Account: ${selectedAccount?.let { safeAccountLabel(it.displayName ?: it.name) } ?: "manual"}. This saves a journal trade only; no broker order is placed.") },
         confirmButton = { TextButton(onClick = {
             confirm = false
             if (valid) model.saveManualTrade(symbol.trim(), direction, entryNumber!!, quantityNumber!!,
-                stopNumber, targetNumber, notes)
+                stopNumber, targetNumber, notes, selectedAccount)
         }) { Text("Save journal trade") } },
         dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } })
 }
@@ -1240,8 +1289,8 @@ private fun Watchlists(model: ChaseModel) {
 }
 
 @Composable
-private fun BatCave(model: ChaseModel) {
-    BrokerRoomCarousel(model)
+private fun BatCave(model: ChaseModel, navigate: (ChaseDestination) -> Unit) {
+    BrokerRoomCarousel(model, navigate)
 }
 
 @Composable
@@ -1287,6 +1336,9 @@ private fun MarketDetail(model: ChaseModel) {
     val quote = model.marketQuote
     val candles = model.marketCandles
     var selectedCandle by remember(model.marketSymbol, model.marketTimeframe) { mutableIntStateOf(-1) }
+    var showCandles by remember(model.marketSymbol) { mutableStateOf(true) }
+    var visibleCount by remember(model.marketSymbol, model.marketTimeframe, candles?.size) { mutableIntStateOf(40) }
+    var windowEnd by remember(model.marketSymbol, model.marketTimeframe, candles?.size) { mutableIntStateOf(candles?.size ?: 0) }
     var chartWidth by remember { mutableIntStateOf(1) }
     LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
@@ -1297,10 +1349,11 @@ private fun MarketDetail(model: ChaseModel) {
             ChaseCard {
                 if (quote == null) Text(if (model.busy) "Loading market evidence…" else "Quote unavailable")
                 else {
+                    val quoteFresh = quote.freshness.equals("fresh", true)
                     Text(quote.name ?: quote.symbol, fontWeight = FontWeight.Bold)
-                    Text(quote.price?.let { money(it) } ?: "Price unavailable", color = SoftGold,
+                    Text((if (quoteFresh) "" else "Last-known · ") + (quote.price?.let { money(it) } ?: "Price unavailable"), color = SoftGold,
                         fontSize = 28.sp, fontWeight = FontWeight.Black)
-                    quote.percentChange?.let { Text("${"%.2f".format(it)}%", color = if (it >= 0) Color(0xFF7ADE89) else Color(0xFFFF8585)) }
+                    quote.percentChange?.let { Text("${"%.2f".format(it)}%", color = if (!quoteFresh) Warning else if (it >= 0) Success else Color(0xFFFF8585)) }
                     Text("Source: ${quote.provider ?: "unknown"}  •  ${quote.freshness ?: "freshness unknown"}")
                     quote.providerTime?.let { Text("Provider time: $it", color = Color.White.copy(alpha = 0.72f)) }
                     quote.dataStatus?.let { Text("Data status: $it", color = Color.White.copy(alpha = 0.72f)) }
@@ -1309,7 +1362,7 @@ private fun MarketDetail(model: ChaseModel) {
         }
         item {
             Text("Interactive chart", color = SoftGold, fontSize = 19.sp, fontWeight = FontWeight.Bold)
-            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 listOf("1m", "5m", "15m", "30m", "1h", "4h").forEach { frame ->
                     FilterChip(selected = model.marketTimeframe == frame,
                         onClick = { model.selectMarketTimeframe(frame) }, label = { Text(frame, fontSize = 10.sp) })
@@ -1318,31 +1371,66 @@ private fun MarketDetail(model: ChaseModel) {
             ChaseCard {
                 if (candles.isNullOrEmpty()) Text("No usable candle evidence is available.")
                 else {
-                    Text("${candles.size} received candles  •  observed closes only", color = Color.White.copy(alpha = 0.72f))
-                    val prices = candles.map { it.close }
-                    val low = prices.minOrNull() ?: 0.0
-                    val high = prices.maxOrNull() ?: 0.0
+                    Text("${candles.size} received candles  •  ${if (candles.all { it.open != null && it.high != null && it.low != null }) "observed OHLC" else "observed closes only"}",
+                        color = Color.White.copy(alpha = 0.72f))
+                    val visible = candles.take(windowEnd.coerceIn(1, candles.size)).takeLast(visibleCount.coerceIn(1, candles.size))
+                    val prices = visible.map { it.close }
+                    val fullOhlc = visible.all { it.open != null && it.high != null && it.low != null }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FilterChip(selected = showCandles, enabled = fullOhlc, onClick = { showCandles = true }, label = { Text("Candles") })
+                        FilterChip(selected = !showCandles, onClick = { showCandles = false }, label = { Text("Closes") })
+                    }
+                    if (!fullOhlc) Text("OHLC evidence unavailable; showing observed closes.", color = Warning, fontSize = 12.sp)
+                    val low = if (showCandles && fullOhlc) visible.mapNotNull { it.low }.minOrNull() ?: 0.0 else prices.minOrNull() ?: 0.0
+                    val high = if (showCandles && fullOhlc) visible.mapNotNull { it.high }.maxOrNull() ?: 0.0 else prices.maxOrNull() ?: 0.0
                     Canvas(Modifier.fillMaxWidth().height(190.dp).onSizeChanged { chartWidth = it.width }
-                        .pointerInput(candles) { detectTapGestures { offset ->
-                            selectedCandle = ((offset.x / chartWidth.coerceAtLeast(1)) * (candles.size - 1))
-                                .toInt().coerceIn(0, candles.lastIndex)
+                        .pointerInput(visible) { detectTapGestures { offset ->
+                            selectedCandle = ((offset.x / chartWidth.coerceAtLeast(1)) * (visible.size - 1))
+                                .toInt().coerceIn(0, visible.lastIndex)
                         } }) {
                         val spread = (high - low).takeIf { it > 0 } ?: 1.0
-                        val line = Path()
-                        prices.forEachIndexed { index, price ->
-                            val x = size.width * index / (prices.size - 1).coerceAtLeast(1)
-                            val y = size.height * (1.0 - (price - low) / spread).toFloat()
-                            if (index == 0) line.moveTo(x, y) else line.lineTo(x, y)
+                        if (showCandles && fullOhlc) {
+                            visible.forEachIndexed { index, candle ->
+                                val x = size.width * (index + 0.5f) / visible.size
+                                fun y(value: Double) = size.height * (1.0 - (value - low) / spread).toFloat()
+                                val color = if (candle.close >= candle.open!!) Success else Warning
+                                drawLine(color, androidx.compose.ui.geometry.Offset(x, y(candle.high!!)),
+                                    androidx.compose.ui.geometry.Offset(x, y(candle.low!!)), strokeWidth = 1.dp.toPx())
+                                val top = minOf(y(candle.open), y(candle.close))
+                                val bodyHeight = kotlin.math.abs(y(candle.open) - y(candle.close)).coerceAtLeast(1.dp.toPx())
+                                drawRect(color, androidx.compose.ui.geometry.Offset(x - (size.width / visible.size * 0.28f), top),
+                                    androidx.compose.ui.geometry.Size((size.width / visible.size * 0.56f).coerceAtLeast(1.dp.toPx()), bodyHeight))
+                            }
+                        } else {
+                            val line = Path()
+                            prices.forEachIndexed { index, price ->
+                                val x = size.width * index / (prices.size - 1).coerceAtLeast(1)
+                                val y = size.height * (1.0 - (price - low) / spread).toFloat()
+                                if (index == 0) line.moveTo(x, y) else line.lineTo(x, y)
+                            }
+                            drawPath(line, SoftGold, style = Stroke(width = 3.dp.toPx()))
                         }
-                        drawPath(line, SoftGold, style = Stroke(width = 3.dp.toPx()))
                     }
-                    if (selectedCandle in candles.indices) {
-                        val selected = candles[selectedCandle]
+                    if (selectedCandle in visible.indices) {
+                        val selected = visible[selectedCandle]
                         Text("Selected close ${money(selected.close)} • ${selected.timestamp ?: "time unknown"}",
                             color = SoftGold, fontWeight = FontWeight.Bold)
+                        if (selected.open != null && selected.high != null && selected.low != null)
+                            Text("O ${money(selected.open)} · H ${money(selected.high)} · L ${money(selected.low)}", color = Color.LightGray, fontSize = 12.sp)
                     } else Text("Tap the chart to inspect an observed candle.", color = Color.LightGray, fontSize = 12.sp)
-                    Text("First: ${candles.first().timestamp ?: "unknown"}  •  Last: ${candles.last().timestamp ?: "unknown"}",
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        TextButton(onClick = { windowEnd = (windowEnd - visibleCount / 2).coerceAtLeast(visibleCount.coerceAtMost(candles.size)); selectedCandle = -1 }) { Text("Earlier") }
+                        TextButton(onClick = { windowEnd = (windowEnd + visibleCount / 2).coerceAtMost(candles.size); selectedCandle = -1 }) { Text("Later") }
+                        TextButton(onClick = { windowEnd = candles.size; selectedCandle = -1 }) { Text("Latest") }
+                    }
+                    Text("Visible candles: $visibleCount", color = Color.LightGray, fontSize = 12.sp)
+                    if (candles.size > 5) Slider(value = visibleCount.coerceIn(5, candles.size).toFloat(),
+                        onValueChange = { visibleCount = it.toInt(); selectedCandle = -1 },
+                        valueRange = 5f..candles.size.toFloat())
+                    Text("First: ${visible.first().timestamp ?: "unknown"}  •  Last: ${visible.last().timestamp ?: "unknown"}",
                         color = Color.White.copy(alpha = 0.72f), fontSize = 12.sp)
+                    Text("Candle source: ${visible.last().provider ?: "unknown"} · ${visible.last().dataStatus ?: "status unknown"} · effective ${visible.last().effectiveTimeframe ?: "timeframe unknown"}",
+                        color = Color.LightGray, fontSize = 12.sp)
                 }
             }
             model.marketGap?.let { Text(it, color = Color(0xFFFFB067)) }
