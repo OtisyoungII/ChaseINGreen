@@ -68,44 +68,6 @@ extension APIService {
 }
 
 extension APIService {
-    func validatePersonalOnce(account: OwnerRegistry.Account, generation: UInt64) async throws -> String {
-        struct Body: Encodable {
-            let account_id, connection_id: UUID
-            let validate_only = true
-        }
-        struct Result: Decodable {
-            let execution_authorized, automatic_retry, validate_only: Bool
-            let state, pair, side, size, limit: String
-            struct Evidence: Decodable {
-                let maker_pct, taker_pct, cash_available, book_received_at: String
-            }
-            let evidence: Evidence
-        }
-        let session = AuthSessionCoordinator.shared
-        guard account.broker == "kraken", let connection = account.connection_id,
-              !account.execution_authorized, session.isCurrentSession(generation)
-        else { throw OwnerRegistry.Issue.mismatch }
-        let token = try await session.validAccessToken()
-        let body = try JSONEncoder().encode(Body(account_id: account.id, connection_id: connection))
-        let data = try await sendRequest(path: "/admin/auto-trader/kraken/validate-usdt-usd-once",
-            method: "POST", accessToken: token, body: body, label: "personalKrakenValidation",
-            timeoutInterval: 40, allowsAuthRefresh: false, expectedAuthGeneration: generation)
-        let result = try JSONDecoder().decode(Result.self, from: data)
-        guard session.isCurrentSession(generation), !result.execution_authorized,
-              !result.automatic_retry, result.validate_only, result.pair == "USDTZUSD",
-              result.side == "sell", result.size == "5", result.limit == "1.01000"
-        else { throw OwnerRegistry.Issue.mismatch }
-        let e = result.evidence
-        switch result.state {
-        case "VALIDATED_ONLY":
-            return "Validated only · No order placed\nBook received \(e.book_received_at)\nCash available \(e.cash_available) USDT · Maker \(e.maker_pct)% · Taker \(e.taker_pct)%"
-        case "REJECTED": return "Kraken rejected validation. Review the saved response."
-        default: return "Result unknown. Do not retry."
-        }
-    }
-}
-
-extension APIService {
     func krakenCapital(_ ids: [String: [UUID]], generation: UInt64) async throws -> KrakenCapitalReview {
         let session = AuthSessionCoordinator.shared
         guard session.isCurrentSession(generation) else { throw CancellationError() }
