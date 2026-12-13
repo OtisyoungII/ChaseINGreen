@@ -22,6 +22,7 @@ internal fun OfficialOrderDraftPane(account: BrokerAccount, initialSymbol: Strin
     var movement by remember(account.id) { mutableStateOf("0") }
     var maxLoss by remember(account.id) { mutableStateOf("") }
     var maxMargin by remember(account.id) { mutableStateOf("") }
+    var showFixtureConfirmation by remember(account.id) { mutableStateOf(false) }
     val draft = OfficialOrderDraft(account.id, account.connectionId, account.connectionMode,
         symbol.trim().uppercase(), side, orderType, quantity.toDoubleOrNull(), activation.toDoubleOrNull(),
         stop.toDoubleOrNull(), target.toDoubleOrNull(), movement.toDoubleOrNull(),
@@ -52,5 +53,26 @@ internal fun OfficialOrderDraftPane(account: BrokerAccount, initialSymbol: Strin
             color = Color(0xFFFFB067))
         blockers.forEach { Text("• $it", color = Color.LightGray) }
         Text("No broker order can be submitted from this Android build.", color = Color(0xFFFFB067))
+        if (BuildConfig.DEBUG) {
+            HorizontalDivider()
+            Text("Synthetic ticket walkthrough", color = Color(0xFFFAD67A))
+            Text("Uses invented account, quote and risk evidence. It is separate from the selected account.", color = Color.LightGray)
+            Button(onClick = { showFixtureConfirmation = true }) { Text("Preview synthetic order") }
+        }
+    }
+    if (showFixtureConfirmation && BuildConfig.DEBUG) {
+        val syntheticAccount = "00000000-0000-4000-8000-000000000001"
+        val syntheticConnection = "00000000-0000-4000-8000-000000000002"
+        val syntheticDraft = OfficialOrderDraft(syntheticAccount, syntheticConnection, "official_trader_api",
+            "DEMO", "BUY", "LIMIT", 1.0, 100.0, 95.0, 110.0, 0.5, 10.0, 20.0)
+        val syntheticEvidence = OfficialTicketEvidence(syntheticAccount, syntheticConnection, "DEMO",
+            99.0, 100.0, System.currentTimeMillis(), 1.0, 1.0, "USD", 1000.0, 5.0, 10.0)
+        val preview = OfficialOrderReview.fixturePreview(syntheticDraft, syntheticEvidence, true,
+            System.currentTimeMillis()) ?: "Fixture rejected by review rules"
+        AlertDialog(onDismissRequest = { showFixtureConfirmation = false },
+            title = { Text("SYNTHETIC · non-executing preview") },
+            text = { Text("$preview\n\nConfirmation is a local UI demonstration. No account, backend or broker request will be sent.") },
+            confirmButton = { TextButton(onClick = { showFixtureConfirmation = false }) { Text("Confirm fixture only") } },
+            dismissButton = { TextButton(onClick = { showFixtureConfirmation = false }) { Text("Cancel") } })
     }
 }

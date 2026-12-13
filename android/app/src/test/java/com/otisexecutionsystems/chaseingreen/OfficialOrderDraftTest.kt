@@ -13,6 +13,8 @@ class OfficialOrderDraftTest {
 
     @Test fun exactFreshQualifiedFixtureCanReachReviewOnly() {
         assertTrue(OfficialOrderReview.blockers(draft, evidence, true, 1_005_000L).isEmpty())
+        assertTrue(OfficialOrderReview.fixturePreview(draft, evidence, true, 1_005_000L)!!.contains("BTCUSD"))
+        assertNull(OfficialOrderReview.fixturePreview(draft, evidence, true, 1_016_000L))
     }
 
     @Test fun absentOrStaleEvidenceAndAccountMismatchFailClosed() {

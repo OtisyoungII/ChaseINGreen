@@ -19,6 +19,17 @@ internal data class OfficialTicketEvidence(
 )
 
 internal object OfficialOrderReview {
+    /** A review artifact only. It is never serialized as a provider order. */
+    fun fixturePreview(draft: OfficialOrderDraft, evidence: OfficialTicketEvidence,
+                       admin: Boolean, nowEpochMs: Long): String? {
+        if (blockers(draft, evidence, admin, nowEpochMs).isNotEmpty()) return null
+        val sidePrice = if (draft.side == "BUY") evidence.ask else evidence.bid
+        return "${draft.side} ${draft.quantity} ${draft.symbol} · ${draft.orderType} · " +
+            "reference ${sidePrice} ${evidence.accountCurrency} · " +
+            "stop ${draft.stopLoss ?: "none"} · target ${draft.takeProfit ?: "none"} · " +
+            "modeled loss ${evidence.modeledLoss} · margin ${evidence.requiredMargin}"
+    }
+
     fun blockers(draft: OfficialOrderDraft, evidence: OfficialTicketEvidence?, admin: Boolean,
                  nowEpochMs: Long): List<String> {
         val errors = mutableListOf<String>()
