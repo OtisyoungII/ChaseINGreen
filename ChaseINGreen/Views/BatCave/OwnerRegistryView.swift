@@ -53,7 +53,7 @@ struct OwnerRegistryView: View {
                                     .font(.caption)
                             }
                         }
-                        .disabled(c == nil || (c?.provider == "kraken" && c?.ownership != "personal"))
+                        .disabled(c == nil)
                         if let e = registry.retained_evidence, e.account_id == a.id { details(e) }
                     }
                     if registry.accounts.isEmpty { Text("No active broker accounts returned.") }
@@ -108,14 +108,37 @@ struct OwnerRegistryView: View {
             Text("Positions \(e.positions?.description ?? "unknown") · Pending \(e.pending_orders?.description ?? "unknown")")
             Text("Orders observed \(e.orders_at ?? "unknown")")
             Text("Closed records \(e.retained_closed_records?.description ?? "unknown") · Executions \(e.retained_executions?.description ?? "unknown")")
-            ForEach(Array((e.balances ?? []).enumerated()), id: \.offset) { _, asset in
-                Text("\(asset.asset ?? "Unknown asset") · Available \(asset.available?.text ?? "unknown")")
+            if let rows = e.inventory {
+                Text("Inventory · \(rows.count) rows · Complete \(flag(e.inventory_complete))")
+                holdingList(rows)
+            } else {
+                Text("Detailed inventory unavailable · no empty account inferred")
+                ForEach(Array((e.balances ?? []).enumerated()), id: \.offset) { _, asset in
+                    Text("\(asset.asset ?? "Unknown") · Total \(asset.total?.text ?? "unknown") · Available \(asset.available?.text ?? "unknown")")
+                }
             }
         }.font(.footnote).textSelection(.disabled)
     }
 }
 
 private extension OwnerRegistryView {
+    func holdingList(_ rows: [OwnerRegistry.HoldingRow]) -> some View {
+        ForEach(Array(rows.enumerated()), id: \.offset) { _, h in
+            VStack(alignment: .leading, spacing: 4) {
+                Text("\(h.asset) \(h.side ?? "") · \(h.total ?? "unknown") \(h.unit ?? "")").bold()
+                Text("Available \(h.available ?? "unknown") · Reserved \(h.reserved ?? "unknown")")
+                Text("Average cost / entry \(h.average_cost ?? "unknown") · Mark \(h.price ?? "unknown")")
+                Text("Value \(h.value ?? "unknown") · Unrealized P/L \(h.pnl ?? "unknown") · \(h.currency ?? "currency unknown")")
+                Text("Pricing \(h.pricing) · Trading permission \(h.permission)")
+                DisclosureGroup("Review actions · execution off") {
+                    ForEach(OwnerRegistry.HoldingRow.labels, id: \.self) { label in
+                        Text("\(label) · \(h.actions[label] ?? "Blocked")")
+                    }
+                }
+            }.font(.footnote)
+        }
+    }
+
     func capitalSection(_ pair: [String: [UUID]]) -> some View {
         let suffix = String(pair["business"]?.last?.uuidString.suffix(6) ?? "unknown")
         return Section("Kraken · Personal and Business connection …" + suffix) {
@@ -170,15 +193,20 @@ private extension OwnerRegistryView {
                     Text(a.margin_listed == false ? "No listed leverage" : "Margin permission unknown")
                 }
             }
-            ForEach(r.holdings.keys.sorted(), id: \.self) { asset in
-                Text("\(asset == "ZUSD" ? "USD" : asset) · Available \(r.holdings[asset]?.available ?? "unknown") · Held \(r.holdings[asset]?.held ?? "unknown")")
+            if let rows = r.inventory {
+                Text("Broker balances · \(rows.count) rows · Select retained account above for valuation")
+                holdingList(rows)
+            } else {
+                ForEach(r.holdings.keys.sorted(), id: \.self) { asset in
+                    Text("\(asset) · Available \(r.holdings[asset]?.available ?? "unknown") · Held \(r.holdings[asset]?.held ?? "unknown")")
+                }
             }
             if let checks = r.reconciliation {
                 ForEach(checks.keys.sorted(), id: \.self) { key in
                     Text("24h ledger · " + (key == "ZUSD" ? "USD" : key) + " · " + (checks[key] ?? "UNKNOWN")).font(.caption)
                 }
             }
-            Text("Orders \(r.open_orders) · Margin positions \(r.margin_positions)")
+            Text("Orders \(r.open_orders?.description ?? "unknown") · Margin positions \(r.margin_positions?.description ?? "unknown")")
             if let a = r.activity {
                 Text("24h · \(a.rows) records · \(a.transfers) transfers · \(a.conversions) paired exchanges")
                 ForEach(a.deposits_net.keys.sorted(), id: \.self) { asset in

@@ -33,7 +33,21 @@ struct OwnerRegistry: Decodable {
         }
     }
 
+    struct HoldingRow: Decodable {
+        let asset, pricing, permission: String
+        let total, available, reserved, average_cost, value, price, pnl, currency, side, unit: String?
+        let actions: [String: String]
+        let execution_authorized: Bool
+        static let labels = ["HOLD", "ADD", "REDUCE", "EXIT", "PROTECT"]
+        var valid: Bool {
+            !execution_authorized && Set(actions.keys) == Set(Self.labels)
+                && actions.values.allSatisfy { !$0.isEmpty }
+        }
+    }
+
     struct Evidence: Decodable {
+        let inventory: [HoldingRow]?
+        let inventory_complete: Bool?
         let account_id, connection_id: UUID
         let source: String
         let provider_at, received_at, orders_at: String?
@@ -73,7 +87,7 @@ struct OwnerRegistry: Decodable {
         if let a = selected {
             guard r.accounts.contains(a), let e = r.retained_evidence,
                   e.source == "RETAINED_ONLY", e.account_id == a.id,
-                  e.connection_id == a.connection_id else { throw Issue.mismatch }
+                  e.connection_id == a.connection_id, e.inventory?.allSatisfy(\.valid) != false else { throw Issue.mismatch }
         } else if r.retained_evidence != nil { throw Issue.mismatch }
         return r
     }
@@ -122,9 +136,10 @@ struct KrakenCapitalReview: Decodable {
     }
     struct Portfolio: Decodable {
         let holdings: [String: Holding]
+        let inventory: [OwnerRegistry.HoldingRow]?
         let scope, funds_at, allocation: String
         let account_binding: [UUID]
-        let open_orders, margin_positions: Int
+        let open_orders, margin_positions: Int?
         let margin: [String: String]?
         let execution_authorized, borrowing_authorized: Bool
         let attention: [String: Attention]
@@ -153,6 +168,7 @@ struct KrakenCapitalReview: Decodable {
                   portfolios.allSatisfy({ key, p in
                       p.scope == key && p.account_binding == expected[key] &&
                       !p.execution_authorized && !p.borrowing_authorized && p.allocation == "0"
+                      && p.inventory?.allSatisfy(\.valid) != false
                       && p.attention.values.allSatisfy({ !$0.execution_authorized })
                       && p.markets.values.allSatisfy({ !$0.execution_authorized })
                   }) else { throw OwnerRegistry.Issue.mismatch }

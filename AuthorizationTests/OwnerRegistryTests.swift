@@ -73,3 +73,21 @@ extension OwnerRegistryTests {
         XCTAssertNotEqual(pairs[0]["business"],pairs[1]["business"])
     }
 }
+
+extension OwnerRegistryTests {
+    func testFractionalInventoryDoesNotRequirePriceOrApproval() throws {
+        let raw = """
+        {"asset":"DUST","total":"0.0000000027","reserved":"0","pricing":"MISSING","permission":"UNKNOWN",
+         "actions":{"HOLD":"Observe","ADD":"STOP","EXIT":"STOP","REDUCE":"STOP","PROTECT":"STOP"},
+         "execution_authorized":false}
+        """
+        func decode(_ text: String) throws -> OwnerRegistry.HoldingRow {
+            try JSONDecoder().decode(OwnerRegistry.HoldingRow.self, from: Data(text.utf8))
+        }
+        let row = try decode(raw)
+        XCTAssertTrue(row.valid)
+        XCTAssertEqual(row.total, "0.0000000027")
+        XCTAssertNil(row.pnl)
+        XCTAssertFalse(try decode(raw.replacingOccurrences(of: "false", with: "true")).valid)
+    }
+}
