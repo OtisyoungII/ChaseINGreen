@@ -50,3 +50,19 @@ extension APIService {
         _ = try await sendRequest(path: "/admin/auto-trader/control-intents", method: "POST", accessToken: accessToken, body: body, label: "auditControlIntent")
     }
 }
+
+extension APIService {
+    func ownerRegistry(accessToken: String, generation: UInt64,
+                       selected: OwnerRegistry.Account?) async throws -> OwnerRegistry {
+        var path = "/admin/auto-trader/account-registry"
+        if let account = selected {
+            guard let connection = account.connection_id else { throw OwnerRegistry.Issue.mismatch }
+            path += "?account_id=\(account.id)&connection_id=\(connection)"
+        }
+        let data = try await sendRequest(path: path, method: "GET", accessToken: accessToken,
+                                         label: "ownerRegistry", expectedAuthGeneration: generation)
+        try Task.checkCancellation()
+        guard AuthSessionCoordinator.shared.isCurrentSession(generation) else { throw CancellationError() }
+        return try OwnerRegistry.decode(data, selected: selected)
+    }
+}

@@ -16,6 +16,7 @@ let package = Package(
             name: "ChaseINGreenAuthorization",
             path: "ChaseINGreen/Models",
             sources: [
+                "OwnerRegistry.swift",
                 "BrokerPositionIdentity.swift",
                 "KrakenConnectionDraft.swift",
                 "WorkstationInstrumentSearch.swift",

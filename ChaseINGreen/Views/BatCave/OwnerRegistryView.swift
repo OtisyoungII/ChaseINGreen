@@ -1,0 +1,107 @@
+import SwiftUI
+
+struct OwnerRegistryView: View {
+    let accessToken: String
+    let generation: UInt64
+    @ObservedObject private var session = AuthSessionCoordinator.shared
+    @State private var registry: OwnerRegistry?
+    @State private var failure: String?
+    @State private var selected: OwnerRegistry.Account?
+    @State private var revision = 0
+
+    private var permitted: Bool {
+        session.isCurrentSession(generation) && EpisodeReplayAccess.permits(session.capabilityProfile)
+    }
+
+    var body: some View {
+        List {
+            Text("Read only · Execution disabled").font(.headline)
+            if !permitted {
+                Text("Owner session required.")
+            } else if let failure {
+                Text(failure)
+                Button("Reload inventory") { request(nil) }
+            } else if let registry {
+                Section("Connections") {
+                    ForEach(registry.connections) { c in
+                        VStack(alignment: .leading) {
+                            Text("\(c.provider) · \(c.ownership ?? "Unknown owner scope")").bold()
+                            Text("\(c.status ?? "Unknown") · Sync \(c.last_sync ?? "unknown")")
+                            if let agent = c.agent {
+                                Text("Heartbeat \(agent.last_seen_at ?? "unknown")")
+                                Text("Authenticated \(flag(agent.authenticated)) · Usable \(flag(agent.session_usable)) · Stale \(flag(agent.stale))")
+                            }
+                        }
+                    }
+                }
+                Section("Accounts · Select to read retained evidence") {
+                    ForEach(registry.accounts) { a in
+                        let c = registry.connection(for: a)
+                        Button {
+                            request(a)
+                        } label: {
+                            VStack(alignment: .leading) {
+                                Text("\(a.broker) •\(a.suffix ?? "???") · \(a.mode ?? "unknown")")
+                                Text(c == nil ? "Unverified binding" : "\(c?.ownership ?? "Unknown scope") · \(a.participation ?? "unknown")")
+                                    .font(.caption)
+                            }
+                        }
+                        .disabled(c == nil || (c?.provider == "kraken" && c?.ownership != "personal"))
+                        if let e = registry.retained_evidence, e.account_id == a.id { details(e) }
+                    }
+                    if registry.accounts.isEmpty { Text("No active broker accounts returned.") }
+                }
+                Button("Reload inventory") { request(nil) }
+            } else { ProgressView("Reading registry") }
+        }
+        .privacySensitive()
+        .navigationTitle("Account registry")
+        .task(id: revision) {
+            let version = revision
+            guard permitted else { return }
+            do {
+                let value = try await APIService.shared.ownerRegistry(accessToken: accessToken,
+                    generation: generation, selected: selected)
+                guard permitted, !Task.isCancelled, version == revision else { return }
+                registry = value
+            } catch {
+                guard permitted, !Task.isCancelled, version == revision else { return }
+                switch (error as NSError).code {
+                case 401: failure = "Sign in again to ChaseINGreen."
+                case 403: failure = "Owner or account read permission denied."
+                case 404: failure = "Registry unavailable or account binding changed."
+                default: failure = "Cannot verify registry. No account evidence shown."
+                }
+            }
+        }
+    }
+
+    private func request(_ account: OwnerRegistry.Account?) {
+        registry = nil
+        failure = nil
+        selected = account
+        revision += 1
+    }
+
+    private func flag(_ value: Bool?) -> String {
+        value.map { $0 ? "yes" : "no" } ?? "unknown"
+    }
+
+    private func details(_ e: OwnerRegistry.Evidence) -> some View {
+        let summary = e.summary ?? [:]
+        return VStack(alignment: .leading, spacing: 6) {
+            Text("Retained only · Stale flag \(flag(e.stale))").bold()
+            Text("Provider \(e.provider_at ?? "unknown")")
+            Text("Received \(e.received_at ?? summary["received_at"]??.text ?? "unknown")")
+            Text("Balance \(e.balance?.text ?? summary["cash_balance"]??.text ?? "unknown")")
+            Text("Equity \(e.equity?.text ?? summary["net_liquidation"]??.text ?? "unknown")")
+            Text("Available \(e.available?.text ?? summary["available_funds"]??.text ?? "unknown")")
+            Text("Positions \(e.positions?.description ?? "unknown") · Pending \(e.pending_orders?.description ?? "unknown")")
+            Text("Orders observed \(e.orders_at ?? "unknown")")
+            Text("Closed records \(e.retained_closed_records?.description ?? "unknown") · Executions \(e.retained_executions?.description ?? "unknown")")
+            ForEach(Array((e.balances ?? []).enumerated()), id: \.offset) { _, asset in
+                Text("\(asset.asset ?? "Unknown asset") · Available \(asset.available?.text ?? "unknown")")
+            }
+        }.font(.footnote).textSelection(.disabled)
+    }
+}

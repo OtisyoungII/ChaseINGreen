@@ -104,6 +104,11 @@ struct BrokerRoomView: View {
                             NavigationLink { AdminEpisodeHistoryView(accessToken: accessToken) } label: {
                                 Label("Decision Replay · recorded shadow episodes", systemImage: "play.rectangle")
                             }
+                            NavigationLink {
+                                OwnerRegistryView(accessToken: accessToken, generation: session.sessionGeneration)
+                            } label: {
+                                Label("Auto Trader · Account registry", systemImage: "lock.shield")
+                            }
                             NavigationLink { AdvancedAdminOperationsView(accessToken: accessToken) } label: {
                                 Label("Observer & system diagnostics", systemImage: "waveform.path")
                             }
