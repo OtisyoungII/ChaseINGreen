@@ -682,9 +682,18 @@ struct BrokerRoomView: View {
         do {
             switch provider {
             case "aqua":
-                let result = try await APIService.shared.fullSyncMatchTrader(
-                    MatchTraderSyncRequest(broker: "Aqua Funding", accountId: account.id.uuidString, symbols: []), accessToken: accessToken)
-                guard result.success == true else { throw URLError(.badServerResponse) }
+                guard account.connectionMode == "official_trader_api",
+                      account.canonicalAccountId.flatMap(UUID.init(uuidString:)) == account.id,
+                      let connection = UUID(uuidString: connectionID),
+                      let number = account.accountNumber, !number.isEmpty else { throw URLError(.userAuthenticationRequired) }
+                var request = MatchTraderSyncRequest(broker: "Aqua Funding", accountId: number, symbols: [])
+                request.canonicalAccountId = account.id
+                request.connectionId = connection
+                let result = try await APIService.shared.fullSyncMatchTrader(request, accessToken: accessToken)
+                guard result.success == true, result.nativeAccount == number,
+                      result.canonicalAccount == account.id, result.boundConnection == connection else {
+                    throw URLError(.badServerResponse)
+                }
             case "kraken":
                 let result = try await APIService.shared.syncKrakenConnection(connectionId: connectionID, accessToken: accessToken)
                 guard result.success else { throw URLError(.badServerResponse) }

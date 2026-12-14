@@ -393,7 +393,7 @@ final class AppRefreshCoordinator {
 
     func syncAquaAccount(_ payload: MatchTraderSyncRequest, accessToken: String) async throws -> BrokerSyncResponse {
         let owner = APIRefreshKey.ownerScope(accessToken: accessToken)
-        let key = "\(owner):\(payload.accountId?.lowercased() ?? "unscoped"):\(payload.broker):\(payload.symbols.sorted().joined(separator: ",")):\(payload.includeEmptyAccounts)"
+        let key = "\(owner):\(payload.canonicalAccountId?.uuidString ?? "-"):\(payload.connectionId?.uuidString ?? "-"):\(payload.accountId?.lowercased() ?? "unscoped"):\(payload.broker):\(payload.symbols.sorted().joined(separator: ",")):\(payload.includeEmptyAccounts)"
         let generation = fullAquaSyncGeneration
         if let running = fullAquaSyncTasks[key] {
             let value = try await running.value

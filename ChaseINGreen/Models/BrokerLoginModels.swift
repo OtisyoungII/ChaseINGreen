@@ -474,6 +474,8 @@ struct MatchTraderConnectedAccount: Codable, Identifiable {
 struct MatchTraderSyncRequest: Codable {
     let broker: String
     let accountId: String?
+    var canonicalAccountId: UUID?
+    var connectionId: UUID?
     let symbols: [String]
     let includeEmptyAccounts: Bool
 
@@ -492,6 +494,8 @@ struct MatchTraderSyncRequest: Codable {
     enum CodingKeys: String, CodingKey {
         case broker
         case accountId = "account_id"
+        case canonicalAccountId = "canonical_account_id"
+        case connectionId = "connection_id"
         case symbols
         case includeEmptyAccounts = "include_empty_accounts"
     }
@@ -614,6 +618,9 @@ struct MatchTraderInstrument: Codable, Identifiable, Hashable {
 // MARK: - Broker Sync Response
 
 struct BrokerSyncResponse: Codable {
+    let nativeAccount: String?
+    let canonicalAccount: UUID?
+    let boundConnection: UUID?
     let success: Bool?
     let broker: String?
     let provider: String?
@@ -634,6 +641,9 @@ struct BrokerSyncResponse: Codable {
     let confirmedClosedCount: Int?
 
     enum CodingKeys: String, CodingKey {
+        case nativeAccount = "account_id"
+        case canonicalAccount = "canonical_account_id"
+        case boundConnection = "connection_id"
         case success
         case broker
         case provider
@@ -657,6 +667,9 @@ struct BrokerSyncResponse: Codable {
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
 
+        nativeAccount = try? container.decode(String.self, forKey: .nativeAccount)
+        canonicalAccount = try? container.decode(UUID.self, forKey: .canonicalAccount)
+        boundConnection = try? container.decode(UUID.self, forKey: .boundConnection)
         success = try container.decodeIfPresent(Bool.self, forKey: .success)
         broker = try container.decodeIfPresent(String.self, forKey: .broker)
         provider = try container.decodeIfPresent(String.self, forKey: .provider)
