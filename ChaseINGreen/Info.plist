@@ -15,7 +15,7 @@
     <string>1</string>
 
     <key>APIBaseURL</key>
-    <string>https://chaseingreenpy.onrender.com</string>
+    <string>https://api.otisexecutionsystems.com/chaseingreen</string>
 
     <key>CFBundleURLTypes</key>
     <array>

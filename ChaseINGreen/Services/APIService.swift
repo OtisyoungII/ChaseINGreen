@@ -1301,16 +1301,21 @@ final class APIService {
 
         try checkExpectedSession()
         let url = try makeURL(path: path)
+        let registryRead = path.hasPrefix("/admin/auto-trader/account-registry")
+            || path.hasPrefix("/admin/auto-trader/ross-picks")
+            || path.hasPrefix("/opportunity-screener/market")
+        let logPath = registryRead ? String(path.prefix { $0 != "?" }) : path
         let requestID = UUID().uuidString.prefix(8)
         let startedAt = Date()
 
         print(
-            "[Network] requestId=\(requestID) endpoint=\(path) "
+            "[Network] requestId=\(requestID) endpoint=\(logPath) "
             + "trigger=\(label) owner=api source=network action=start"
         )
 
         var request = URLRequest(url: url)
         request.httpMethod = method
+        if registryRead { request.cachePolicy = .reloadIgnoringLocalCacheData }
         if path == "/pre-trade/context" || path == "/trade-opportunities/analyze" {
             request.setValue("2", forHTTPHeaderField: "X-CIG-Market-Evidence")
         }
@@ -1354,11 +1359,11 @@ final class APIService {
                 try checkExpectedSession()
                 let refreshedToken = try await AuthSessionCoordinator.shared
                     .renewAfterUnauthorized(
-                        endpoint: path,
+                        endpoint: logPath,
                         rejectedToken: requestToken ?? ""
                     )
                 try checkExpectedSession()
-                print("[AuthRefresh] request=\(path) action=retry")
+                print("[AuthRefresh] request=\(logPath) action=retry")
                 request.setValue(
                     "Bearer \(refreshedToken)",
                     forHTTPHeaderField: "Authorization"
@@ -1367,7 +1372,7 @@ final class APIService {
             }
             try validateHTTPResponse(response, data: data)
             print(
-                "[Network] requestId=\(requestID) endpoint=\(path) "
+                "[Network] requestId=\(requestID) endpoint=\(logPath) "
                 + "trigger=\(label) owner=api source=network "
                 + "action=complete elapsedMs="
                 + "\(Int(Date().timeIntervalSince(startedAt) * 1000))"
@@ -1395,7 +1400,7 @@ final class APIService {
                 )
             }
             print(
-                "[Network] requestId=\(requestID) endpoint=\(path) "
+                "[Network] requestId=\(requestID) endpoint=\(logPath) "
                 + "trigger=\(label) owner=api source=network "
                 + "action=failed elapsedMs="
                 + "\(Int(Date().timeIntervalSince(startedAt) * 1000)) "

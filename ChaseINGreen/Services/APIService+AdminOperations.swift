@@ -50,3 +50,44 @@ extension APIService {
         _ = try await sendRequest(path: "/admin/auto-trader/control-intents", method: "POST", accessToken: accessToken, body: body, label: "auditControlIntent")
     }
 }
+
+extension APIService {
+    func ownerRegistry(accessToken: String, generation: UInt64,
+                       selected: OwnerRegistry.Account?) async throws -> OwnerRegistry {
+        var path = "/admin/auto-trader/account-registry"
+        if let account = selected {
+            guard let connection = account.connection_id else { throw OwnerRegistry.Issue.mismatch }
+            path += "?account_id=\(account.id)&connection_id=\(connection)"
+        }
+        let data = try await sendRequest(path: path, method: "GET", accessToken: accessToken,
+                                         label: "ownerRegistry", expectedAuthGeneration: generation)
+        try Task.checkCancellation()
+        guard AuthSessionCoordinator.shared.isCurrentSession(generation) else { throw CancellationError() }
+        return try OwnerRegistry.decode(data, selected: selected)
+    }
+}
+
+extension APIService {
+    func krakenCapital(_ ids: [String: [UUID]], generation: UInt64) async throws -> KrakenCapitalReview {
+        let session = AuthSessionCoordinator.shared
+        guard session.isCurrentSession(generation) else { throw CancellationError() }
+        let token = try await session.validAccessToken()
+        let data = try await sendRequest(path: "/admin/auto-trader/kraken/capital-review",
+            method: "POST", accessToken: token, body: try JSONEncoder().encode(ids),
+            label: "ownerKrakenRead", timeoutInterval: 32, allowsAuthRefresh: false,
+            expectedAuthGeneration: generation)
+        guard session.isCurrentSession(generation) else { throw CancellationError() }
+        return try KrakenCapitalReview.checked(data, expected: ids)
+    }
+}
+
+extension APIService {
+    func rossReview(accessToken: String, generation: UInt64, account: UUID, connection: UUID) async throws -> RossReview {
+        let data = try await sendRequest(
+            path: "/admin/auto-trader/ross-picks?account_id=\(account)&connection_id=\(connection)",
+            method: "GET", accessToken: accessToken, label: "rossReview", expectedAuthGeneration: generation)
+        try Task.checkCancellation()
+        guard AuthSessionCoordinator.shared.isCurrentSession(generation) else { throw CancellationError() }
+        return try RossReview.checked(data, account: account, connection: connection)
+    }
+}
