@@ -840,9 +840,16 @@ private struct AccountSettingsView: View {
                             Text("Delete ChaseINGreen Account")
                                 .font(.title3.bold())
                                 .foregroundStyle(AppTheme.danger)
-                            Text("Deleting your account permanently removes your ChaseINGreen account and associated user data. Your saved trading history, journal information, watchlists, broker connections, preferences, and subscription association will no longer be recoverable.")
+                            Text("Deletion removes your profile, journal, watchlists and saved broker access. Required financial and execution audit records are retained. Open orders and positions remain with your broker.")
                                 .font(.subheadline)
                                 .foregroundStyle(AppTheme.secondaryText)
+                            Text("Apple billing continues until you cancel. If you have Gold, cancel in Apple Subscriptions before deleting your account.")
+                                .font(.subheadline.bold())
+                                .foregroundStyle(AppTheme.primaryText)
+                            Link(destination: URL(string: "https://apps.apple.com/account/subscriptions/")!) {
+                                Text("Manage Apple Subscriptions").underline()
+                            }
+                            .foregroundStyle(AppTheme.gold)
 
                             if let deletionError {
                                 Text(deletionError)
@@ -887,7 +894,7 @@ private struct AccountSettingsView: View {
                     Task { await deleteAccount() }
                 }
             } message: {
-                Text("This cannot be undone. ChaseINGreen will permanently delete your account and associated app data, then sign you out.")
+                Text("You will be signed out. Deletion is permanent. Apple subscriptions and broker orders are not canceled. Required audit records are retained.")
             }
         }
     }
@@ -911,7 +918,7 @@ private struct AccountSettingsView: View {
             TradeAlertNavigationStore.shared.clear()
             onAccountDeleted()
         } catch {
-            deletionError = "Account deletion failed. Your account remains active. \(error.localizedDescription)"
+            deletionError = "Deletion could not be confirmed. \(error.localizedDescription)"
         }
     }
 }
