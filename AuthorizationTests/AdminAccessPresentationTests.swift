@@ -108,6 +108,18 @@ final class AdminAccessPresentationTests: XCTestCase {
         XCTAssertEqual(user.displayIdentity, "Tester")
     }
 
+    func testRosterUsesVerifiedAccessOverStalePlan() {
+        var user = makeUser(plan: "gold", isGold: true)
+        XCTAssertEqual(user.reportedMembershipLabel, "Gold")
+        XCTAssertNil(user.rosterReport["production_subscriber"])
+        user.membershipReporting = ["free_member": true, "gold_member": false,
+            "sandbox_subscriber": true, "production_subscriber": false]
+        XCTAssertEqual(user.reportedMembershipLabel, "Free")
+        XCTAssertEqual(user.sourceBadge, "Sandbox")
+        XCTAssertEqual(user.rosterReport["production_subscriber"], false)
+        XCTAssertEqual(makeUser(isBanned: true).reportedMembershipLabel, "Restricted")
+    }
+
     private func makeUser(
         subject: String = "auth0|tester",
         email: String? = "tester@example.com",

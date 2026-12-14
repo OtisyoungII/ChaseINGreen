@@ -102,11 +102,35 @@ struct AdminUserResponse: Identifiable, Codable {
         guard let email = email?.trimmingCharacters(in: .whitespacesAndNewlines), !email.isEmpty else { return "Email unavailable" }
         return email.lowercased().hasSuffix("@privaterelay.appleid.com") ? "Apple private relay email" : "Email recorded"
     }
+    var contactLabel: String {
+        guard let address = email?.trimmingCharacters(in: .whitespacesAndNewlines), !address.isEmpty else { return emailDescription }
+        return address
+    }
     var providerLabel: String {
         switch identityProvider { case "apple": return "Apple"; case "google": return "Google"; case "auth0": return "Auth0 database"; default: return "Provider unavailable" }
     }
+    // Legacy servers supply a plan but no verified subscriber breakdown.
+    var rosterReport: [String: Bool] {
+        if let membershipReporting { return membershipReporting }
+        let admin = isAdmin || adminPlanOverride == "admin" || plan == "admin"
+        let gold = !admin && !isBanned && (adminPlanOverride == "gold" || isGold || plan == "gold")
+        let free = !admin && !isBanned && !gold && plan == "free"
+        return ["administrator": admin, "gold_member": gold, "free_member": free,
+                "complimentary": adminPlanOverride == "gold",
+                "unverified_member": !admin && !gold && !free && !isBanned]
+    }
+
+    var activitySortKey: String { lastObservedAppActivityAt ?? "" }
+    var sourceBadge: String? {
+        if rosterReport["production_subscriber"] == true { return "Production" }
+        if rosterReport["sandbox_subscriber"] == true { return "Sandbox" }
+        if rosterReport["complimentary"] == true { return "Complimentary" }
+        if appleSubscriptionVerificationStatus == "revoked" { return "Revoked" }
+        if rosterReport["expired_subscription"] == true { return "Expired" }
+        return nil
+    }
     var reportedMembershipLabel: String {
-        guard let report = membershipReporting else { return "Unavailable" }
+        let report = rosterReport
         if report["administrator"] == true { return "Admin" }
         if isBanned { return "Restricted" }
         if report["gold_member"] == true { return "Gold" }

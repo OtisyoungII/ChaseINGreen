@@ -32,7 +32,7 @@ struct AdminUserDetailView: View {
     
     private var testerGroupTextField: some View {
         let field = TextField("Tester Group ex: beta-a", text: $testerGroup)
-            .appTextField()
+            .textFieldStyle(.plain).foregroundStyle(.white).padding(12).background(.white.opacity(0.10), in: RoundedRectangle(cornerRadius: 10))
 
     #if os(iOS)
         return field
@@ -45,7 +45,7 @@ struct AdminUserDetailView: View {
 
     private var appVersionLabelTextField: some View {
         let field = TextField("Version Label ex: gold-test-v1", text: $appVersionLabel)
-            .appTextField()
+            .textFieldStyle(.plain).foregroundStyle(.white).padding(12).background(.white.opacity(0.10), in: RoundedRectangle(cornerRadius: 10))
 
     #if os(iOS)
         return field
@@ -107,7 +107,7 @@ struct AdminUserDetailView: View {
                 .frame(maxWidth: .infinity, alignment: .top)
             }
         }
-        .navigationTitle("User Control")
+        .navigationTitle("User Control").environment(\.colorScheme, .dark).tint(AppTheme.gold)
         .task(id: user.id) {
             do { accessHistory = try await APIService.shared.adminAccessHistory(userId: user.id, accessToken: accessToken) }
             catch { historyUnavailable = true }
@@ -129,33 +129,17 @@ struct AdminUserDetailView: View {
                 .font(.title2.bold())
                 .foregroundStyle(AppTheme.primaryText)
 
-            Text("\(user.accountReference) · \(user.providerLabel) · \(user.emailDescription)")
+            Text("\(user.accountReference) · \(user.providerLabel) · \(user.contactLabel)")
                 .font(.caption)
                 .foregroundStyle(AppTheme.secondaryText)
 
-            if user.profileName != nil {
-                Text("Profile name · \(user.profileNameSource ?? "source unavailable")")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-            Text("Created: \(String(user.createdAt.prefix(10)))")
-                .font(.caption.bold())
-                .foregroundStyle(AppTheme.softGold)
-
-            Text("Reported membership: \(user.reportedMembershipLabel)")
-                .font(.caption.bold())
-                .foregroundStyle(AppTheme.primaryText)
-
-            Text(user.appleEvidenceLabel)
-                .font(.caption.bold())
-                .foregroundStyle(AppTheme.secondaryText)
-            if let product = user.appleSubscriptionProductId {
-                Text("Apple product: \(product)").font(.caption).textSelection(.enabled)
-            }
-            if let expiry = user.appleSubscriptionExpiresAt {
-                Text("Recorded Apple expiry: \(expiry)").font(.caption).textSelection(.enabled)
-            }
-            Text("Stored account metadata; an active flag alone does not establish current Apple entitlement. Account authorization verifies Apple status separately.")
-                .font(.caption).foregroundStyle(AppTheme.secondaryText)
+            if let name = user.profileName, name != user.displayIdentity { Text(name).font(.subheadline) }
+            HStack {
+                Text(user.reportedMembershipLabel).foregroundStyle(AppTheme.gold)
+                if let source = user.sourceBadge { Text(source) }
+                if user.isBanned { Text("Banned").foregroundStyle(.red) }
+            }.font(.subheadline.bold())
+            Text("Joined " + user.createdAt.prefix(10)).font(.caption).frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding()
         .background(AppTheme.cardBlack)
@@ -173,26 +157,35 @@ struct AdminUserDetailView: View {
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
 
+    private var details: [(String, String?)] {
+        [
+            ("Last activity", user.lastObservedAppActivityAt),
+            ("Platform", user.observedPlatform), ("Version", user.observedAppVersion), ("Build", user.observedBuild),
+            ("Source", user.entitlementSource == nil && user.adminPlanOverride == nil ? nil : user.subscriptionSourceLabel),
+            ("Apple status", user.appleSubscriptionVerificationStatus?.replacingOccurrences(of: "_", with: " ").capitalized),
+            ("Product", user.appleSubscriptionProductId), ("Environment", user.appleSubscriptionEnvironment),
+            ("Started", user.subscriptionStartedAt), ("Expires", user.appleSubscriptionExpiresAt),
+            ("Automatic renewal", user.autoRenewEnabled.map { $0 ? "On" : "Off" }),
+            ("Cancelled", user.cancellationAt), ("Revoked", user.revocationAt)
+        ]
+    }
+
     private var diagnosticSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            sectionTitle("Entitlement evidence")
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 240), alignment: .topLeading)], alignment: .leading, spacing: 14) {
-            diagnosticRow("Source", user.subscriptionSourceLabel)
-            diagnosticRow("Apple environment", user.appleSubscriptionEnvironment)
-            diagnosticRow("Last verification result", user.appleSubscriptionVerificationStatus)
-            diagnosticRow("Last successful verification (UTC)", user.appleSubscriptionVerifiedAt)
-            diagnosticRow("Subscription started", user.subscriptionStartedAt)
-            diagnosticRow("Recorded expiration (UTC)", user.appleSubscriptionExpiresAt)
-            diagnosticRow("Automatic renewal", user.autoRenewEnabled.map { $0 ? "Enabled" : "Disabled" })
-            diagnosticRow("Cancellation", user.cancellationAt)
-            diagnosticRow("Revocation", user.revocationAt)
-            diagnosticRow("Last observed activity", user.lastObservedAppActivityAt)
-            diagnosticRow("Observed platform", user.observedPlatform)
-            diagnosticRow("Observed app version / build", user.observedAppVersion.map { "\($0) / \(user.observedBuild ?? "unavailable")" })
-            diagnosticRow("Admin-assigned version label (not device evidence)", user.appVersionLabel)
-            diagnosticRow("Trading permission", nil)
+        VStack(alignment: .leading, spacing: 10) {
+            sectionTitle("Activity & subscription")
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 145), alignment: .topLeading)], alignment: .leading, spacing: 10) {
+                ForEach(details, id: \.0) { pair in
+                    if let value = pair.1 { diagnosticRow(pair.0, value) }
+                }
             }
-            Text("Trading requires separate account-scoped authorization and runtime checks. Membership does not authorize broker execution.").font(.caption)
+            Text(user.appleEvidenceLabel).font(.caption).foregroundStyle(AppTheme.softGold)
+            DisclosureGroup("Technical details") {
+                diagnosticRow("Last Apple verification", user.appleSubscriptionVerifiedAt)
+                diagnosticRow("Admin version label", user.appVersionLabel)
+                diagnosticRow("Name source", user.profileNameSource)
+                let missing = details.filter { $0.1 == nil }.map { $0.0 }
+                if !missing.isEmpty { diagnosticRow("Unavailable", missing.joined(separator: ", ")) }
+            }
             DisclosureGroup("Administrative change history") {
                 if let history = accessHistory {
                     Text(history.retention).font(.caption)
@@ -212,10 +205,10 @@ struct AdminUserDetailView: View {
 
     private var editSection: some View {
         VStack(alignment: .leading, spacing: 14) {
-            sectionTitle("Tester Settings")
+            sectionTitle("Account settings")
 
-            TextField("Alias ex: mom", text: $alias)
-                .appTextField()
+            TextField("Administrator alias", text: $alias, prompt: Text("Administrator alias").foregroundColor(.white.opacity(0.75)))
+                .textFieldStyle(.plain).foregroundStyle(.white).padding(12).background(.white.opacity(0.10), in: RoundedRectangle(cornerRadius: 10))
 
             Picker("Administrative access", selection: $selectedPlan) {
                 ForEach(plans, id: \.self) { plan in
@@ -228,7 +221,7 @@ struct AdminUserDetailView: View {
                 }
             }
 
-            Text("Automatic uses verified Apple subscription access. Selecting Gold here grants an administrative override until removed; it does not purchase a subscription or represent paid revenue. Internal Secret access is managed separately below.")
+            Text("Overrides change access only. Apple billing stays separate.")
             .font(.caption)
             .foregroundStyle(AppTheme.secondaryText)
 
@@ -237,7 +230,7 @@ struct AdminUserDetailView: View {
             appVersionLabelTextField
 
             TextField("Notes", text: $notes, axis: .vertical)
-                .appTextField()
+                .textFieldStyle(.plain).foregroundStyle(.white).padding(12).background(.white.opacity(0.10), in: RoundedRectangle(cornerRadius: 10))
                 .lineLimit(3...6)
         }
         .padding()
