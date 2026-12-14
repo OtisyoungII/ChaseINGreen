@@ -80,3 +80,14 @@ extension APIService {
         return try KrakenCapitalReview.checked(data, expected: ids)
     }
 }
+
+extension APIService {
+    func rossReview(accessToken: String, generation: UInt64, account: UUID, connection: UUID) async throws -> RossReview {
+        let data = try await sendRequest(
+            path: "/admin/auto-trader/ross-picks?account_id=\(account)&connection_id=\(connection)",
+            method: "GET", accessToken: accessToken, label: "rossReview", expectedAuthGeneration: generation)
+        try Task.checkCancellation()
+        guard AuthSessionCoordinator.shared.isCurrentSession(generation) else { throw CancellationError() }
+        return try RossReview.checked(data, account: account, connection: connection)
+    }
+}

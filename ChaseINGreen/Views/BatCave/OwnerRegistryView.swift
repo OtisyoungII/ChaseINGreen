@@ -4,6 +4,8 @@ struct OwnerRegistryView: View {
     let accessToken: String
     let generation: UInt64
     @ObservedObject private var session = AuthSessionCoordinator.shared
+    @State private var ross: RossReview?
+    @State private var rossFailed = false
     @State private var registry: OwnerRegistry?
     @State private var failure: String?
     @State private var selected: OwnerRegistry.Account?
@@ -26,6 +28,16 @@ struct OwnerRegistryView: View {
                 Text(failure)
                 Button("Reload inventory") { request(nil) }
             } else if let registry {
+                if let account = selected, let feed = ross, account.id == feed.account_id,
+                   account.connection_id == feed.connection_id {
+                    Section("Auto Trader · Scanner picks") {
+                        TimelineView(.periodic(from: .now, by: 1)) { clock in
+                            RossCards(data: feed, label: account.broker + " · " +
+                                (registry.connection(for: account)?.ownership ?? "Unknown scope") +
+                                " •" + (account.suffix ?? "???"), now: clock.date)
+                        }
+                    }
+                } else if rossFailed { Text("Scanner unavailable · Portfolio retained") }
                 ForEach(registry.krakenPairs, id: \.self) { pair in
                     capitalSection(pair)
                 }
@@ -71,6 +83,14 @@ struct OwnerRegistryView: View {
                     generation: generation, selected: selected)
                 guard permitted, !Task.isCancelled, version == revision else { return }
                 registry = value
+                if let a = selected, let c = a.connection_id,
+                   ["kraken","match_trader","aqua","aqua_funded","robinhood","crypto_com","ibkr"].contains(a.broker) {
+                    let review = try? await APIService.shared.rossReview(accessToken: accessToken,
+                        generation: generation, account: a.id, connection: c)
+                    guard permitted, !Task.isCancelled, version == revision else { return }
+                    ross = review
+                    rossFailed = review == nil
+                }
             } catch {
                 guard permitted, !Task.isCancelled, version == revision else { return }
                 switch (error as NSError).code {
@@ -86,6 +106,8 @@ struct OwnerRegistryView: View {
     private func request(_ account: OwnerRegistry.Account?) {
         capital = nil
         readFailed = false
+        ross = nil
+        rossFailed = false
         registry = nil
         failure = nil
         selected = account
