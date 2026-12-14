@@ -136,8 +136,8 @@ struct MarketDiscoveryView: View {
         do {
             let batch = try await APIService.shared.marketDiscovery(token: accessToken, session: generation)
             guard !Task.isCancelled, permitted, session.isCurrentSession(generation) else { return }
+            if batch.evaluatedAt != scan?.evaluatedAt { context.removeAll() }
             scan = batch
-            context.removeAll()
             errorID = nil
             now = Date()
             failed = false
@@ -263,6 +263,9 @@ struct MarketDiscoveryView: View {
                 VStack(alignment: .leading, spacing: 5) {
                     Text([m.name, i.venue, stamp(o.observedAt)].compactMap { $0 }.joined(separator: " · "))
                     Text("Regular range \(number(m.low)) – \(number(m.high))")
+                    if let ratio = m.dailyRatio {
+                        Text("Regular volume / 10-day daily average · " + number(ratio) + "×")
+                    }
                     Text("10-day average \(number(m.avg)) · Float \(number(m.float))")
                     if current, let until = m.signalUntil, until > now.timeIntervalSince1970, let status = m.phase {
                         Text(status + " · " + (m.families ?? []).joined(separator: " · ")).bold()
@@ -277,6 +280,7 @@ struct MarketDiscoveryView: View {
                                 Text("Closed bars through " + stamp(end) + " · 15m " + percent(detail.momentum))
                                 Text("Premarket range \(number(detail.low)) – \(number(detail.high))")
                             }
+                            closedStructure(detail, premarket: row.premarket)
                             if let ratio = detail.rvol { Text("Same-time RVOL " + number(ratio)) }
                             ForEach([detail.confirmation, detail.invalidation, detail.participation].compactMap { $0 } + (detail.reasons ?? []), id: \.self) {
                                 Text($0.replacingOccurrences(of: "_", with: " "))
@@ -299,6 +303,20 @@ struct MarketDiscoveryView: View {
         }.monospacedDigit().padding(.vertical, 5)
     }
 
+    @ViewBuilder private func closedStructure(_ detail: MarketContextRead, premarket: Bool) -> some View {
+        if let time = detail.structureAt, let at = screenerDate(time), let breakout = detail.breakout {
+            let current = (0..<(premarket ? 300.0 : 900.0)).contains(now.timeIntervalSince(at))
+            Text((current ? "Closed-bar evidence · " : "Historical bars · ") + stamp(time))
+                .fontWeight(.semibold)
+            Text("Direction · " + (detail.direction ?? "unresolved").capitalized)
+            Text(breakout == "none" ? "No breakout" : breakout.replacingOccurrences(of: "_", with: " ").capitalized)
+            if let stage = detail.pullback, let side = detail.primary {
+                Text(side.capitalized + " pullback · " + stage)
+                Text("Origin " + number(detail.origin) + " · Adverse extreme " + number(detail.adverseExtreme))
+            }
+        }
+    }
+
     @MainActor private func read(_ row: MarketScan.Row) async {
         guard permitted, reading == nil else { return }
         let sessionID = session.sessionGeneration, snapshot = scan?.evaluatedAt
@@ -310,6 +328,7 @@ struct MarketDiscoveryView: View {
             errorID = row.id
             return
         }
+        scan?.apply(data, to: row.id, at: Date())
         context[row.id] = data
     }
 }

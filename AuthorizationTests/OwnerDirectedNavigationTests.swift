@@ -30,3 +30,46 @@ final class OwnerDirectedNavigationTests: XCTestCase {
         XCTAssertTrue(editor[guardPosition.lowerBound..<legacy.lowerBound].contains("return // Official accounts must never reach legacy session mutation transport."))
     }
 }
+
+extension OwnerDirectedNavigationTests {
+    func testDiscoverRoutesThroughTheOfficialTicket() throws {
+        let home = try source("DashboardView.swift")
+        let discovery = try source("MarketDiscoveryView.swift")
+        let chart = try source("MarketDetailView.swift")
+        let ticket = try source("BatCave/NewTradeButton.swift")
+        XCTAssertTrue(home.contains("Tab(\"Discover\""))
+        XCTAssertTrue(home.contains("MarketDiscoveryView(accessToken: accessToken"))
+        XCTAssertTrue(discovery.contains("MarketDetailView(requestSymbol: i.symbol"))
+        XCTAssertTrue(discovery.contains("tradeSymbol: i.symbol"))
+        XCTAssertTrue(discovery.contains("accountKey: account?.id.uuidString"))
+        XCTAssertTrue(chart.contains("NewTradeButton(accessToken: accessToken, accountID: accountKey.flatMap(UUID.init(uuidString:)), symbol: tradeSymbol)"))
+        XCTAssertTrue(ticket.contains("ManualPositionManagementPolicy.permits"))
+        XCTAssertTrue(ticket.contains("instruments.contains(where: { $0.symbol == initialSymbol })"))
+        XCTAssertTrue(ticket.contains("OfficialManualTicketScope(accountID: account.id, connectionID: connection)"))
+        XCTAssertTrue(discovery.contains("ManualPositionManagementView(account: account, connection: connection"))
+        for text in [home, discovery, try source("BatCave/RossCards.swift")] {
+            XCTAssertNil(text.range(of: "(?i)Ross (Scanner|Cameron|V2)|localhost|127\\.0\\.0\\.1", options: .regularExpression))
+        }
+    }
+
+    func testExitReviewRequiresExactScopeAndObservedCheckpoint() throws {
+        let account = UUID(), connection = UUID()
+        let mark: [String: Any] = ["observed": 105.3, "price": 1.0]
+        let row: [String: Any] = ["account_id": account.uuidString, "connection_id": connection.uuidString,
+            "intent_id": UUID().uuidString, "side": "SELL", "symbol": "TEST", "exit_price": 2,
+            "state": "REENTRY_WATCH", "closed": 100, "samples": ["5": mark, "15": mark]]
+        var payload: [String: Any] = ["account_id": account.uuidString, "connection_id": connection.uuidString,
+            "schema": "oes.ross.auto/1", "mode": "STOPPED", "execution_authorized": false,
+            "as_of": 110, "exit_reviews": [row], "rows": []]
+        func check(_ id: UUID) throws -> RossReview {
+            try RossReview.checked(JSONSerialization.data(withJSONObject: payload), account: id, connection: connection)
+        }
+        let entry = try XCTUnwrap(check(account).exit_reviews?.first)
+        XCTAssertEqual(entry.price(5, now: Date(timeIntervalSince1970: 106)), 1)
+        XCTAssertNil(entry.price(5, now: Date(timeIntervalSince1970: 105)))
+        XCTAssertNil(entry.price(15, now: Date(timeIntervalSince1970: 120)))
+        XCTAssertThrowsError(try check(UUID()))
+        payload["execution_authorized"] = true
+        XCTAssertThrowsError(try check(account))
+    }
+}

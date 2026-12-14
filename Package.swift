@@ -28,6 +28,7 @@ let package = Package(
                 "MarketAccessibility.swift",
                 "TradePathIntelligence.swift",
                 "OpportunityScreenerModels.swift",
+                "RossReview.swift",
                 "ProductAnalyticsPolicy.swift",
                 "LogPrivacyPolicy.swift",
                 "CustomerPresentation.swift",

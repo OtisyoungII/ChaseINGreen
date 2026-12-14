@@ -358,7 +358,7 @@ struct MarketScan: Decodable, Sendable {
     struct Row: Decodable, Identifiable, Sendable {
         let instrument: Instrument
         let observation: Observation
-        let market: Market
+        var market: Market
         let executionAuthority: Bool
         var id: String { instrument.canonicalId }
         var premarket: Bool { observation.session == "PRE" }
@@ -390,9 +390,10 @@ struct MarketScan: Decodable, Sendable {
         let signalAt, signalUntil, signalPrice: Double?
         let signalRank: Int?
         let name, staleAt: String?
-        let gap, volume, avg, float, dailyRatio, low, high, momentumPct, rvol: Double?
+        let gap, volume, avg, float, dailyRatio, low, high, momentumPct: Double?
+        var rvol: Double?
     }
-    let candidates: [Row]
+    private(set) var candidates: [Row]
     let missing: [String]
     let news: Bool
     let expiresAt, evaluatedAt: String
@@ -435,11 +436,24 @@ struct MarketContextRead: Decodable, Sendable {
     let symbol, observedAt: String
     let rvol, momentum, high, low: Double?
     let end, confirmation, invalidation, participation: String?
+    let structureAt, breakout, direction, pullback, primary: String?
+    let origin, adverseExtreme: Double?
     let reasons: [String]?
     let news: [News]?
 }
 
 extension MarketScan {
+    mutating func apply(_ read: MarketContextRead, to id: String, at date: Date) {
+        guard let i = candidates.firstIndex(where: { $0.id == id }),
+              let ratio = read.rvol, ratio.isFinite, ratio >= 0,
+              read.participation == "SAME_CUTOFF_20_SESSION_MEDIAN",
+              candidates[i].instrument.symbol == read.symbol,
+              candidates[i].observation.observedAt == read.observedAt,
+              candidates[i].observation.session == "REGULAR",
+              (screenerDate(expiresAt) ?? .distantPast) > date,
+              !["Stale", "Historical"].contains(candidates[i].delivery(at: date, expired: false)) else { return }
+        candidates[i].market.rvol = ratio
+    }
     enum Order: String, CaseIterable {
         case change = "Change", gap = "Gap", volume = "Regular volume", average = "Avg volume"
         case price = "Price", float = "Float", relative = "RVOL"
