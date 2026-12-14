@@ -1107,3 +1107,25 @@ private enum BrokerSyncAPIError: LocalizedError {
         }
     }
 }
+
+extension APIService {
+    func readAquaRoom(_ account: BrokerAccountResponse, accessToken: String, generation: UInt64) async throws -> AquaRoomRead {
+        guard APIRefreshKey.ownerScope(accessToken: accessToken) == APIRefreshKey.ownerScope(accessToken: account.userId),
+              account.isActive, account.accountStatus == "active", account.connectionStatus == "connected",
+              account.sourceMode == "broker_confirmed", account.connectionMode == "official_trader_api",
+              (account.participationState ?? "active") == "active",
+              account.canonicalAccountId.flatMap(UUID.init(uuidString:)) == account.id,
+              let connection = account.brokerConnectionId.flatMap(UUID.init(uuidString:)),
+              let number = account.accountNumber, !number.isEmpty else { throw URLError(.userAuthenticationRequired) }
+        var request = MatchTraderSyncRequest(broker: "Aqua Funding", accountId: number, symbols: [])
+        request.canonicalAccountId = account.id
+        request.connectionId = connection
+        let data = try await sendRequest(path: "/match-trader/positions", method: "POST",
+            accessToken: accessToken, body: JSONEncoder().encode(request), label: "Aqua account read",
+            expectedAuthGeneration: generation)
+        let read = try JSONDecoder().decode(AquaRoomRead.self, from: data)
+        guard read.matches(account.id, connection: connection, native: number, code: account.currency, now: Date())
+        else { throw URLError(.badServerResponse) }
+        return read
+    }
+}

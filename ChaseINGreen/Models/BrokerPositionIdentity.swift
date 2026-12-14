@@ -133,3 +133,43 @@ struct AquaCapacityDisplay: Codable, Hashable {
         return value / limit
     }
 }
+
+/// Display-only response from the official, selected-account positions read.
+struct AquaRoomRead: Decodable {
+    struct Item: Decodable {
+        let id, symbol, side, type: String?
+        let volume, slPrice, tpPrice: Double?
+    }
+    struct Binding: Decodable {
+        let account_id: String
+        let account_uuid: UUID
+        let available: Bool
+        let count: Int
+    }
+    let account_id, observed_at, currency, provider, broker: String
+    let canonical_account_id, connection_id: UUID
+    let success, execution_authorized: Bool
+    let accounts: [Binding]
+    let balance, equity: Double
+    let positions_state, pending_orders_state: String
+    let positions, pending_orders: [Item]
+    let account_capacity: AquaCapacityDisplay?
+
+    var received: Date? { AquaCapacityDisplay.instant(observed_at) }
+    func matches(_ canonical: UUID, connection: UUID?, native: String?, code: String?, now: Date) -> Bool {
+        guard success, !execution_authorized, provider == "match_trader", broker == "aqua_funded",
+              !account_id.isEmpty, account_id == native, canonical_account_id == canonical,
+              connection_id == connection, accounts.count == 1, let binding = accounts.first,
+              binding.account_uuid == canonical, binding.account_id == native, binding.available,
+              binding.count == positions.count, balance.isFinite, equity.isFinite,
+              !currency.isEmpty, code == currency, let date = received,
+              (0..<120).contains(now.timeIntervalSince(date)) else { return false }
+        return complete(positions, positions_state) && complete(pending_orders, pending_orders_state)
+    }
+
+    private func complete(_ items: [Item], _ state: String) -> Bool {
+        guard items.count <= 750, state == (items.isEmpty ? "CONFIRMED_EMPTY" : "CURRENT") else { return false }
+        let ids = items.compactMap(\.id).filter { !$0.isEmpty }
+        return Set(ids).count == items.count
+    }
+}

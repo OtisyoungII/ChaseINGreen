@@ -56,3 +56,33 @@ extension AquaCapacityDisplayTests {
         XCTAssertTrue(try message(#"{"state":"FILL_AND_PROTECTION_VERIFIED","verified":true}"#).contains("incomplete"))
     }
 }
+
+extension AquaCapacityDisplayTests {
+    func testReadOnlyAccountSwitchAndExpiry() throws {
+        let id = UUID(), other = UUID(), connection = UUID()
+        let date = Date(timeIntervalSince1970: 1_800_000_000)
+        let observed = ISO8601DateFormatter().string(from: date)
+        let payload: [String: Any] = [
+            "success":true, "execution_authorized":false, "account_id":"fixture-a",
+            "canonical_account_id":id.uuidString, "connection_id":connection.uuidString,
+            "currency":"USD", "provider":"match_trader", "broker":"aqua_funded",
+            "balance":120, "equity":110, "observed_at":observed,
+            "accounts":[["account_id":"fixture-a","account_uuid":id.uuidString,"available":true,"count":1]],
+            "positions":[["id":"1","symbol":"X","slPrice":10]], "positions_state":"CURRENT",
+            "pending_orders":[], "pending_orders_state":"CONFIRMED_EMPTY"
+        ]
+        func decode(_ extra: [String:Any] = [:]) throws -> AquaRoomRead {
+            try JSONDecoder().decode(AquaRoomRead.self, from: JSONSerialization.data(withJSONObject: payload.merging(extra) { _, replacement in replacement }))
+        }
+        let read = try decode()
+        XCTAssertTrue(read.matches(id, connection: connection, native:"fixture-a", code:"USD", now:date))
+        XCTAssertFalse(read.matches(other, connection: connection, native:"fixture-a", code:"USD", now:date))
+        XCTAssertFalse(read.matches(id, connection: other, native:"fixture-a", code:"USD", now:date))
+        XCTAssertFalse(read.matches(id, connection: connection, native:"fixture-b", code:"USD", now:date))
+        XCTAssertFalse(read.matches(id, connection: connection, native:"fixture-a", code:"USD", now:date.addingTimeInterval(120)))
+        for change: [String:Any] in [["execution_authorized":true],["pending_orders_state":"UNAVAILABLE"],
+                                    ["positions":[]],["currency":"EUR"],["accounts":[]]] {
+            XCTAssertFalse(try decode(change).matches(id, connection: connection, native:"fixture-a", code:"USD", now:date))
+        }
+    }
+}

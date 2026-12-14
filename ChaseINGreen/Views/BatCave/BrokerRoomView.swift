@@ -17,6 +17,7 @@ struct BrokerRoomView: View {
     @State private var accounts: [BrokerAccountResponse] = []
     @State private var positions: [LoggedTradeResponse] = []
     @State private var selectedAccounts: [String: UUID] = [:]
+    @State private var aquaReads: [UUID: AquaRoomRead] = [:]
     @State private var syncingAccountID: UUID?
     @State private var syncMessages: [UUID: String] = [:]
     @State private var error: String?
@@ -159,7 +160,7 @@ struct BrokerRoomView: View {
         .onDisappear { roomVisible = false }
         .task(id: "\(session.sessionGeneration):\(scenePhase):\(roomVisible):\(expanded):\(broker.rawValue):\(selectedAccounts[broker.rawValue]?.uuidString ?? "none")") {
             if loadedSessionGeneration != session.sessionGeneration {
-                accounts = []; positions = []; selectedAccounts = [:]
+                accounts = []; positions = []; selectedAccounts = [:]; aquaReads = [:]; syncMessages = [:]
                 groups = WorkspaceAccountGroups.read(owner: ownerScope); selectedGroup = "All groups"; accountFilter = .active
                 selectedInstruments = [:]; selectedTimeframes = [:]
                 organizingAccount = nil; archiveAccount = nil
@@ -180,7 +181,7 @@ struct BrokerRoomView: View {
             Task { await load(force: true) }
         }
         .onChange(of: session.capabilityProfile) { _, _ in
-            if !permitted { accounts = []; positions = []; loaded = false; expanded = false; showingUniversal = false; showingWatchlist = false; showingMarket = false; watchSymbol = nil }
+            if !permitted { accounts = []; positions = []; aquaReads = [:]; selectedAccounts = [:]; syncMessages = [:]; loaded = false; expanded = false; showingUniversal = false; showingWatchlist = false; showingMarket = false; watchSymbol = nil }
         }
     }
 
@@ -343,7 +344,7 @@ struct BrokerRoomView: View {
                 Button {
                     Task { await syncAccount(account, provider: item.rawValue) }
                 } label: {
-                    Label(syncingAccountID == account.id ? "Synchronizing account…" : (item == .ibkr ? "Refresh uploaded IBKR account" : "Sync this \(item.title) account"),
+                    Label(syncingAccountID == account.id ? "Reading account…" : (item == .aqua ? "Refresh broker evidence" : item == .ibkr ? "Refresh uploaded IBKR account" : "Sync this \(item.title) account"),
                           systemImage: "arrow.clockwise")
                 }
                 .buttonStyle(.borderedProminent)
@@ -425,14 +426,16 @@ struct BrokerRoomView: View {
             if let group = groups[account.id.uuidString], !group.isEmpty { Text(group).font(.caption) }
             let aqua = RoomBroker.aqua.matches(account.broker) && !manual(account)
             if aqua {
-                AquaCapacityPanel(account: account)
+                AquaCapacityPanel(account: account, read: aquaReads[account.id])
             } else {
                 Text(manual(account) ? "Manual account · user-maintained values" : account.workspaceReason ?? (account.brokerConnectionId == nil ? "Account connection needs verification. Open connection settings below." : "Connected account · retained broker evidence"))
                     .font(.callout).foregroundStyle(.secondary)
             }
-            TimelineView(.periodic(from: .now, by: 15)) { _ in
+            if !aqua {
+                TimelineView(.periodic(from: .now, by: 15)) { _ in
                 Text("\(manual(account) ? "Manually updated" : fresh(account) ? "Account observed" : "Last known / freshness unverified") · \(readable(observationTime(account)))")
                     .font(.caption).foregroundStyle(fresh(account) ? broker.accent : .orange)
+                }
             }
             if let connectionID = account.brokerConnectionId {
                 TimelineView(.periodic(from: .now, by: 5)) { _ in
@@ -456,10 +459,10 @@ struct BrokerRoomView: View {
                 Text("Currency: \(account.currency ?? "Unavailable") · \(manual(account) ? "manual values" : "reported values, not live quotes")").font(.caption).foregroundStyle(.secondary)
             }
             let matching = accountPositions(account)
-            Text("Holdings & open positions").font(.headline)
+            if !aqua || !matching.isEmpty { Text(aqua ? "Retained position records" : "Holdings & open positions").font(.headline) }
             if positionReadFailed { Text("Refresh failed; retained positions may be stale.").foregroundStyle(.orange) }
-            if matching.isEmpty {
-                Text(!positionReadFailed && fresh(account) && (!aqua || account.brokerCurrentState?.membershipComplete == true) && account.brokerCurrentState?.currentHoldingCount == 0 ? "No holdings in the fresh account snapshot" : "Position evidence unavailable; not confirmed empty").font(.caption)
+            if matching.isEmpty && !aqua {
+                Text(!positionReadFailed && fresh(account) && account.brokerCurrentState?.currentHoldingCount == 0 ? "No holdings in the fresh account snapshot" : "Position evidence unavailable; not confirmed empty").font(.caption)
             }
             ForEach(Array(matching.prefix(3))) { position in positionRow(position) }
             if matching.count > 3 {
@@ -508,6 +511,9 @@ struct BrokerRoomView: View {
         return date?.formatted(date: .abbreviated, time: .standard) ?? "Unavailable"
     }
     private func accountName(_ account: BrokerAccountResponse) -> String {
+        if RoomBroker.aqua.matches(account.broker), let number = account.accountNumber, !number.isEmpty {
+            return (account.displayName ?? "AquaFunded") + " · •••• " + number.suffix(4)
+        }
         let name = account.displayName ?? account.accountName ?? account.accountTitle ?? account.connectionName ?? "Account"
         if account.broker.lowercased() == "ibkr" {
             return BrokerPositionPresentation.ibkrAccountLabel(alias: account.displayName,
@@ -675,6 +681,10 @@ struct BrokerRoomView: View {
         var success = false
         defer {
             syncingAccountID = nil
+            if session.isCurrentSession(generation), broker == .aqua,
+               let current = selectedAccounts["aqua"], current != account.id {
+                Task { await refreshSelectedAccount() }
+            }
             coordinator.finishProviderRefresh(provider: provider, connectionID: scopeKey, accessToken: accessToken,
                 success: success, owner: "BrokerRoom", reason: "account-sync")
         }
@@ -682,18 +692,16 @@ struct BrokerRoomView: View {
         do {
             switch provider {
             case "aqua":
-                guard account.connectionMode == "official_trader_api",
-                      account.canonicalAccountId.flatMap(UUID.init(uuidString:)) == account.id,
-                      let connection = UUID(uuidString: connectionID),
-                      let number = account.accountNumber, !number.isEmpty else { throw URLError(.userAuthenticationRequired) }
-                var request = MatchTraderSyncRequest(broker: "Aqua Funding", accountId: number, symbols: [])
-                request.canonicalAccountId = account.id
-                request.connectionId = connection
-                let result = try await APIService.shared.fullSyncMatchTrader(request, accessToken: accessToken)
-                guard result.success == true, result.nativeAccount == number,
-                      result.canonicalAccount == account.id, result.boundConnection == connection else {
-                    throw URLError(.badServerResponse)
-                }
+                let read = try await APIService.shared.readAquaRoom(account, accessToken: accessToken, generation: generation)
+                guard session.isCurrentSession(generation), permitted,
+                      accounts.contains(where: { $0.id == account.id && $0.brokerConnectionId == connectionID &&
+                          $0.accountNumber == read.account_id && eligible($0, provider: provider) }) else { return }
+                aquaReads = aquaReads.filter { $0.value.received.map { Date().timeIntervalSince($0) < 120 } == true }
+                if aquaReads.count >= 8 { aquaReads.removeAll(keepingCapacity: true) }
+                aquaReads[account.id] = read
+                syncMessages[account.id] = "Read-only broker snapshot received."
+                success = true
+                return
             case "kraken":
                 let result = try await APIService.shared.syncKrakenConnection(connectionId: connectionID, accessToken: accessToken)
                 guard result.success else { throw URLError(.badServerResponse) }
@@ -834,8 +842,24 @@ private struct BrokerRoomContent: View {
     var body: some View { content() }
 }
 
-private struct AquaCapacityPanel: View {
+struct AquaCapacityPanel: View {
     let account: BrokerAccountResponse
+    let read: AquaRoomRead?
+
+    @ViewBuilder
+    private func brokerItems(_ title: String, _ items: [AquaRoomRead.Item]) -> some View {
+        row(title, String(items.count))
+        ForEach(items.indices, id: \.self) { index in
+            let item = items[index]
+            let description = [item.symbol, item.side, item.type].compactMap { $0 }.joined(separator: " · ")
+            VStack(alignment: .leading, spacing: 3) {
+                Text(description.isEmpty ? "Instrument unverified" : description).font(.callout.bold())
+                if let size = item.volume { row("Volume", String(size)) }
+                row("Stop price", item.slPrice.flatMap { $0 > 0 ? String($0) : nil } ?? "Unconfirmed")
+                row("Take profit", item.tpPrice.flatMap { $0 > 0 ? String($0) : nil } ?? "Unconfirmed")
+            }
+        }
+    }
 
     private func money(_ amount: Double?) -> String {
         guard let amount, amount.isFinite, let currency = account.currency, !currency.isEmpty else { return "Unavailable" }
@@ -905,12 +929,22 @@ private struct AquaCapacityPanel: View {
         let evidence = account.brokerCurrentState
         let received = AquaCapacityDisplay.instant(evidence?.snapshotReceivedAt)
         let cutoff = received?.addingTimeInterval(min(120, evidence?.snapshotMaxAgeSeconds ?? 0))
-        let deadlines = [cutoff, AquaCapacityDisplay.instant(evidence?.accountCapacity?.expires_at),
+        let deadlines = [read?.received?.addingTimeInterval(120), AquaCapacityDisplay.instant(read?.account_capacity?.expires_at), AquaCapacityDisplay.instant(read?.account_capacity?.reset_at), cutoff, AquaCapacityDisplay.instant(evidence?.accountCapacity?.expires_at),
                          AquaCapacityDisplay.instant(evidence?.accountCapacity?.reset_at),
                          received?.addingTimeInterval(20)].compactMap { $0 }.filter { $0 > Date() }.sorted()
         TimelineView(.explicit([Date()] + deadlines)) { tick in
             let now = max(tick.date, Date())
             let snapshot = account.brokerCurrentState
+            let direct = read.flatMap { result -> AquaRoomRead? in
+                guard account.isActive, account.accountStatus == "active", account.connectionStatus == "connected",
+                      account.sourceMode == "broker_confirmed", account.connectionMode == "official_trader_api",
+                      account.canonicalAccountId.flatMap(UUID.init(uuidString:)) == account.id,
+                      (account.participationState ?? "active") == "active",
+                      result.matches(account.id, connection: account.brokerConnectionId.flatMap(UUID.init(uuidString:)),
+                        native: account.accountNumber, code: account.currency, now: now),
+                      (result.received ?? .distantPast) >= (received ?? .distantPast) else { return nil }
+                return result
+            }
             let cap = snapshot?.accountCapacity.flatMap { value in
                 value.current(snapshot: snapshot?.snapshotReceivedAt, currency: account.currency, now: now) ? value : nil
             }
@@ -927,11 +961,18 @@ private struct AquaCapacityPanel: View {
                 row("Account", account.accountNumber.flatMap { $0.isEmpty ? nil : "•••• " + String($0.suffix(4)) } ?? account.preferredDisplayName)
                 row("Status", account.accountStatus?.capitalized ?? "Unknown")
                 row("Connection", account.connectionStatus?.capitalized ?? "Unverified")
-                if let model = account.propModel, !model.isEmpty { row("Program", model) }
-                if let received {
-                    row("Snapshot", received.formatted(date: .abbreviated, time: .standard))
+                if let model = account.propModel, !model.isEmpty { row("Recorded program", model) }
+                if let stamp = [read?.received, received].compactMap({ $0 }).max() {
+                    row("Last broker read", stamp.formatted(date: .abbreviated, time: .standard))
                 }
-                if live {
+                if let direct {
+                    Label("Read-only broker snapshot", systemImage: "checkmark.seal").foregroundStyle(AppTheme.gold)
+                    row("Balance", money(direct.balance))
+                    row("Equity", money(direct.equity))
+                    brokerItems("Open positions", direct.positions)
+                    brokerItems("Pending orders", direct.pending_orders)
+                    Text("Reported stop prices alone cannot confirm protection.").font(.caption)
+                } else if live {
                     Label("Broker-confirmed snapshot", systemImage: "checkmark.seal").font(.caption.bold()).foregroundStyle(AppTheme.gold)
                     row("Balance", money(AquaCapacityDisplay.amount(cap?.balance) ?? account.balance))
                     row("Equity", money(AquaCapacityDisplay.amount(cap?.equity) ?? account.equity))
@@ -954,10 +995,17 @@ private struct AquaCapacityPanel: View {
                         .font(.callout)
                 }
                 Divider()
-                if live, let cap {
+                if let direct, let fresh = direct.account_capacity,
+                   fresh.current(snapshot: direct.observed_at, currency: direct.currency, now: now) {
+                    limits(fresh, now: now)
+                } else if live, let cap, direct == nil || direct?.received == received {
                     limits(cap, now: now)
                 } else {
-                    Text("Loss capacity unavailable until both the snapshot and this account’s rules are verified.")
+                    row("Daily drawdown remaining", "Unverified")
+                    row("Maximum drawdown remaining", "Unverified")
+                    row("Profit target progress", "Unverified")
+                    row("Rules and reset", "Unverified")
+                    Text("This account has no current verified limit schedule.")
                         .font(.caption).foregroundStyle(.orange)
                 }
             }
