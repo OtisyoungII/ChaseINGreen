@@ -2,6 +2,28 @@ import XCTest
 @testable import ChaseINGreenAuthorization
 
 final class CustomerPresentationTests: XCTestCase {
+    func testQuoteHeadingUsesObservationAndProviderDelivery() {
+        let now = Date(timeIntervalSince1970: 1_700_000_010)
+        var evidence = AcceptedValuation(instrument: "SKM", price: 1, provider: "yahoo",
+            observedAt: "2023-11-14T22:13:20Z", receivedAt: "2023-11-14T22:13:21Z")
+        func heading(_ value: String, _ seconds: Double = 0) -> String {
+            CustomerPresentation.quoteHeading(value, valuation: evidence, forcedStale: false,
+                                               at: now.addingTimeInterval(seconds))
+        }
+        XCTAssertEqual(heading("delayed"), "Delayed market price")
+        XCTAssertEqual(heading("live"), "Recent market observation")
+        XCTAssertEqual(heading("live", 121), "Stale market price")
+        XCTAssertEqual(heading("delayed", 121), "Delayed market price · stale")
+        evidence.freshness = "delayed"
+        XCTAssertEqual(heading("live"), "Delayed market price")
+        evidence.freshness = nil
+        evidence.observedAt = nil
+        XCTAssertEqual(heading("live"), "Market price · timing unverified")
+        XCTAssertEqual(heading("historical"), "Historical market price")
+        evidence.price = nil
+        XCTAssertEqual(heading("fresh"), "Market price unavailable")
+    }
+
     func testKnownMachineStatesUseExplicitHumanCopy() {
         XCTAssertEqual(CustomerPresentation.marketState("rejection_confirmed_at_level").title, "Confirmed")
         XCTAssertEqual(CustomerPresentation.tradeDecision("mixed_transition_pending"), "Wait for More Evidence")

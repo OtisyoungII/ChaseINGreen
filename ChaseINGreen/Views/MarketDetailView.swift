@@ -134,7 +134,9 @@ struct MarketDetailView: View {
                         Text("Current analysis").font(.headline)
                     }
                     headerSection
-                    quoteSection
+                    TimelineView(.periodic(from: .now, by: 30)) { clock in
+                        quoteSection(at: clock.date)
+                    }
                     NewTradeButton(accessToken: accessToken, accountID: accountKey.flatMap(UUID.init(uuidString:)), symbol: tradeSymbol)
                     if canUseAILevels {
                         insightGateSection
@@ -297,9 +299,11 @@ struct MarketDetailView: View {
         }
     }
 
-    private var quoteSection: some View {
+    private func quoteSection(at now: Date) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            sectionTitle("Live Market")
+            sectionTitle(quote == nil && isLoading ? "Market price" :
+                CustomerPresentation.quoteHeading(quote?.freshness, valuation: quote?.acceptedValuation,
+                                                   forcedStale: quote?.isStale == true, at: now))
 
             if let quote {
                 VStack(alignment: .leading, spacing: 12) {
@@ -348,7 +352,11 @@ struct MarketDetailView: View {
                         metric("Volume", formatVolume(quote.volume))
                     }
 
-                    Text("\(quote.priceLabel) • \(CustomerPresentation.freshness(quote.freshness)) • \(CustomerPresentation.marketState(quote.marketState).title)")
+                    if let observed = quote.acceptedValuation.observationDate, observed <= now {
+                        Text("Observed " + observed.formatted(date: .abbreviated, time: .standard))
+                            .font(.caption).foregroundStyle(AppTheme.secondaryText)
+                    }
+                    Text("Reference only • Confirm bid and ask in the broker ticket.")
                         .font(.caption)
                         .foregroundStyle(AppTheme.secondaryText)
                 }

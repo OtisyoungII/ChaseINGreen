@@ -143,6 +143,28 @@ enum CustomerPresentation {
         }
     }
 
+    /// An observation is never proof of an executable broker quote.
+    static func quoteHeading(_ delivery: String?, valuation: AcceptedValuation?,
+                             forcedStale: Bool, at now: Date) -> String {
+        guard let valuation, let price = valuation.price, price.isFinite, price > 0 else {
+            return "Market price unavailable"
+        }
+        let states = [normalized(delivery), normalized(valuation.freshness)]
+        if states.contains("historical") || ["daily_bar", "historical_close"].contains(valuation.observationKind ?? "") {
+            return "Historical market price"
+        }
+        let stale = forcedStale || valuation.forcedStale == true || states.contains("stale")
+            || valuation.availability == "provider_unavailable" || valuation.state(at: now) == "stale"
+        if states.contains("delayed") {
+            return stale ? "Delayed market price · stale" : "Delayed market price"
+        }
+        if stale { return "Stale market price" }
+        if ["fresh", "current", "live"].contains(states[0]), valuation.state(at: now) == "fresh" {
+            return "Recent market observation"
+        }
+        return "Market price · timing unverified"
+    }
+
     static func freshness(_ raw: String?) -> String {
         switch normalized(raw) {
         case "fresh", "live", "current": return "Current"
