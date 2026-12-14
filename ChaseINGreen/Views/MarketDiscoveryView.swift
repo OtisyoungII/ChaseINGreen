@@ -1,0 +1,315 @@
+import SwiftUI
+
+struct DiscoveryBrokerSection: View {
+    let token: String
+    let account: BrokerAccountResponse?
+    @ObservedObject private var session = AuthSessionCoordinator.shared
+    var body: some View {
+        if let account, let connection = account.brokerConnectionId.flatMap(UUID.init(uuidString:)) {
+            Section {
+                Text(account.broker + " · " + account.preferredDisplayName).font(.headline)
+                if account.stale == false {
+                    LabeledContent("Buying power", value: account.buyingPower?.formatted() ?? "Unknown")
+                    LabeledContent("Available funds", value: account.availableFunds?.formatted() ?? "Unknown")
+                    Text("Account snapshot · \(account.currency ?? "Currency unknown") · \(account.lastSuccessfulSync ?? "Time unknown")").font(.caption)
+                } else { Text("Capital unverified. Discovery remains available.") }
+                if EpisodeReplayAccess.permits(session.capabilityProfile) {
+                    NavigationLink("Qualification & reentry") {
+                        RossAccountEvidence(account: account, connection: connection, token: token, generation: session.sessionGeneration, diagnostics: false)
+                    }
+                }
+                if ManualPositionManagementPolicy.permits(session.capabilityProfile),
+                   account.isActive, account.accountMode?.lowercased() == "live",
+                   account.broker.lowercased().contains("aqua") || account.broker.lowercased().contains("match") {
+                    NewTradeButton(accessToken: token, accountID: account.id)
+                    NavigationLink("Positions, protection, close & reconcile") {
+                        ManualPositionManagementView(account: account, connection: connection, accessToken: token)
+                            .id("ross-management|\(session.sessionGeneration)|\(account.id)|\(connection)")
+                    }
+                    Text("Manage pending orders or revoke authorization in position management. Revoking access does not close exposure.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            } header: { Text("Broker workspace") } footer: { Text("Select the exact broker instrument in the existing ticket. Scanner observations cannot supply an order price.") }
+        } else if BrokerRoomAccessPolicy.permits(session.capabilityProfile) {
+            Section {
+                NewTradeButton(accessToken: token)
+            }
+        }
+    }
+}
+
+struct MarketDiscoveryView: View {
+    let accessToken: String
+    let watchSymbols: [String]
+    let accounts: [BrokerAccountResponse]
+    let initialAccount: String?
+    @ObservedObject private var session = AuthSessionCoordinator.shared
+    @Environment(\.scenePhase) private var phase
+    @State private var selected: UUID?
+    @State private var filters = MarketFilters()
+    @State private var scan: MarketScan?
+    @State private var loading = false
+    @State private var failed = false
+    @State private var cashOnly = false
+    @State private var ascending = false
+    @State private var order = MarketScan.Order.change
+    @State private var now = Date()
+    @State private var expanded = false
+    @State private var showHistory = false
+    @State private var context: [String: MarketContextRead] = [:]
+    @State private var reading: String?
+    @State private var errorID: String?
+    private var permitted: Bool { session.capabilityProfile?.canUseDiscovery == true }
+    private var account: BrokerAccountResponse? { accounts.first { $0.id == selected && $0.isActive } }
+    private var budget: Double? {
+        guard let a = account, a.stale == false, a.currency == "USD",
+              a.accountMode?.lowercased() == "live", a.brokerConnectionId.flatMap(UUID.init(uuidString:)) != nil,
+              let stamp = screenerDate(a.lastSuccessfulSync), (0...120).contains(now.timeIntervalSince(stamp)),
+              let power = a.buyingPower, let funds = a.availableFunds else { return nil }
+        return max(0, min(power, funds))
+    }
+
+    var body: some View {
+        Group {
+            if permitted {
+                List {
+                    Section {
+                        HStack {
+                            Label("Market movers", systemImage: "waveform.path.ecg").font(.title2.bold()).foregroundStyle(AppTheme.gold)
+                            Spacer()
+                            if loading { ProgressView().controlSize(.small) }
+                        }
+                        if let scan {
+                            Text("\(scan.candidates.count) instruments  ·  \(scan.candidates.filter(\.premarket).count) premarket  ·  \(stamp(scan.evaluatedAt))")
+                                .font(.subheadline.monospacedDigit())
+                            if !scan.missing.isEmpty { Text("Partial coverage · " + scan.missing.joined(separator: ", ")).foregroundStyle(.orange) }
+                            Text("Active stocks and small-cap gainers. Prices are observations only. Regular volume can be from the previous session.").font(.caption).foregroundStyle(.secondary)
+                        }
+                        if !accounts.isEmpty {
+                            Picker("Account", selection: $selected) {
+                                Text("Market only").tag(UUID?.none)
+                                ForEach(accounts.filter(\.isActive)) { a in Text(a.preferredDisplayName).tag(Optional(a.id)) }
+                            }
+                        }
+                        if let budget {
+                            Text("Cash screen · " + budget.formatted(.currency(code: "USD")) + " before costs. Verify size and terms in the ticket.").font(.caption)
+                        } else { Text("Buying capacity unverified · market data only").font(.caption).foregroundStyle(.secondary) }
+                    }
+                    if let scan {
+                        sections(scan)
+                    } else if !loading {
+                        ContentUnavailableView("Market feed unavailable", systemImage: "antenna.radiowaves.left.and.right.slash",
+                            description: Text("The connected service did not return broad market data. Refresh to retry."))
+                    }
+                    DiscoveryBrokerSection(token: accessToken, account: account)
+                    Section { NavigationLink("Curated market signals") { OpportunityScreenerView(accessToken: accessToken) } }
+                }
+                .refreshable { await refresh() }
+                .toolbar {
+                    Button("Refresh markets", systemImage: "arrow.clockwise") { Task { await refresh() } }.disabled(loading)
+                }
+                .task(id: phase) {
+                    guard phase == .active else { return }
+                    now = Date()
+                    if scan == nil { selected = initialAccount.flatMap(UUID.init(uuidString:)) }
+                    if (screenerDate(scan?.expiresAt) ?? .distantPast) <= now { await refresh() }
+                    while !Task.isCancelled {
+                        do { try await Task.sleep(for: .seconds(15)) } catch { return }
+                        now = Date()
+                        if !failed, let expiry = screenerDate(scan?.expiresAt), expiry <= now {
+                            await refresh()
+                        }
+                    }
+                }
+            } else { ContentUnavailableView("Unavailable", systemImage: "lock") }
+        }
+        .onChange(of: selected) { cashOnly = false }
+        .onChange(of: budget) { if budget == nil { cashOnly = false } }
+        .onChange(of: permitted) { if !permitted { scan = nil; context.removeAll(); selected = nil } }
+    }
+
+    @MainActor private func refresh() async {
+        guard permitted, !loading else { return }
+        let generation = session.sessionGeneration
+        loading = true
+        defer { loading = false }
+        do {
+            let batch = try await APIService.shared.marketDiscovery(token: accessToken, session: generation)
+            guard !Task.isCancelled, permitted, session.isCurrentSession(generation) else { return }
+            scan = batch
+            context.removeAll()
+            errorID = nil
+            now = Date()
+            failed = false
+        } catch { if !Task.isCancelled { failed = true } }
+    }
+
+    @ViewBuilder private func sections(_ batch: MarketScan) -> some View {
+        let stale = failed || (screenerDate(batch.expiresAt) ?? .distantPast) <= now
+        let pinned = batch.candidates.filter { $0.gold || $0.instrument.symbol == "SKM" }
+        let saved = Set(watchSymbols.map { $0.uppercased() })
+        let watched = batch.candidates.filter { saved.contains($0.instrument.symbol) && !$0.gold && $0.instrument.symbol != "SKM" }
+        let buyingLimit = cashOnly ? budget : nil
+        let matches = batch.ranked(filters, order: order, ascending: ascending, now: now, stale: stale)
+            .filter { row in buyingLimit.map { row.observation.price <= $0 } ?? true }
+        let history = batch.candidates.filter { $0.market.source != "Founder" && filters.matches($0) &&
+            ["Historical","Stale"].contains($0.delivery(at: now, expired: stale)) }
+        Section("Pinned") {
+            ForEach(pinned) { row in quote(row, stale) }
+            if !pinned.contains(where: \.gold) { Text("Gold futures unavailable") }
+            if !pinned.contains(where: { $0.instrument.symbol == "SKM" }) { Text("SKM unavailable") }
+            if !saved.isEmpty {
+                DisclosureGroup("Watchlist · \(watched.count) additional matches") {
+                    ForEach(watched) { row in quote(row, stale) }
+                    Text("Matches from your selected list within this scan.").font(.caption)
+                }
+            }
+        }
+        Section {
+            if budget != nil {
+                Toggle("One share within cash screen", isOn: $cashOnly)
+            }
+            Toggle("Premarket only", isOn: $filters.premarket)
+            DisclosureGroup("Filters", isExpanded: $expanded) {
+                field("Min price", $filters.minimum)
+                field("Max price", $filters.maximum)
+                field("Min change %", $filters.momentum)
+                field("Min gap %", $filters.gap)
+                field("Min regular volume", $filters.shares)
+                field("Min 10-day average volume", $filters.liquidity)
+                field("Max float · shares", $filters.floatLimit)
+                field("Min same-time RVOL", $filters.relative)
+                Button("Clear filters") { filters = MarketFilters(); cashOnly = false }
+            }
+            if !filters.valid { Text("Check the numeric limits and price range.").foregroundStyle(.orange) }
+            HStack {
+                Picker("Rank by", selection: $order) {
+                    ForEach(MarketScan.Order.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                }
+                Button(ascending ? "Ascending" : "Descending", systemImage: ascending ? "arrow.up" : "arrow.down") {
+                    ascending.toggle()
+                }.buttonStyle(.borderless).labelStyle(.iconOnly)
+            }
+        } footer: {
+            Text("Missing metrics are excluded when filtered. " + coverage(batch))
+        }
+        Section("Movers · \(matches.count)") {
+            if stale { Text("Snapshot expired or disconnected. Refresh to rank again.").foregroundStyle(.orange) }
+            else if matches.isEmpty { Text("No current observations match the selected filters.") }
+            ForEach(matches) { row in quote(row, false) }
+        }
+        if !history.isEmpty {
+            Section {
+                DisclosureGroup("Historical & stale · \(history.count)", isExpanded: $showHistory) {
+                    ForEach(history) { row in quote(row, stale) }
+                }
+            }
+        }
+    }
+
+    private func coverage(_ batch: MarketScan) -> String {
+        let rows = batch.candidates
+        return "Float on \(rows.filter { $0.market.float != nil }.count) · RVOL on \(rows.filter { $0.market.rvol != nil }.count) · " + (batch.news ? "News on request" : "No news feed")
+    }
+    private func field(_ name: String, _ binding: Binding<String>) -> some View {
+        LabeledContent(name) {
+            TextField("Any", text: binding).frame(maxWidth: 115).multilineTextAlignment(.trailing)
+                .textFieldStyle(.roundedBorder).accessibilityLabel(name)
+        }
+    }
+    private func stamp(_ value: String) -> String {
+        screenerDate(value)?.formatted(date: .abbreviated, time: .standard) ?? "Time unavailable"
+    }
+    private func number(_ x: Double?) -> String {
+        x?.formatted(.number.precision(.fractionLength(0...4))) ?? "—"
+    }
+    private func percent(_ x: Double?) -> String {
+        x.map { ($0/100).formatted(.percent.precision(.fractionLength(2)).sign(strategy: .always())) } ?? "—"
+    }
+
+    private func quote(_ row: MarketScan.Row, _ stale: Bool) -> some View {
+        let i = row.instrument, m = row.market, o = row.observation
+        let delivery = row.delivery(at: now, expired: stale)
+        let current = !["Stale", "Historical"].contains(delivery)
+        return VStack(alignment: .leading, spacing: 7) {
+            NavigationLink {
+                MarketDetailView(requestSymbol: i.symbol, displayName: m.name ?? i.symbol,
+                    tradeSymbol: i.symbol, accessToken: accessToken, broker: i.provider,
+                    accountKey: account?.id.uuidString, instrumentID: i.symbol)
+            } label: {
+                HStack(alignment: .firstTextBaseline) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(row.gold ? "Gold · GC=F" : i.symbol).font(.headline)
+                        Text(o.session + " · " + delivery).font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    VStack(alignment: .trailing, spacing: 3) {
+                        Text("$" + number(o.price)).font(.headline)
+                        if let move = m.momentumPct {
+                            Text(percent(move)).foregroundStyle(move >= 0 ? .green : .orange)
+                        }
+                    }
+                }
+            }.buttonStyle(.plain)
+            if row.gold { Text("Continuous futures series · verify the contract separately").font(.caption) }
+            else {
+                Text("Gap \(percent(m.gap))   ·   Reg vol \(number(m.volume))   ·   RVOL \(number(m.rvol))").font(.caption)
+                if current, let budget {
+                    Text(o.price <= budget ? "One share within cash screen · broker unverified" : "One share above cash screen")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            DisclosureGroup("Setup & activity") {
+                VStack(alignment: .leading, spacing: 5) {
+                    Text([m.name, i.venue, stamp(o.observedAt)].compactMap { $0 }.joined(separator: " · "))
+                    Text("Regular range \(number(m.low)) – \(number(m.high))")
+                    Text("10-day average \(number(m.avg)) · Float \(number(m.float))")
+                    if current, let until = m.signalUntil, until > now.timeIntervalSince1970, let status = m.phase {
+                        Text(status + " · " + (m.families ?? []).joined(separator: " · ")).bold()
+                        Text("Signal price " + number(m.signalPrice))
+                        if let rank = m.signalRank { Text("Setup rank #\(rank)") }
+                    } else {
+                        Text(current ? "No current confirmed setup. Broker quote and protection required." : "Excluded from ranking · \(delivery.lowercased()) evidence.")
+                    }
+                    if current && !row.gold {
+                        if let detail = context[row.id] {
+                            if let end = detail.end {
+                                Text("Closed bars through " + stamp(end) + " · 15m " + percent(detail.momentum))
+                                Text("Premarket range \(number(detail.low)) – \(number(detail.high))")
+                            }
+                            if let ratio = detail.rvol { Text("Same-time RVOL " + number(ratio)) }
+                            ForEach([detail.confirmation, detail.invalidation, detail.participation].compactMap { $0 } + (detail.reasons ?? []), id: \.self) {
+                                Text($0.replacingOccurrences(of: "_", with: " "))
+                            }
+                            if detail.end == nil && detail.reasons == nil { Text("Insufficient closed bars.") }
+                            ForEach(detail.news ?? [], id: \.headline) { item in
+                                Text(item.headline).bold()
+                                Text(item.source + " · " + stamp(item.at))
+                            }
+                            if scan?.news == true && detail.news?.isEmpty != false { Text("No verified headlines available.") }
+                        } else {
+                            if errorID == row.id { Text("Evidence changed or unavailable. Refresh to retry.") }
+                            Button(reading == row.id ? "Loading…" : (scan?.news == true ? "Check bars & catalysts" : "Check closed bars")) {
+                                Task { await read(row) }
+                            }.buttonStyle(.borderless).disabled(reading != nil)
+                        }
+                    }
+                }.font(.caption).frame(maxWidth: .infinity, alignment: .leading)
+            }.font(.caption).foregroundStyle(.secondary)
+        }.monospacedDigit().padding(.vertical, 5)
+    }
+
+    @MainActor private func read(_ row: MarketScan.Row) async {
+        guard permitted, reading == nil else { return }
+        let sessionID = session.sessionGeneration, snapshot = scan?.evaluatedAt
+        reading = row.id
+        defer { reading = nil }
+        let data = try? await APIService.shared.marketContext(row.instrument.symbol, token: accessToken, session: sessionID)
+        guard permitted, session.isCurrentSession(sessionID), snapshot == scan?.evaluatedAt else { return }
+        guard let data, data.symbol == row.instrument.symbol, data.observedAt == row.observation.observedAt else {
+            errorID = row.id
+            return
+        }
+        context[row.id] = data
+    }
+}

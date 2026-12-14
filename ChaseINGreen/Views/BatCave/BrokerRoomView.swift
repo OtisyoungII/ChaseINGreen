@@ -95,9 +95,6 @@ struct BrokerRoomView: View {
                 ToolbarItem(placement: AppToolbar.trailing) {
                     Menu {
                         Button("All Positions · Universal", systemImage: "globe") { showingUniversal = true }
-                        if internalAccess {
-                            NavigationLink { OpportunityScreenerView(accessToken: accessToken) } label: { Label("Discovery", systemImage: "safari") }
-                        }
                         Button("Watchlist", systemImage: "star") { showingWatchlist = true }
                         NavigationLink { TradingCalendarView(accessToken: accessToken) } label: { Label("Journal & performance", systemImage: "calendar") }
                         if EpisodeReplayAccess.permits(session.capabilityProfile) {
@@ -329,6 +326,13 @@ struct BrokerRoomView: View {
             }.tint(broker.accent)
         }
         if let account = list.first(where: { $0.id == selectedAccounts[item.rawValue] }) {
+            if EpisodeReplayAccess.permits(session.capabilityProfile),
+               let connection = account.brokerConnectionId.flatMap(UUID.init(uuidString:)) {
+                NavigationLink("Execution diagnostics") {
+                    RossAccountEvidence(account: account, connection: connection, token: accessToken,
+                                        generation: session.sessionGeneration)
+                }
+            }
             if item == .aqua {
                 NewTradeButton(accessToken: accessToken, accountID: account.id, symbol: selectedInstruments[account.id])
             }

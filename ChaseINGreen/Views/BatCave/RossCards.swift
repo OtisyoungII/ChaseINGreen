@@ -4,19 +4,20 @@ struct RossCards: View {
     let data: RossReview
     let label: String
     let now: Date
+    var diagnostics = true
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Label("Ross V2", systemImage: "waveform.path.ecg").font(.title2.bold())
+                Label("Market signals", systemImage: "waveform.path.ecg").font(.title2.bold())
                 Spacer()
                 Text("STOPPED").font(.caption.bold()).foregroundStyle(.red)
             }
             Text(label).font(.subheadline.weight(.semibold))
             Text("Observation only · No eligible account for execution").font(.caption)
-            if let metrics = data.latency {
+            if diagnostics, let metrics = data.latency {
                 RossTiming(metrics: metrics)
-            } else {
+            } else if diagnostics {
                 Text("Execution latency unavailable · No broker trace attached").font(.caption)
             }
             if data.rows.isEmpty { Text("No ranked observations available.") }
@@ -78,5 +79,102 @@ struct RossTiming: View {
             }
             Text("— = insufficient evidence. Transport and provider delay are combined.").foregroundStyle(.secondary)
         }.font(.caption).padding(12).background(.quaternary, in: RoundedRectangle(cornerRadius: 12))
+    }
+}
+
+/// Keeps the selected broker identity through all reads. Never creates orders or starts a price reader.
+struct RossAccountEvidence: View {
+    let account: BrokerAccountResponse
+    let connection: UUID
+    let token: String
+    let generation: UInt64
+    var diagnostics = true
+    @ObservedObject private var session = AuthSessionCoordinator.shared
+    @State private var review: RossReview?
+    @State private var exits: [LoggedTradeResponse] = []
+    @State private var loading = false
+    @State private var failedHistory = false
+    private var allowed: Bool {
+        session.isCurrentSession(generation) && session.capabilityProfile?.canUseDiscovery == true &&
+        EpisodeReplayAccess.permits(session.capabilityProfile) && account.isActive &&
+        account.brokerConnectionId.flatMap(UUID.init(uuidString:)) == connection
+    }
+
+    var body: some View {
+        Group {
+            if allowed {
+                List {
+                    Section {
+                        if let review {
+                            TimelineView(.periodic(from: .now, by: 15)) { tick in
+                                RossCards(data: review, label: account.preferredDisplayName, now: tick.date, diagnostics: diagnostics)
+                            }
+                        } else if loading { ProgressView("Reading account evidence") }
+                        else { Text("Account qualification and transaction timings unavailable. No execution authority.") }
+                    }
+                    if let records = review?.exit_reviews, !records.isEmpty {
+                        Section("Reentry watch · verified closures") {
+                            ForEach(records, id: \.intent_id) { record in exitReview(record) }
+                        }
+                    }
+                    Section("Confirmed exits · last 100 account-history records") {
+                        if failedHistory { Text("Broker-confirmed history unavailable.") }
+                        else if exits.isEmpty && !loading { Text("No confirmed exits matched this account and connection.") }
+                        ForEach(exits) { trade in
+                            DisclosureGroup(trade.providerSymbol ?? trade.symbol) {
+                                Text(trade.closedAt ?? "Time unavailable")
+                                Text("Exit " + (trade.exitPrice?.formatted() ?? "—"))
+                                if let notes = trade.notes { Text(notes) }
+                            }
+                        }
+                    }
+                }.refreshable { await load() }.task(id: generation) { await load() }
+            } else { ContentUnavailableView("Owner session required", systemImage: "lock") }
+        }.navigationTitle("Account evidence")
+        .toolbar { Button("Refresh", systemImage: "arrow.clockwise") { Task { await load() } }.disabled(!allowed || loading) }
+    }
+
+    private func exitReview(_ match: RossExitReview) -> some View {
+        DisclosureGroup {
+            Text(Date(timeIntervalSince1970: match.closed).formatted())
+            TimelineView(.periodic(from: .now, by: 5)) { tick in
+                VStack(alignment: .leading) {
+                    if match.invalidated == true { Text("Setup invalidated").foregroundStyle(.orange) }
+                    else if match.invalidated == false, match.state == "REQUALIFICATION",
+                            let expires = match.expires, expires > tick.date.timeIntervalSince1970,
+                            let risk = match.remaining_risk, let amount = Double(risk), amount.isFinite, amount > 0 {
+                        Text("Fresh review · remaining risk " + risk).bold()
+                        if match.improved == true { Text("Improved price observed") }
+                    } else { Text("No current requalification") }
+                    ForEach(RossExitReview.checkpoints, id: \.self) { seconds in
+                        let label = seconds < 60 ? "\(seconds)s" : "\(seconds / 60)m"
+                        if let price = match.price(seconds, now: tick.date) {
+                            let move = (price - match.exit_price) * (match.side == "SELL" ? -1 : 1)
+                            LabeledContent(label, value: price.formatted() + " · " + (move == 0 ? "Flat" : move > 0 ? "Continuation" : "Reversal"))
+                        } else { LabeledContent(label, value: "No sample") }
+                    }
+                }
+            }
+            Text("Reentry requires separate review and broker confirmation.").foregroundStyle(.secondary)
+        } label: {
+            LabeledContent(match.symbol + " · " + match.side, value: "Exit " + match.exit_price.formatted())
+        }
+    }
+
+    @MainActor private func load() async {
+        guard allowed, !loading else { return }
+        loading = true
+        defer { loading = false }
+        let feed = try? await APIService.shared.rossReview(accessToken: token, generation: generation, account: account.id, connection: connection)
+        guard allowed, !Task.isCancelled else { return }
+        review = feed
+        let trades = try? await APIService.shared.fetchClosedTrades(limit: 100, accessToken: token)
+        guard allowed, !Task.isCancelled else { return }
+        failedHistory = trades == nil
+        exits = (trades ?? []).filter {
+            !$0.isOpen && $0.brokerConfirmed == true && $0.exitPriceConfirmed && ($0.exitPrice ?? 0) > 0 &&
+            $0.canonicalAccountId.flatMap(UUID.init(uuidString:)) == account.id &&
+            $0.connectionId.flatMap(UUID.init(uuidString:)) == connection
+        }
     }
 }

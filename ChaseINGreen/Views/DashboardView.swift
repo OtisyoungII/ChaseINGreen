@@ -483,7 +483,23 @@ struct DashboardView: View {
         return (selectedOpenPnl / selectedAccountSize) * 100
     }
 
+    @ObservedObject private var discoverySession = AuthSessionCoordinator.shared
+    @State private var showingDiscover = false
     var body: some View {
+        if discoverySession.capabilityProfile?.canUseDiscovery == true {
+            TabView(selection: $showingDiscover) {
+                Tab("Trade Home", systemImage: "chart.line.uptrend.xyaxis", value: false) { tradeHome }
+                Tab("Discover", systemImage: "binoculars", value: true) {
+                    MarketDiscoveryView(accessToken: accessToken, watchSymbols: selectedDashboardWatchlist?.symbols ?? [],
+                        accounts: brokerAccounts, initialAccount: selectedDashboardAccountID)
+                        .id(discoverySession.sessionGeneration)
+                }
+            }
+            .navigationTitle(showingDiscover ? "Discover" : "Trade Home")
+        } else { tradeHome }
+    }
+
+    private var tradeHome: some View {
         AppBackground {
             DashboardContent(dashboard: self)
         }
@@ -1179,9 +1195,7 @@ struct DashboardView: View {
     private var selectedWatchlistShortcutSection: some View {
         VStack(alignment: .leading, spacing: 12) {
             if AuthSessionCoordinator.shared.capabilityProfile?.canUseDiscovery == true {
-            NavigationLink {
-                OpportunityScreenerView(accessToken: accessToken)
-            } label: {
+            Button { showingDiscover = true } label: {
                 Label("Discover opportunities", systemImage: "binoculars")
             }
             }

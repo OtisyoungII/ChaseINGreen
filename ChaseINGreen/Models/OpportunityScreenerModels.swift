@@ -338,11 +338,8 @@ struct ScreenerThesis: Decodable, Sendable {
 }
 func screenerDate(_ string: String?) -> Date? {
     guard let string else { return nil }
-    let parser = ISO8601DateFormatter()
-    parser.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-    if let value = parser.date(from: string) { return value }
-    parser.formatOptions = [.withInternetDateTime]
-    return parser.date(from: string)
+    return (try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse(string))
+        ?? (try? Date.ISO8601FormatStyle().parse(string))
 }
 
 // Owned by the chart view. Replacement and disappearance cancel every child
@@ -355,4 +352,127 @@ func screenerDate(_ string: String?) -> Date? {
         tasks.removeAll()
     }
     var count: Int { tasks.count }
+}
+
+struct MarketScan: Decodable, Sendable {
+    struct Row: Decodable, Identifiable, Sendable {
+        let instrument: Instrument
+        let observation: Observation
+        let market: Market
+        let executionAuthority: Bool
+        var id: String { instrument.canonicalId }
+        var premarket: Bool { observation.session == "PRE" }
+        var gold: Bool {
+            ["GC=F", "MGC=F", "XAUUSD", "XAU/USD"].contains(instrument.symbol)
+                && ["FUTURE","FX","COMMODITY"].contains(instrument.assetClass)
+        }
+        func delivery(at now: Date, expired: Bool) -> String {
+            if observation.delivery == "historical" { return "Historical" }
+            guard let source = screenerDate(observation.observedAt), source <= now,
+                  let cutoff = screenerDate(market.staleAt), cutoff > now, !expired else { return "Stale" }
+            if observation.delivery == "delayed" { return "Delayed" }
+            if observation.delivery == "live" && now.timeIntervalSince(source) < 60 { return "Live observation" }
+            return "Delay unknown"
+        }
+    }
+    struct Instrument: Decodable, Sendable {
+        let canonicalId, symbol, provider, assetClass, currency: String
+        let venue, contractIdentity: String?
+    }
+    struct Observation: Decodable, Sendable {
+        let price: Double
+        let session, observedAt, delivery: String
+    }
+    struct Market: Decodable, Sendable {
+        let source: String
+        let phase: String?
+        let families: [String]?
+        let signalAt, signalUntil, signalPrice: Double?
+        let signalRank: Int?
+        let name, staleAt: String?
+        let gap, volume, avg, float, dailyRatio, low, high, momentumPct, rvol: Double?
+    }
+    let candidates: [Row]
+    let missing: [String]
+    let news: Bool
+    let expiresAt, evaluatedAt: String
+    var valid: Bool {
+        !candidates.isEmpty && candidates.count <= 256 && Set(candidates.map(\.id)).count == candidates.count &&
+        candidates.allSatisfy { !$0.executionAuthority && $0.instrument.provider == "yahoo" && $0.instrument.currency == "USD" &&
+            $0.id == "yahoo:" + $0.instrument.symbol && !$0.instrument.symbol.isEmpty && $0.observation.price > 0 }
+    }
+}
+
+struct MarketFilters: Equatable {
+    var minimum = "", maximum = "", shares = "", floatLimit = "", momentum = "", gap = "", relative = ""
+    var liquidity = ""
+    var premarket = false
+    var fields: [String] { [minimum, maximum, shares, floatLimit, momentum, gap, relative, liquidity] }
+    var valid: Bool {
+        for (i, value) in fields.enumerated() where !value.isEmpty {
+            guard let n = Double(value), n.isFinite, i == 4 || i == 5 || n >= 0 else { return false }
+        }
+        return (Double(minimum) ?? 0) <= (Double(maximum) ?? .infinity)
+    }
+    func accepts(price: Double?, volume: Double?, float: Double?, move: Double?, gapPct: Double?, rvol: Double?, average: Double?, pre: Bool) -> Bool {
+        guard valid, !premarket || pre else { return false }
+        let values = [price,price,volume,float,move,gapPct,rvol,average]
+        for (i, field) in fields.enumerated() where !field.isEmpty {
+            guard let n = Double(field), let value = values[i], value.isFinite else { return false }
+            if (i == 1 || i == 3) ? value > n : value < n { return false }
+        }
+        return true
+    }
+    func matches(_ row: MarketScan.Row) -> Bool {
+        let m = row.market
+        return accepts(price: row.observation.price, volume: m.volume, float: m.float,
+                       move: m.momentumPct, gapPct: m.gap, rvol: m.rvol, average: m.avg, pre: row.premarket)
+    }
+}
+
+struct MarketContextRead: Decodable, Sendable {
+    struct News: Decodable, Sendable { let at, headline, source: String }
+    let symbol, observedAt: String
+    let rvol, momentum, high, low: Double?
+    let end, confirmation, invalidation, participation: String?
+    let reasons: [String]?
+    let news: [News]?
+}
+
+extension MarketScan {
+    enum Order: String, CaseIterable {
+        case change = "Change", gap = "Gap", volume = "Regular volume", average = "Avg volume"
+        case price = "Price", float = "Float", relative = "RVOL"
+        func metric(_ row: Row) -> Double? {
+            switch self {
+            case .price: row.observation.price
+            case .gap: row.market.gap
+            case .volume: row.market.volume
+            case .average: row.market.avg
+            case .change: row.market.momentumPct
+            case .relative: row.market.rvol
+            case .float: row.market.float
+            }
+        }
+    }
+    func ranked(_ filters: MarketFilters, order: Order, ascending: Bool, now: Date, stale: Bool) -> [Row] {
+        guard !stale, (screenerDate(expiresAt) ?? .distantPast) > now else { return [] }
+        return candidates.filter {
+            $0.market.source != "Founder" && filters.matches($0) &&
+                !["Historical","Stale"].contains($0.delivery(at: now, expired: false))
+        }.sorted { a,b in
+            let x = order.metric(a), y = order.metric(b)
+            if x == y { return a.id < b.id }
+            guard let x else { return false }
+            guard let y else { return true }
+            return ascending ? x < y : x > y
+        }
+    }
+    static func decode(_ data: Data) throws -> Self {
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        let value = try decoder.decode(Self.self, from: data)
+        guard value.valid else { throw URLError(.cannotParseResponse) }
+        return value
+    }
 }

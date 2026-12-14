@@ -135,3 +135,57 @@ final class OpportunityRelativePerformanceTests: XCTestCase {
         }
     }
 }
+
+final class MarketDiscoveryTests: XCTestCase {
+    func testPriceAndLiquidityLimits() {
+        var f = MarketFilters()
+        func matches() -> Bool {
+            f.accepts(price: 4, volume: 300, float: nil, move: -2, gapPct: 1, rvol: 1.8, average: 500, pre: false)
+        }
+        f.minimum = "4"; f.maximum = "4"; f.shares = "300"; f.liquidity = "500"
+        f.relative = "1.8"; f.gap = "1"; f.momentum = "-2"
+        XCTAssertTrue(matches())
+        f.premarket = true
+        XCTAssertFalse(matches())
+        f.premarket = false; f.floatLimit = "1000000"
+        XCTAssertFalse(matches())
+        f.floatLimit = ""; f.liquidity = "501"
+        XCTAssertFalse(matches())
+        f.maximum = "3"
+        XCTAssertFalse(f.valid)
+        f.maximum = "inf"
+        XCTAssertFalse(f.valid)
+    }
+
+    func testProviderCapture() throws {
+        guard let path = ProcessInfo.processInfo.environment["DISCOVERY_CAPTURE"] else {
+            throw XCTSkip("Set DISCOVERY_CAPTURE to a real read-only backend response")
+        }
+        let data = try Data(contentsOf: URL(fileURLWithPath: path))
+        let batch = try MarketScan.decode(data)
+        let date = try XCTUnwrap(screenerDate(batch.evaluatedAt))
+        XCTAssertGreaterThan(batch.candidates.count, 11)
+        XCTAssertTrue(batch.candidates.contains(where: \.gold))
+        XCTAssertTrue(batch.candidates.contains { $0.instrument.symbol == "SKM" })
+        var filter = MarketFilters()
+        let movers = batch.ranked(filter, order: .change, ascending: false, now: date, stale: false)
+        XCTAssertFalse(movers.isEmpty)
+        XCTAssertTrue(movers.allSatisfy { $0.market.source != "Founder" && $0.observation.delivery != "historical" })
+        filter.premarket = true; filter.maximum = "20"
+        for order in MarketScan.Order.allCases {
+            for ascending in [true,false] {
+                let items = batch.ranked(filter, order: order, ascending: ascending, now: date, stale: false)
+                XCTAssertTrue(items.allSatisfy { $0.premarket && $0.observation.price <= 20 })
+                let values = items.compactMap(order.metric)
+                XCTAssertEqual(values, ascending ? values.sorted() : values.sorted(by: >))
+            }
+        }
+        XCTAssertTrue(batch.ranked(filter, order: .gap, ascending: false, now: date, stale: true).isEmpty)
+        XCTAssertTrue(batch.ranked(filter, order: .gap, ascending: false, now: date.addingTimeInterval(600), stale: false).isEmpty)
+        var map = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String:Any])
+        var rows = try XCTUnwrap(map["candidates"] as? [[String:Any]])
+        rows[0]["execution_authority"] = true
+        map["candidates"] = rows
+        XCTAssertThrowsError(try MarketScan.decode(JSONSerialization.data(withJSONObject: map)))
+    }
+}
