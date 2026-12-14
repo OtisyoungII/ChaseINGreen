@@ -113,7 +113,9 @@ struct AquaCapacityDisplay: Codable, Hashable {
               let expiry = Self.instant(expires_at), observed <= now, now < expiry,
               code == currency, !currency.isEmpty, ["STATIC", "TRAILING"].contains(rule),
               now.timeIntervalSince(observed) < (rule == "TRAILING" ? 20 : 120) else { return false }
-        if daily_exempt == true { return daily_left == nil }
+        guard Double(total_left)?.isFinite == true else { return false }
+        if daily_exempt == true { return daily_left == nil && reset_at == nil }
+        guard let daily_left, Double(daily_left)?.isFinite == true else { return false }
         guard let reset = Self.instant(reset_at) else { return false }
         return now < reset
     }

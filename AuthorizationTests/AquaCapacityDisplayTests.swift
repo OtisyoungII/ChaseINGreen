@@ -21,4 +21,18 @@ final class AquaCapacityDisplayTests: XCTestCase {
         XCTAssertEqual(AquaCapacityDisplay.fraction(-5, 100), -0.05)
         XCTAssertEqual(AquaCapacityDisplay.fraction(105, 100), 1.05)
     }
+
+    func testDailyResetAndInvalidCapacity() throws {
+        let observed = "2026-12-14T12:00:00Z"
+        let date = try XCTUnwrap(AquaCapacityDisplay.instant(observed))
+        func usable(_ value: String, after seconds: Double) throws -> Bool {
+            let raw = #"{"currency":"USD","observed_at":"2026-12-14T12:00:00Z","expires_at":"2026-12-14T12:02:00Z","rule":"STATIC","total_left":"50","daily_left":"\#(value)","reset_at":"2026-12-14T12:00:15Z"}"#
+            let cap = try JSONDecoder().decode(AquaCapacityDisplay.self, from: Data(raw.utf8))
+            return cap.current(snapshot: observed, currency: "USD", now: date.addingTimeInterval(seconds))
+        }
+        XCTAssertTrue(try usable("-0.50", after: 14))
+        XCTAssertFalse(try usable("5", after: 15))
+        XCTAssertFalse(try usable("NaN", after: 1))
+        XCTAssertFalse(try usable("inf", after: 1))
+    }
 }

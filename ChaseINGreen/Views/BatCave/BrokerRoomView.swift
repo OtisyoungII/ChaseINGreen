@@ -863,55 +863,80 @@ private struct AquaCapacityPanel: View {
             row("Daily limit", "Not applicable")
         } else {
             if let reference = cap.daily_reference.flatMap(Double.init) { row("Daily reference", money(reference)) }
-            allowance("Daily loss allowance left", left: cap.daily_left, limit: cap.daily_allowance)
+            allowance("Daily drawdown remaining", left: cap.daily_left, limit: cap.daily_allowance)
             if let reset = AquaCapacityDisplay.instant(cap.reset_at), reset > now {
-                LabeledContent("Daily reset") { Text(timerInterval: now...reset, countsDown: true).monospacedDigit() }
+                row("Daily reset", reset.formatted(date: .abbreviated, time: .shortened) + " " + (TimeZone.current.abbreviation(for: reset) ?? TimeZone.current.identifier))
+                LabeledContent("Resets in") { Text(timerInterval: now...reset, countsDown: true).monospacedDigit() }
             }
         }
-        allowance("Total loss allowance left", left: cap.total_left, limit: cap.total_allowance)
+        allowance("Maximum drawdown remaining", left: cap.total_left, limit: cap.total_allowance)
         if let target = cap.target_balance.flatMap(Double.init), target.isFinite {
             row("Target balance", money(target))
             if let start = cap.initial_balance.flatMap(Double.init), let balance = account.balance,
                let fraction = AquaCapacityDisplay.fraction(balance-start, target-start) {
+                row("Profit target progress", fraction.formatted(.percent.precision(.fractionLength(1))))
+                row("Profit toward target", money(balance-start) + " / " + money(target-start))
                 ProgressView(value: max(0, min(1, fraction))).tint(AppTheme.gold)
                     .accessibilityLabel("Balance progress toward target")
+            } else {
+                row("Profit target progress", "Unverified baseline")
             }
+        } else {
+            row("Profit target", "No verified target")
         }
         Text("Open and pending risk can reduce these buffers. Review exposure before adding risk.")
             .font(.caption).foregroundStyle(.secondary)
     }
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 1)) { tick in
+        let evidence = account.brokerCurrentState
+        let received = AquaCapacityDisplay.instant(evidence?.snapshotReceivedAt)
+        let cutoff = received?.addingTimeInterval(min(120, evidence?.snapshotMaxAgeSeconds ?? 0))
+        let deadlines = [cutoff, AquaCapacityDisplay.instant(evidence?.accountCapacity?.expires_at),
+                         AquaCapacityDisplay.instant(evidence?.accountCapacity?.reset_at),
+                         received?.addingTimeInterval(20)].compactMap { $0 }.filter { $0 > Date() }.sorted()
+        TimelineView(.explicit([Date()] + deadlines)) { tick in
+            let now = max(tick.date, Date())
             let snapshot = account.brokerCurrentState
-            let live = account.isActive && account.connectionStatus == "connected" &&
+            let live = account.sourceMode == "broker_confirmed" &&
+                account.brokerConnectionId.flatMap(UUID.init(uuidString:)) != nil &&
+                now < (cutoff ?? .distantPast) && account.isActive && account.connectionStatus == "connected" &&
                 account.accountStatus == "active" && account.connectionMode == "official_trader_api" &&
                 BrokerRoomEvidencePolicy.isFresh(observedAt: snapshot?.snapshotReceivedAt,
                     maxAge: snapshot?.snapshotMaxAgeSeconds, providerFresh: snapshot?.snapshotFresh,
-                    stale: account.stale, now: tick.date)
+                    stale: account.stale, now: now)
             VStack(alignment: .leading, spacing: 9) {
-                Label("Account protection", systemImage: "shield").font(.headline).foregroundStyle(AppTheme.gold)
-                row("Account", account.accountStatus?.capitalized ?? "Unknown")
+                Label("AquaFunded · Account capacity", systemImage: "shield").font(.headline).foregroundStyle(AppTheme.gold)
+                row("Account", account.accountNumber.flatMap { $0.isEmpty ? nil : "•••• " + String($0.suffix(4)) } ?? account.preferredDisplayName)
+                row("Status", account.accountStatus?.capitalized ?? "Unknown")
                 row("Connection", account.connectionStatus?.capitalized ?? "Unverified")
                 if let model = account.propModel, !model.isEmpty { row("Program", model) }
-                Text(live ? "Broker snapshot" : "Historical only • Refresh this account to verify exposure")
-                    .font(.caption.bold()).foregroundStyle(live ? Color.green : Color.orange)
-                row("Balance", money(account.balance))
-                row("Equity", money(account.equity))
-                row("Floating P/L", money(account.unrealizedPnl))
-                if let available = account.availableFunds { row("Available funds", money(available)) }
-                if let cash = account.cashBalance { row("Cash", money(cash)) }
-                if let buyingPower = account.buyingPower { row("Buying power", money(buyingPower)) }
+                if let received {
+                    row("Snapshot", received.formatted(date: .abbreviated, time: .standard))
+                }
+                if live {
+                    Label("Broker-confirmed snapshot", systemImage: "checkmark.seal").font(.caption.bold()).foregroundStyle(AppTheme.gold)
+                    row("Balance", money(account.balance))
+                    row("Equity", money(account.equity))
+                    if let pnl = account.unrealizedPnl { row("Floating P/L", money(pnl)) }
+                    if let available = account.availableFunds { row("Available funds", money(available)) }
+                    if let cash = account.cashBalance { row("Cash", money(cash)) }
+                    if let buyingPower = account.buyingPower { row("Buying power", money(buyingPower)) }
+                } else {
+                    Label("Current balance and equity unavailable", systemImage: "clock").foregroundStyle(.orange)
+                        .font(.callout)
+                }
                 Divider()
                 if live, let cap = snapshot?.accountCapacity,
-                   cap.current(snapshot: snapshot?.snapshotReceivedAt, currency: account.currency, now: tick.date) {
-                    limits(cap, now: tick.date)
+                   cap.current(snapshot: snapshot?.snapshotReceivedAt, currency: account.currency, now: now) {
+                    limits(cap, now: now)
                 } else {
                     Text("Loss capacity unavailable until both the snapshot and this account’s rules are verified.")
                         .font(.caption).foregroundStyle(.orange)
                 }
             }
-            .padding(14).background(Color.black.opacity(0.85), in: RoundedRectangle(cornerRadius: 14))
+            .padding(14).background(Color.black, in: RoundedRectangle(cornerRadius: 14))
+            .overlay(RoundedRectangle(cornerRadius: 14).stroke(AppTheme.gold.opacity(0.55)))
             .foregroundStyle(.white)
         }
     }
