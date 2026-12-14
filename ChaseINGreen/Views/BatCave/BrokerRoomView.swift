@@ -459,7 +459,7 @@ struct BrokerRoomView: View {
             Text("Holdings & open positions").font(.headline)
             if positionReadFailed { Text("Refresh failed; retained positions may be stale.").foregroundStyle(.orange) }
             if matching.isEmpty {
-                Text(!positionReadFailed && fresh(account) && account.brokerCurrentState?.currentHoldingCount == 0 ? "No holdings in the fresh account snapshot" : "Position evidence unavailable; not confirmed empty").font(.caption)
+                Text(!positionReadFailed && fresh(account) && (!aqua || account.brokerCurrentState?.membershipComplete == true) && account.brokerCurrentState?.currentHoldingCount == 0 ? "No holdings in the fresh account snapshot" : "Position evidence unavailable; not confirmed empty").font(.caption)
             }
             ForEach(Array(matching.prefix(3))) { position in positionRow(position) }
             if matching.count > 3 {
@@ -737,7 +737,7 @@ struct BrokerRoomView: View {
                 let available = brokerAccounts(item).filter { eligible($0, provider: item.rawValue) }.map(\.id)
                 if prior != nil { requiresAccountChoice.insert(item.rawValue) }
                 selectedAccounts[item.rawValue] = BrokerRoomContextPolicy.selection(prior, available: available,
-                    requiresChoice: requiresAccountChoice.contains(item.rawValue))
+                    requiresChoice: item == .aqua || requiresAccountChoice.contains(item.rawValue))
             }
         } catch {
             guard session.isCurrentSession(generation), permitted else { return }
@@ -869,10 +869,14 @@ private struct AquaCapacityPanel: View {
                 LabeledContent("Resets in") { Text(timerInterval: now...reset, countsDown: true).monospacedDigit() }
             }
         }
+        if let floor = AquaCapacityDisplay.amount(cap.total_floor) { row("Maximum loss floor", money(floor)) }
+        if let floor = AquaCapacityDisplay.amount(cap.daily_floor) { row("Daily loss floor", money(floor)) }
+        if let nearest = AquaCapacityDisplay.amount(cap.nearest_floor_distance) { row("Nearest loss limit", money(nearest)) }
         allowance("Maximum drawdown remaining", left: cap.total_left, limit: cap.total_allowance)
         if let target = cap.target_balance.flatMap(Double.init), target.isFinite {
             row("Target balance", money(target))
-            if let start = cap.initial_balance.flatMap(Double.init), let balance = account.balance,
+            if let left = AquaCapacityDisplay.amount(cap.balance_to_target) { row("Target minus balance", money(left)) }
+            if let start = AquaCapacityDisplay.amount(cap.initial_balance), let balance = AquaCapacityDisplay.amount(cap.balance),
                let fraction = AquaCapacityDisplay.fraction(balance-start, target-start) {
                 row("Profit target progress", fraction.formatted(.percent.precision(.fractionLength(1))))
                 row("Profit toward target", money(balance-start) + " / " + money(target-start))
@@ -898,7 +902,11 @@ private struct AquaCapacityPanel: View {
         TimelineView(.explicit([Date()] + deadlines)) { tick in
             let now = max(tick.date, Date())
             let snapshot = account.brokerCurrentState
-            let live = account.sourceMode == "broker_confirmed" &&
+            let cap = snapshot?.accountCapacity.flatMap { value in
+                value.current(snapshot: snapshot?.snapshotReceivedAt, currency: account.currency, now: now) ? value : nil
+            }
+            let live = account.canonicalAccountId.flatMap(UUID.init(uuidString:)) == account.id &&
+                !account.accountId.isEmpty && account.sourceMode == "broker_confirmed" &&
                 account.brokerConnectionId.flatMap(UUID.init(uuidString:)) != nil &&
                 now < (cutoff ?? .distantPast) && account.isActive && account.connectionStatus == "connected" &&
                 account.accountStatus == "active" && account.connectionMode == "official_trader_api" &&
@@ -916,8 +924,18 @@ private struct AquaCapacityPanel: View {
                 }
                 if live {
                     Label("Broker-confirmed snapshot", systemImage: "checkmark.seal").font(.caption.bold()).foregroundStyle(AppTheme.gold)
-                    row("Balance", money(account.balance))
-                    row("Equity", money(account.equity))
+                    row("Balance", money(AquaCapacityDisplay.amount(cap?.balance) ?? account.balance))
+                    row("Equity", money(AquaCapacityDisplay.amount(cap?.equity) ?? account.equity))
+                    if snapshot?.membershipComplete == true, let count = snapshot?.currentHoldingCount, count >= 0 {
+                        row("Open positions", String(count))
+                        if let stops = snapshot?.positionsWithStopPrice, (0...count).contains(stops), count > 0 {
+                            row("Stop price observed", "\(stops) of \(count)")
+                            Text("A recorded stop price alone cannot confirm protection.").font(.caption)
+                        }
+                    } else { row("Open positions", "Unverified") }
+                    if snapshot?.pendingOrdersComplete == true, let count = snapshot?.pendingOrdersCount, count >= 0 {
+                        row("Pending orders", String(count))
+                    } else { row("Pending orders", "Unverified") }
                     if let pnl = account.unrealizedPnl { row("Floating P/L", money(pnl)) }
                     if let available = account.availableFunds { row("Available funds", money(available)) }
                     if let cash = account.cashBalance { row("Cash", money(cash)) }
@@ -927,8 +945,7 @@ private struct AquaCapacityPanel: View {
                         .font(.callout)
                 }
                 Divider()
-                if live, let cap = snapshot?.accountCapacity,
-                   cap.current(snapshot: snapshot?.snapshotReceivedAt, currency: account.currency, now: now) {
+                if live, let cap {
                     limits(cap, now: now)
                 } else {
                     Text("Loss capacity unavailable until both the snapshot and this account’s rules are verified.")

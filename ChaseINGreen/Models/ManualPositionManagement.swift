@@ -102,6 +102,22 @@ struct ManualBrokerReceipt: Decodable {
 }
 
 struct ManualBrokerReadback: Decodable {
+    var pending_verified, fill_verified, stop_verified: Bool?
+    var evidenceSummary: String {
+        if state == "FILL_OUTSIDE_APPROVED_LIMITS" || state == "FILL_VERIFIED_OUTSIDE_REVIEW_RANGE" {
+            return "Fill outside approved limits. Review the position and protection now. Do not resubmit."
+        }
+        if verified && state == "PENDING_VERIFIED" && pending_verified == true && fill_verified != true {
+            return "Pending order verified. Fill and protection unconfirmed."
+        }
+        if state == "PENDING_VERIFIED" {
+            return "Pending status lacks independent confirmation. This is not a confirmed fill. Reconcile the original order."
+        }
+        if verified && fill_verified == true && pending_verified != true && state.hasPrefix("FILL_") {
+            return stop_verified == true ? "Broker fill and stop verified." : "Broker fill verified. Stop unconfirmed."
+        }
+        return "Readback incomplete. Reconcile the original order before any new review. Do not resubmit."
+    }
     let state: String
     let verified: Bool
 }
@@ -251,14 +267,8 @@ struct OfficialManualOrderIntent: Decodable, Identifiable {
     let broker_response: ManualBrokerReceipt?
     let result: ManualBrokerReadback?
     var outcomeMessage: String {
-        if verified {
-            switch result?.state {
-            case "PENDING_VERIFIED": return "Pending order verified at the broker. It is not a confirmed fill."
-            case "FILL_AND_PROTECTION_VERIFIED": return "Broker fill and requested protection independently verified."
-            case "FILL_VERIFIED_NO_PROTECTION_REQUESTED": return "Broker fill verified. No SL/TP was requested."
-            case "FILL_VERIFIED_OUTSIDE_REVIEW_RANGE": return "Broker fill verified outside the reviewed price range. Review the actual position now; nothing will be resent."
-            default: return "Broker readback verified. Check the recorded operation details."
-            }
+        if let result, verified || result.state == "FILL_OUTSIDE_APPROVED_LIMITS" || result.state == "FILL_VERIFIED_OUTSIDE_REVIEW_RANGE" {
+            return result.evidenceSummary
         }
         if state == "rejected" { return (broker_response?.message ?? "Broker rejected this operation.") + " Resolve the reason before reviewing a new action. Nothing will be retried automatically." }
         return (broker_response?.message ?? "Submission/readback unresolved.") + " Check broker readback; do not resubmit."

@@ -36,3 +36,23 @@ final class AquaCapacityDisplayTests: XCTestCase {
         XCTAssertFalse(try usable("inf", after: 1))
     }
 }
+
+extension AquaCapacityDisplayTests {
+    func testFiniteBrokerAmountsOnly() {
+        XCTAssertNil(AquaCapacityDisplay.amount(nil))
+        XCTAssertNil(AquaCapacityDisplay.amount("nan"))
+        XCTAssertNil(AquaCapacityDisplay.amount("1e999"))
+        XCTAssertEqual(AquaCapacityDisplay.amount("-12.50"), -12.5)
+    }
+
+    func testIndependentReadback() throws {
+        func message(_ raw: String) throws -> String {
+            try JSONDecoder().decode(ManualBrokerReadback.self, from: Data(raw.utf8)).evidenceSummary
+        }
+        XCTAssertTrue(try message(#"{"state":"PENDING_VERIFIED","verified":true,"pending_verified":true}"#).contains("Fill and protection unconfirmed"))
+        XCTAssertTrue(try message(#"{"state":"FILL_AND_PROTECTION_VERIFIED","verified":true,"fill_verified":true}"#).contains("Stop unconfirmed"))
+        XCTAssertTrue(try message(#"{"state":"FILL_AND_PROTECTION_VERIFIED","verified":true,"fill_verified":true,"stop_verified":true}"#).contains("stop verified"))
+        XCTAssertTrue(try message(#"{"state":"FILL_OUTSIDE_APPROVED_LIMITS","verified":false}"#).contains("Do not resubmit"))
+        XCTAssertTrue(try message(#"{"state":"FILL_AND_PROTECTION_VERIFIED","verified":true}"#).contains("incomplete"))
+    }
+}

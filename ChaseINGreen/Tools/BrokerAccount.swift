@@ -22,6 +22,8 @@ struct BrokerCurrentState: Codable, Hashable {
     var snapshotFresh: Bool?
     var snapshotReceivedAt: String?
     var snapshotMaxAgeSeconds: Double?
+    var membershipComplete, pendingOrdersComplete: Bool?
+    var pendingOrdersCount, positionsWithStopPrice: Int?
     var currentHoldingCount: Int?
     var currentHoldingsMarketValue: Double?
     var cashNonPositionValue: Double?
@@ -31,6 +33,8 @@ struct BrokerCurrentState: Codable, Hashable {
 
     enum CodingKeys: String, CodingKey {
         case acceptedValuations = "accepted_valuations"
+        case membershipComplete = "membership_complete", pendingOrdersComplete = "pending_orders_complete"
+        case pendingOrdersCount = "pending_orders_count", positionsWithStopPrice = "positions_with_sl_price"
         case accountCapacity = "account_capacity"
         case snapshotFresh = "snapshot_fresh", snapshotReceivedAt = "snapshot_received_at"
         case snapshotMaxAgeSeconds = "snapshot_max_age_seconds", currentHoldingCount = "current_holding_count"

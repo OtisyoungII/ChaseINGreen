@@ -100,6 +100,13 @@ struct AquaCapacityDisplay: Codable, Hashable {
     let total_allowance, daily_left, daily_allowance, daily_reference, reset_at: String?
     let initial_balance, target_balance: String?
     let daily_exempt: Bool?
+    var balance, equity, total_floor, daily_floor, nearest_floor_distance: String?
+    var balance_change, balance_to_target: String?
+
+    static func amount(_ raw: String?) -> Double? {
+        guard let raw, let value = Double(raw), value.isFinite else { return nil }
+        return value
+    }
 
     static func instant(_ raw: String?) -> Date? {
         guard let raw else { return nil }
