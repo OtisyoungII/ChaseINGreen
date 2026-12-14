@@ -423,8 +423,13 @@ struct BrokerRoomView: View {
         VStack(alignment: .leading, spacing: 12) {
             Text(accountName(account)).font(.title3.bold())
             if let group = groups[account.id.uuidString], !group.isEmpty { Text(group).font(.caption) }
-            Text(manual(account) ? "Manual account · user-maintained values" : account.workspaceReason ?? (account.brokerConnectionId == nil ? "Account connection needs verification. Open connection settings below." : "Connected account · retained broker evidence"))
-                .font(.callout).foregroundStyle(.secondary)
+            let aqua = RoomBroker.aqua.matches(account.broker) && !manual(account)
+            if aqua {
+                AquaCapacityPanel(account: account)
+            } else {
+                Text(manual(account) ? "Manual account · user-maintained values" : account.workspaceReason ?? (account.brokerConnectionId == nil ? "Account connection needs verification. Open connection settings below." : "Connected account · retained broker evidence"))
+                    .font(.callout).foregroundStyle(.secondary)
+            }
             TimelineView(.periodic(from: .now, by: 15)) { _ in
                 Text("\(manual(account) ? "Manually updated" : fresh(account) ? "Account observed" : "Last known / freshness unverified") · \(readable(observationTime(account)))")
                     .font(.caption).foregroundStyle(fresh(account) ? broker.accent : .orange)
@@ -436,18 +441,20 @@ struct BrokerRoomView: View {
                         .font(.caption).foregroundStyle(.secondary)
                 }
             }
-            let metrics: [(String, Double?)] = [("Balance", account.balance), ("Equity", account.equity),
-                ("Available funds", account.availableFunds), ("Cash", account.cashBalance),
-                ("Buying power", account.buyingPower), ("Reported unrealized P/L", account.unrealizedPnl),
-                ("Reported daily drawdown remaining", account.dailyDrawdownRemaining),
-                ("Reported total drawdown remaining", account.maxDrawdownRemaining)]
-            ForEach(metrics.indices, id: \.self) { index in
-                if let value = metrics[index].1 { valueRow(metrics[index].0, MarketNumberFormat.currency(value, code: account.currency)) }
+            if !aqua {
+                let metrics: [(String, Double?)] = [("Balance", account.balance), ("Equity", account.equity),
+                    ("Available funds", account.availableFunds), ("Cash", account.cashBalance),
+                    ("Buying power", account.buyingPower), ("Reported unrealized P/L", account.unrealizedPnl),
+                    ("Reported daily drawdown remaining", account.dailyDrawdownRemaining),
+                    ("Reported total drawdown remaining", account.maxDrawdownRemaining)]
+                ForEach(metrics.indices, id: \.self) { index in
+                    if let value = metrics[index].1 { valueRow(metrics[index].0, MarketNumberFormat.currency(value, code: account.currency)) }
+                }
+                if metrics.allSatisfy({ $0.1 == nil }) {
+                    Text("Account values have not been supplied. A verified API key alone does not establish account observation.").font(.caption)
+                }
+                Text("Currency: \(account.currency ?? "Unavailable") · \(manual(account) ? "manual values" : "reported values, not live quotes")").font(.caption).foregroundStyle(.secondary)
             }
-            if metrics.allSatisfy({ $0.1 == nil }) {
-                Text("Account values have not been supplied. A verified API key alone does not establish account observation.").font(.caption)
-            }
-            Text("Currency: \(account.currency ?? "Unavailable") · \(manual(account) ? "manual values" : "reported values, not live quotes")").font(.caption).foregroundStyle(.secondary)
             let matching = accountPositions(account)
             Text("Holdings & open positions").font(.headline)
             if positionReadFailed { Text("Refresh failed; retained positions may be stale.").foregroundStyle(.orange) }
@@ -816,4 +823,96 @@ private struct BrokerRoomEnvironment: View {
 private struct BrokerRoomContent: View {
     let content: () -> AnyView
     var body: some View { content() }
+}
+
+private struct AquaCapacityPanel: View {
+    let account: BrokerAccountResponse
+
+    private func money(_ amount: Double?) -> String {
+        guard let amount, amount.isFinite, let currency = account.currency, !currency.isEmpty else { return "Unavailable" }
+        return MarketNumberFormat.currency(amount, code: currency)
+    }
+
+    private func row(_ label: String, _ value: String) -> some View {
+        LabeledContent(label) { Text(value).monospacedDigit().multilineTextAlignment(.trailing) }
+            .font(.callout)
+    }
+
+    @ViewBuilder
+    private func allowance(_ title: String, left: String?, limit: String?) -> some View {
+        let value = left.flatMap(Double.init)
+        let ratio = AquaCapacityDisplay.fraction(value, limit.flatMap(Double.init))
+        let tint: Color = (value ?? 1) <= 0 ? .red : ratio.map { $0 <= 0.2 ? .orange : .green } ?? .secondary
+        VStack(alignment: .leading, spacing: 5) {
+            row(title, money(value))
+            if let ratio {
+                ProgressView(value: min(1, max(0, ratio))).tint(tint)
+                Text(ratio.formatted(.percent.precision(.fractionLength(1))) + " of allowance remaining")
+                    .font(.caption).foregroundStyle(tint)
+            } else if let value, value <= 0 {
+                Text("Loss floor reached").foregroundStyle(.red)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func limits(_ cap: AquaCapacityDisplay, now: Date) -> some View {
+        row("Drawdown model", cap.rule == "STATIC" ? "Static" : "Trailing")
+        if let initial = cap.initial_balance.flatMap(Double.init) { row("Initial balance", money(initial)) }
+        if cap.daily_exempt == true {
+            row("Daily limit", "Not applicable")
+        } else {
+            if let reference = cap.daily_reference.flatMap(Double.init) { row("Daily reference", money(reference)) }
+            allowance("Daily loss allowance left", left: cap.daily_left, limit: cap.daily_allowance)
+            if let reset = AquaCapacityDisplay.instant(cap.reset_at), reset > now {
+                LabeledContent("Daily reset") { Text(timerInterval: now...reset, countsDown: true).monospacedDigit() }
+            }
+        }
+        allowance("Total loss allowance left", left: cap.total_left, limit: cap.total_allowance)
+        if let target = cap.target_balance.flatMap(Double.init), target.isFinite {
+            row("Target balance", money(target))
+            if let start = cap.initial_balance.flatMap(Double.init), let balance = account.balance,
+               let fraction = AquaCapacityDisplay.fraction(balance-start, target-start) {
+                ProgressView(value: max(0, min(1, fraction))).tint(AppTheme.gold)
+                    .accessibilityLabel("Balance progress toward target")
+            }
+        }
+        Text("Open and pending risk can reduce these buffers. Review exposure before adding risk.")
+            .font(.caption).foregroundStyle(.secondary)
+    }
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { tick in
+            let snapshot = account.brokerCurrentState
+            let live = account.isActive && account.connectionStatus == "connected" &&
+                account.accountStatus == "active" && account.connectionMode == "official_trader_api" &&
+                BrokerRoomEvidencePolicy.isFresh(observedAt: snapshot?.snapshotReceivedAt,
+                    maxAge: snapshot?.snapshotMaxAgeSeconds, providerFresh: snapshot?.snapshotFresh,
+                    stale: account.stale, now: tick.date)
+            VStack(alignment: .leading, spacing: 9) {
+                Label("Account protection", systemImage: "shield").font(.headline).foregroundStyle(AppTheme.gold)
+                row("Account", account.accountStatus?.capitalized ?? "Unknown")
+                row("Connection", account.connectionStatus?.capitalized ?? "Unverified")
+                if let model = account.propModel, !model.isEmpty { row("Program", model) }
+                Text(live ? "Broker snapshot" : "Historical only • Refresh this account to verify exposure")
+                    .font(.caption.bold()).foregroundStyle(live ? Color.green : Color.orange)
+                row("Balance", money(account.balance))
+                row("Equity", money(account.equity))
+                row("Floating P/L", money(account.unrealizedPnl))
+                if let available = account.availableFunds { row("Available funds", money(available)) }
+                if let cash = account.cashBalance { row("Cash", money(cash)) }
+                if let buyingPower = account.buyingPower { row("Buying power", money(buyingPower)) }
+                Divider()
+                if live, let cap = snapshot?.accountCapacity,
+                   cap.current(snapshot: snapshot?.snapshotReceivedAt, currency: account.currency, now: tick.date) {
+                    limits(cap, now: tick.date)
+                } else {
+                    Text("Loss capacity unavailable until both the snapshot and this account’s rules are verified.")
+                        .font(.caption).foregroundStyle(.orange)
+                }
+            }
+            .padding(14).background(Color.black.opacity(0.85), in: RoundedRectangle(cornerRadius: 14))
+            .foregroundStyle(.white)
+        }
+    }
 }

@@ -129,7 +129,14 @@ struct RossAccountEvidence: View {
                         }
                     }
                 }.refreshable { await load() }.task(id: generation) { await load() }
-            } else { ContentUnavailableView("Owner session required", systemImage: "lock") }
+            } else if !session.isCurrentSession(generation) || !EpisodeReplayAccess.permits(session.capabilityProfile) {
+                ContentUnavailableView("Owner session required", systemImage: "lock")
+            } else if !account.isActive {
+                ContentUnavailableView("Inactive account", systemImage: "link.badge.plus",
+                    description: Text("Check this account’s connection in Broker Room. Retained balances are historical."))
+            } else {
+                ContentUnavailableView("Account verification required", systemImage: "exclamationmark.shield")
+            }
         }.navigationTitle("Account evidence")
         .toolbar { Button("Refresh", systemImage: "arrow.clockwise") { Task { await load() } }.disabled(!allowed || loading) }
     }

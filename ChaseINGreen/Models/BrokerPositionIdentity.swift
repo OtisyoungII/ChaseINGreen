@@ -93,3 +93,34 @@ struct BrokerPositionIdentity: Hashable, Sendable {
         return clean?.isEmpty == false ? clean! : fallback.lowercased()
     }
 }
+
+/// Floor distances belong only to their original, unexpired account snapshot.
+struct AquaCapacityDisplay: Codable, Hashable {
+    let observed_at, expires_at, currency, rule, total_left: String
+    let total_allowance, daily_left, daily_allowance, daily_reference, reset_at: String?
+    let initial_balance, target_balance: String?
+    let daily_exempt: Bool?
+
+    static func instant(_ raw: String?) -> Date? {
+        guard let raw else { return nil }
+        let parser = ISO8601DateFormatter()
+        parser.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return parser.date(from: raw) ?? ISO8601DateFormatter().date(from: raw)
+    }
+
+    func current(snapshot: String?, currency code: String?, now: Date) -> Bool {
+        guard let observed = Self.instant(observed_at), observed == Self.instant(snapshot),
+              let expiry = Self.instant(expires_at), observed <= now, now < expiry,
+              code == currency, !currency.isEmpty, ["STATIC", "TRAILING"].contains(rule),
+              now.timeIntervalSince(observed) < (rule == "TRAILING" ? 20 : 120) else { return false }
+        if daily_exempt == true { return daily_left == nil }
+        guard let reset = Self.instant(reset_at) else { return false }
+        return now < reset
+    }
+
+    static func fraction(_ value: Double?, _ limit: Double?) -> Double? {
+        guard let value, value.isFinite, let limit, limit.isFinite, limit > 0,
+              (value / limit).isFinite else { return nil }
+        return value / limit
+    }
+}
