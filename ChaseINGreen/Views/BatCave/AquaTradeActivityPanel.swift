@@ -1658,6 +1658,7 @@ struct AquaMarketEntrySheet: View {
     let accessToken: String
     let onComplete: () async -> Void
 
+    var lockedAccount: BrokerAccountResponse? = nil
     var officialScope: OfficialManualTicketScope? = nil
     var initialManualValues: [String: String] = [:]
     @State private var initializedManualTicket = false
@@ -1727,7 +1728,10 @@ struct AquaMarketEntrySheet: View {
 
     var body: some View {
         if let scope = officialScope {
-            officialTicket(scope)
+            if let a = lockedAccount, a.id == scope.accountID, a.accountId == accountId,
+               a.brokerConnectionId.flatMap(UUID.init(uuidString:)) == scope.connectionID {
+                officialTicket(scope)
+            } else { Text("Account lock unavailable. Reopen from this account.") }
         } else {
             legacyTicket
         }
@@ -1736,6 +1740,10 @@ struct AquaMarketEntrySheet: View {
     private func officialTicket(_ scope: OfficialManualTicketScope) -> some View {
         NavigationStack {
             Form {
+                if let a = lockedAccount {
+                    Label("Locked · \(a.accountNumber ?? a.accountId) · \(a.propModel ?? "Model unavailable")", systemImage: "lock.fill").foregroundStyle(AppTheme.gold)
+                    DisclosureGroup("Balance & risk capacity") { AquaCapacityPanel(account: a) }
+                }
                 ticketMarket(scope)
                 Section("Aqua manual order ticket") {
                     LabeledContent("Account", value: accountTitle == accountId ? accountId : "\(accountTitle) · \(accountId)")

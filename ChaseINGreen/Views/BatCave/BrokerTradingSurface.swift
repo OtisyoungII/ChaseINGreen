@@ -121,7 +121,7 @@ struct BrokerTradingSurface: View {
                     accountTitle: account.displayName ?? account.accountName ?? account.accountId,
                     instrument: instrument, balanceHealth: nil, analysisPositionSize: nil,
                     accessToken: accessToken, onComplete: {},
-                    officialScope: OfficialManualTicketScope(accountID: account.id, connectionID: connection), initialManualValues: ["side": manualTicketSide])
+                    lockedAccount: account, officialScope: OfficialManualTicketScope(accountID: account.id, connectionID: connection), initialManualValues: ["side": manualTicketSide])
                     .id("ticket|\(session.sessionGeneration)|\(account.id)|\(connection)")
             } else { Text("Select an exact account and supported instrument first.").padding() }
         }

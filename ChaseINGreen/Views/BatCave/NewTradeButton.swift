@@ -48,7 +48,7 @@ private struct ExistingManualTicketRoute: View {
                 AquaMarketEntrySheet(accountId: account.accountId, accountTitle: account.displayName ?? account.accountId,
                     instrument: instrument, balanceHealth: nil, analysisPositionSize: nil,
                     accessToken: accessToken, onComplete: {},
-                    officialScope: OfficialManualTicketScope(accountID: account.id, connectionID: connection))
+                    lockedAccount: account, officialScope: OfficialManualTicketScope(accountID: account.id, connectionID: connection))
                     .id("\(session.sessionGeneration)|\(account.id)|\(connection)|\(instrument.symbol)")
             } else {
                 NavigationStack {

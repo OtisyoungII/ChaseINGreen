@@ -237,6 +237,18 @@ struct ManualPositionManagementView: View {
     private func targetRow(_ target: ManualBrokerTarget, pending: Bool, context: ManualManagementContext) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("\(target.symbol) · \(target.side) · quantity \(target.volume.text)").font(.headline)
+            if !pending {
+                TimelineView(.periodic(from: .now, by: 1)) { tick in
+                    if let seconds = AquaRosterPolicy.elapsed(openMS: target.openTime?.text,
+                        observed: AquaCapacityDisplay.instant(context.observed_at), now: tick.date) {
+                        Text("Held \(seconds)s · \(max(0,120-seconds))s to 2 min").monospacedDigit()
+                        if seconds < 120 {
+                            Text("Aqua CFD short trade. Funded profit may be removed. Evaluation eligibility may be affected. Exit if needed.")
+                                .font(.caption).foregroundStyle(.orange)
+                        }
+                    } else { Text("Broker opening time unavailable").font(.caption) }
+                }
+            }
             Text("ID \(target.id) · SL \(target.slPrice?.text ?? "not reported") · TP \(target.tpPrice?.text ?? "not reported")").font(.caption)
             if !pending {
                 Button("Edit position — Aqua position editor", systemImage: "square.and.pencil") { editorTarget = target }
@@ -422,6 +434,9 @@ struct ManualPositionManagementView: View {
             let result = try await APIService.shared.manualManagementContext(account: account.id, connection: connection, accessToken: accessToken, interactive: true)
             guard current(g,s), ManualPositionManagementPolicy.accepts(account: account.id, connection: connection,
                 responseAccount: result.canonical_account, responseConnection: result.connection, generation: s, currentGeneration: session.sessionGeneration) else { return }
+            guard result.native_account == account.accountNumber else {
+                context = nil; message = "Broker account number mismatch. Refresh this connection."; return
+            }
             context = result; message = nil
             if let pending = result.unresolved.first {
                 unresolved = pending

@@ -63,6 +63,7 @@ struct ManagementNumber: Decodable {
     }
 }
 struct ManualBrokerTarget: Decodable, Identifiable {
+    let openTime: ManagementNumber?
     let id: String
     let symbol: String
     let side: String

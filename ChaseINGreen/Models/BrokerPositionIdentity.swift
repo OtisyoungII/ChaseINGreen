@@ -126,3 +126,20 @@ struct AquaCapacityDisplay: Codable, Hashable {
         return value / limit
     }
 }
+
+enum AquaRosterPolicy {
+    static func selectable(active: Bool, states: [String?]) -> Bool {
+        active && !states.compactMap { $0?.lowercased() }.contains { value in
+            ["fail", "pass", "archiv", "revok", "inactive", "disabled", "suspend", "closed", "expired", "blocked"].contains { value.contains($0) }
+        }
+    }
+
+    // MatchTrader position openTime is UTC epoch milliseconds. No fallback to ingestion time.
+    static func elapsed(openMS: String?, observed: Date?, now: Date) -> Int? {
+        guard let raw = openMS, raw.count == 13, let ms = Int64(raw), ms > 0,
+              let observed, observed <= now else { return nil }
+        let opened = Date(timeIntervalSince1970: Double(ms) / 1000)
+        guard opened <= observed else { return nil }
+        return Int(now.timeIntervalSince(opened))
+    }
+}

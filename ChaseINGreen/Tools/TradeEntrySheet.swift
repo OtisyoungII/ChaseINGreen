@@ -245,9 +245,8 @@ struct TradeEntrySheet: View {
                    let raw = account.brokerConnectionId, let connection = UUID(uuidString: raw), let accessToken {
                     AquaMarketEntrySheet(accountId: account.accountId, accountTitle: account.displayName ?? account.accountId,
                         instrument: instrument, balanceHealth: nil, analysisPositionSize: nil, accessToken: accessToken,
-                        onComplete: {}, officialScope: OfficialManualTicketScope(accountID: account.id, connectionID: connection),
-                        initialManualValues: ["side": draft.direction == .long ? "BUY" : "SELL", "quantity": draft.quantityText,
-                            "stop": draft.stopLossText, "target": draft.takeProfitText])
+                        onComplete: {}, lockedAccount: account, officialScope: OfficialManualTicketScope(accountID: account.id, connectionID: connection),
+                        initialManualValues: ["side": draft.direction == .long ? "BUY" : "SELL"])
                         .id("\(account.id)|\(connection)")
                 }
             }

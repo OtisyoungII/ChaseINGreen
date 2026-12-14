@@ -36,3 +36,26 @@ final class AquaCapacityDisplayTests: XCTestCase {
         XCTAssertFalse(try usable("inf", after: 1))
     }
 }
+
+final class AquaRosterTests: XCTestCase {
+    func testInactiveEvenWithActiveParticipation() {
+        for status in ["FAILED", "passed", "archived", "revoked", "inactive", "disabled"] {
+            XCTAssertFalse(AquaRosterPolicy.selectable(active: true, states: ["active", status]))
+        }
+        XCTAssertFalse(AquaRosterPolicy.selectable(active: false, states: ["active"]))
+        XCTAssertTrue(AquaRosterPolicy.selectable(active: true, states: ["active", nil]))
+    }
+
+    func testBrokerClock() {
+        let epoch = Date(timeIntervalSince1970: 1_800_000_000)
+        let raw = "1800000000000"
+        for seconds in [0, 119, 120, 121] {
+            XCTAssertEqual(AquaRosterPolicy.elapsed(openMS: raw, observed: epoch,
+                now: epoch.addingTimeInterval(Double(seconds))), seconds)
+        }
+        for invalid in [nil, "1800000000", "1800000000001", "unavailable"] {
+            XCTAssertNil(AquaRosterPolicy.elapsed(openMS: invalid, observed: epoch, now: epoch))
+        }
+        XCTAssertNil(AquaRosterPolicy.elapsed(openMS: raw, observed: nil, now: epoch))
+    }
+}

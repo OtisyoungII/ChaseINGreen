@@ -1,4 +1,5 @@
 import SwiftUI
+import CryptoKit
 
 /// Native translation of brokers-room.html. One persistent surface per provider;
 /// entering changes that surface's geometry rather than navigating to a copy.
@@ -16,6 +17,16 @@ struct BrokerRoomView: View {
     @State private var roomVisible = false
     @State private var accounts: [BrokerAccountResponse] = []
     @State private var positions: [LoggedTradeResponse] = []
+    @State private var favorites: Set<String> = []
+    private var aquaKey: String { "aqua.selection.v1." + ownerScope }
+    private func bindingKey(_ a: BrokerAccountResponse) -> String {
+        let fields = [ownerScope, a.id.uuidString, a.accountNumber ?? "", a.accountId, a.brokerConnectionId ?? ""]
+        return Data(SHA256.hash(data: Data(fields.joined(separator: "\u{0}").utf8))).base64EncodedString()
+    }
+    private func activeAqua(_ a: BrokerAccountResponse) -> Bool {
+        eligible(a, provider: "aqua") && AquaRosterPolicy.selectable(active: a.isActive,
+            states: [a.accountStatus, a.connectionStatus, a.workspaceState, a.participationState])
+    }
     @State private var selectedAccounts: [String: UUID] = [:]
     @State private var syncingAccountID: UUID?
     @State private var syncMessages: [UUID: String] = [:]
@@ -160,6 +171,7 @@ struct BrokerRoomView: View {
         .task(id: "\(session.sessionGeneration):\(scenePhase):\(roomVisible):\(expanded):\(broker.rawValue):\(selectedAccounts[broker.rawValue]?.uuidString ?? "none")") {
             if loadedSessionGeneration != session.sessionGeneration {
                 accounts = []; positions = []; selectedAccounts = [:]
+                favorites = Set(UserDefaults.standard.stringArray(forKey: aquaKey + ".favorites") ?? [])
                 groups = WorkspaceAccountGroups.read(owner: ownerScope); selectedGroup = "All groups"; accountFilter = .active
                 selectedInstruments = [:]; selectedTimeframes = [:]
                 organizingAccount = nil; archiveAccount = nil
@@ -314,18 +326,46 @@ struct BrokerRoomView: View {
             Text("Crypto connection only. Equities, options and the total Robinhood portfolio are not covered. Empty crypto holdings do not mean your investment portfolio is empty.")
                 .font(.callout).foregroundStyle(.white.opacity(0.75))
         }
-        accountFilters
+        if item == .aqua {
+            let history = accounts.filter { item.matches($0.broker) && !activeAqua($0) }
+            if !history.isEmpty {
+                DisclosureGroup("History & inactive (\(history.count))") {
+                    ForEach(history) { row in
+                        LabeledContent(row.accountNumber ?? row.accountId, value: row.accountStatus ?? "Unavailable")
+                    }
+                }
+            }
+        } else { accountFilters }
         let list = brokerAccounts(item)
         if list.isEmpty && loaded {
-            Text("No accounts in this view. Use All to review saved records or connect an account below.").font(.callout)
+            Text(item == .aqua ? "No active Aqua accounts in this session." : "No accounts in this view. Use All to review saved records or connect an account below.").font(.callout)
         }
         if !list.isEmpty {
-            Picker("Account", selection: Binding<UUID?>(get: { selectedAccounts[item.rawValue] }, set: { selectedAccounts[item.rawValue] = $0; requiresAccountChoice.insert(item.rawValue) })) {
+            Picker("Account", selection: Binding<UUID?>(get: { selectedAccounts[item.rawValue] }, set: { id in
+                if item == .aqua {
+                    let key = list.first(where: { $0.id == id }).map(bindingKey)
+                    UserDefaults.standard.set(key, forKey: aquaKey)
+                }
+                selectedAccounts[item.rawValue] = id
+                requiresAccountChoice.insert(item.rawValue) })) {
                 Text("Choose an account").tag(UUID?.none)
-                ForEach(list) { account in Text(accountName(account)).tag(Optional(account.id)) }
+                ForEach(list) { account in Text((item == .aqua && favorites.contains(bindingKey(account)) ? "★ " : "") + accountName(account)).tag(Optional(account.id)) }
             }.tint(broker.accent)
         }
+        if item == .aqua, !list.isEmpty, ManualPositionManagementPolicy.permits(session.capabilityProfile) {
+            AquaExposureOverview(rows: list, token: accessToken)
+                .id([String(session.sessionGeneration)] + list.map(bindingKey).sorted())
+        }
         if let account = list.first(where: { $0.id == selectedAccounts[item.rawValue] }) {
+            if item == .aqua {
+                let key = bindingKey(account)
+                Button {
+                    if !favorites.insert(key).inserted { favorites.remove(key) }
+                    UserDefaults.standard.set(Array(favorites), forKey: aquaKey + ".favorites")
+                } label: {
+                    Label(account.accountNumber ?? account.accountId, systemImage: favorites.contains(key) ? "star.fill" : "star")
+                }.tint(AppTheme.gold)
+            }
             if EpisodeReplayAccess.permits(session.capabilityProfile),
                let connection = account.brokerConnectionId.flatMap(UUID.init(uuidString:)) {
                 NavigationLink("Execution diagnostics") {
@@ -508,6 +548,7 @@ struct BrokerRoomView: View {
         return date?.formatted(date: .abbreviated, time: .standard) ?? "Unavailable"
     }
     private func accountName(_ account: BrokerAccountResponse) -> String {
+        if RoomBroker.aqua.matches(account.broker) { return [account.accountNumber ?? account.accountId, account.propModel].compactMap { $0 }.joined(separator: " · ") }
         let name = account.displayName ?? account.accountName ?? account.accountTitle ?? account.connectionName ?? "Account"
         if account.broker.lowercased() == "ibkr" {
             return BrokerPositionPresentation.ibkrAccountLabel(alias: account.displayName,
@@ -526,7 +567,16 @@ struct BrokerRoomView: View {
             active: account.isActive, status: account.accountStatus, participation: account.participationState)
     }
     private func brokerAccounts(_ item: RoomBroker) -> [BrokerAccountResponse] {
-        visibleAccounts.filter { item.matches($0.broker) }
+        if item == .aqua {
+            let candidates = accounts.filter { item.matches($0.broker) && activeAqua($0) }
+            let byID = Dictionary(grouping: candidates, by: { $0.id })
+            let rows = candidates.filter { byID[$0.id]?.count == 1 }
+            return rows.sorted {
+                let a = favorites.contains(bindingKey($0)), b = favorites.contains(bindingKey($1))
+                return a != b ? a : $0.accountId < $1.accountId
+            }
+        }
+        return visibleAccounts.filter { item.matches($0.broker) }
     }
     private var visibleAccounts: [BrokerAccountResponse] {
         let unique = WorkspaceAccountPolicy.uniqueIndices(ids: accounts.map { $0.id.uuidString }, verifiedKeys: accounts.map(\.verifiedIdentityKey)).map { accounts[$0] }
@@ -720,6 +770,7 @@ struct BrokerRoomView: View {
         do {
             let result = try await AppRefreshCoordinator.shared.brokerAccounts(accessToken: accessToken, force: force, includeInactive: true)
             guard session.isCurrentSession(generation), permitted else { return }
+            let hadHint = initialAccountID != nil && initialProvider.map(BrokerRoomContextPolicy.provider) == "aqua" && !appliedInitialHint
             accounts = result; loaded = true; error = nil; lastRead = Date()
             if !appliedInitialHint {
                 appliedInitialHint = true
@@ -733,6 +784,20 @@ struct BrokerRoomView: View {
                 }
             }
             for item in brokers {
+                if item == .aqua {
+                    let list = brokerAccounts(item)
+                    if hadHint {
+                        let hinted = list.first { $0.id == initialAccountID }
+                        UserDefaults.standard.set(hinted.map(bindingKey), forKey: aquaKey)
+                        selectedAccounts[item.rawValue] = hinted?.id
+                    } else if let key = UserDefaults.standard.string(forKey: aquaKey) {
+                        let matches = list.filter { bindingKey($0) == key }
+                        selectedAccounts[item.rawValue] = matches.count == 1 ? matches.first?.id : nil
+                    } else {
+                        selectedAccounts[item.rawValue] = nil
+                    }
+                    continue
+                }
                 let prior = selectedAccounts[item.rawValue]
                 let available = brokerAccounts(item).filter { eligible($0, provider: item.rawValue) }.map(\.id)
                 if prior != nil { requiresAccountChoice.insert(item.rawValue) }
@@ -825,7 +890,7 @@ private struct BrokerRoomContent: View {
     var body: some View { content() }
 }
 
-private struct AquaCapacityPanel: View {
+struct AquaCapacityPanel: View {
     let account: BrokerAccountResponse
 
     private func money(_ amount: Double?) -> String {
@@ -907,10 +972,10 @@ private struct AquaCapacityPanel: View {
                     stale: account.stale, now: now)
             VStack(alignment: .leading, spacing: 9) {
                 Label("AquaFunded · Account capacity", systemImage: "shield").font(.headline).foregroundStyle(AppTheme.gold)
-                row("Account", account.accountNumber.flatMap { $0.isEmpty ? nil : "•••• " + String($0.suffix(4)) } ?? account.preferredDisplayName)
+                row("Account", account.accountNumber ?? account.accountId)
                 row("Status", account.accountStatus?.capitalized ?? "Unknown")
                 row("Connection", account.connectionStatus?.capitalized ?? "Unverified")
-                if let model = account.propModel, !model.isEmpty { row("Program", model) }
+                row("Program", account.propModel ?? "Unavailable")
                 if let received {
                     row("Snapshot", received.formatted(date: .abbreviated, time: .standard))
                 }
@@ -939,5 +1004,67 @@ private struct AquaCapacityPanel: View {
             .overlay(RoundedRectangle(cornerRadius: 14).stroke(AppTheme.gold.opacity(0.55)))
             .foregroundStyle(.white)
         }
+    }
+}
+
+
+/// User-initiated, sequential reads only. No account switching, previews or mutation calls.
+private struct AquaExposureOverview: View {
+    let rows: [BrokerAccountResponse]
+    let token: String
+    @ObservedObject private var session = AuthSessionCoordinator.shared
+    @Environment(\.scenePhase) private var phase
+    @State private var reads: [UUID: ManualManagementContext] = [:]
+    @State private var failed: Set<UUID> = []
+    @State private var request: UUID?
+    @State private var expanded = false
+
+    var body: some View {
+        DisclosureGroup("Positions & pending orders · all active accounts", isExpanded: $expanded) {
+            Button(request == nil ? "Read broker exposure" : "Reading…") {
+                reads.removeAll(); failed.removeAll(); request = UUID()
+            }.disabled(request != nil || phase != .active)
+            ForEach(rows) { account in
+                VStack(alignment: .leading) {
+                    Text(account.accountNumber ?? account.accountId).foregroundStyle(AppTheme.gold)
+                    if let read = reads[account.id] {
+                        Text("Snapshot · " + read.observed_at).font(.caption)
+                        if read.positions.isEmpty && read.pending.isEmpty { Text("None in this snapshot") }
+                        ForEach(read.positions) { item in entry("Open", item) }
+                        ForEach(read.pending) { item in entry("Pending", item) }
+                    } else {
+                        Text(failed.contains(account.id) ? "Unavailable · verify this account connection" : "Not read")
+                    }
+                }.frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .onChange(of: expanded) { _, open in if !open { request = nil } }
+        .onChange(of: phase) { _, state in if state != .active { request = nil; reads = [:] } }
+        .task(id: request) {
+            guard let run = request else { return }
+            let generation = session.sessionGeneration
+            defer { if run == request { request = nil } }
+            for row in rows {
+                guard current(generation, run) else { return }
+                guard let connection = row.brokerConnectionId.flatMap(UUID.init(uuidString:)),
+                      let number = row.accountNumber, !number.isEmpty else { failed.insert(row.id); continue }
+                do {
+                    let read = try await APIService.shared.manualManagementContext(account: row.id, connection: connection, accessToken: token)
+                    guard current(generation, run) else { return }
+                    guard read.native_account == number, UUID(uuidString: read.canonical_account) == row.id,
+                          UUID(uuidString: read.connection) == connection else { failed.insert(row.id); continue }
+                    reads[row.id] = read
+                } catch { if current(generation, run) { failed.insert(row.id) } }
+            }
+        }
+    }
+
+    private func current(_ generation: UInt64, _ run: UUID) -> Bool {
+        !Task.isCancelled && request == run && expanded && phase == .active &&
+            session.isCurrentSession(generation) && ManualPositionManagementPolicy.permits(session.capabilityProfile)
+    }
+
+    private func entry(_ kind: String, _ item: ManualBrokerTarget) -> some View {
+        Text("\(kind) · \(item.symbol) · \(item.side) · \(item.volume.text)").font(.callout)
     }
 }
