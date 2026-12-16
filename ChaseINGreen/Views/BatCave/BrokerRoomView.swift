@@ -321,7 +321,7 @@ struct BrokerRoomView: View {
             Text("No accounts in this view. Use All to review saved records or connect an account below.").font(.callout)
         }
         if !list.isEmpty {
-            Picker("Account", selection: Binding<UUID?>(get: { selectedAccounts[item.rawValue] }, set: { selectedAccounts[item.rawValue] = $0; requiresAccountChoice.insert(item.rawValue) })) {
+            Picker("Account", selection: Binding<UUID?>(get: { selectedAccounts[item.rawValue] }, set: { chooseAccount($0, for: item) })) {
                 Text("Choose an account").tag(UUID?.none)
                 ForEach(list) { account in Text(accountName(account)).tag(Optional(account.id)) }
             }.tint(broker.accent)
@@ -525,9 +525,25 @@ struct BrokerRoomView: View {
         }
         return name
     }
+    private var aquaChoiceKey: String { "brokerRoom.aqua.v1." + ownerScope }
+
+    private func identityForAqua(_ account: BrokerAccountResponse) -> AquaSelection.Identity {
+        .init(id: account.id, connection: account.brokerConnectionId, number: account.accountNumber)
+    }
+
+    private func chooseAccount(_ id: UUID?, for item: RoomBroker) {
+        requiresAccountChoice.insert(item.rawValue)
+        selectedAccounts[item.rawValue] = id
+        guard item == .aqua else { return }
+        let matches = accounts.filter { $0.id == id && eligible($0, provider: item.rawValue) }
+        let saved = matches.count == 1 ? matches.first.flatMap { identityForAqua($0).fingerprint } : nil
+        UserDefaults.standard.set(saved, forKey: aquaChoiceKey)
+    }
+
     private func eligible(_ account: BrokerAccountResponse, provider: String) -> Bool {
         // ownerScope hashes the authenticated subject; raw owner IDs hash identically.
-        BrokerRoomContextPolicy.eligible(owner: APIRefreshKey.ownerScope(accessToken: account.userId),
+        if provider == "aqua" && AquaSelection.historical(account.accountStatus) { return false }
+        return BrokerRoomContextPolicy.eligible(owner: APIRefreshKey.ownerScope(accessToken: account.userId),
             expectedOwner: ownerScope, provider: account.broker, expectedProvider: provider,
             active: account.isActive, status: account.accountStatus, participation: account.participationState)
     }
@@ -537,7 +553,10 @@ struct BrokerRoomView: View {
     private var visibleAccounts: [BrokerAccountResponse] {
         let unique = WorkspaceAccountPolicy.uniqueIndices(ids: accounts.map { $0.id.uuidString }, verifiedKeys: accounts.map(\.verifiedIdentityKey)).map { accounts[$0] }
         return unique.filter { account in
-            WorkspaceAccountPolicy.visible(filter: accountFilter, active: account.isActive,
+            if RoomBroker.aqua.matches(account.broker), AquaSelection.historical(account.accountStatus) {
+                return accountFilter != .active && (selectedGroup == "All groups" || groups[account.id.uuidString] == selectedGroup)
+            }
+            return WorkspaceAccountPolicy.visible(filter: accountFilter, active: account.isActive,
                 status: account.accountStatus, participation: account.participationState,
                 manual: manual(account), connected: !["UNRESOLVED", "UNAVAILABLE"].contains(account.workspaceState ?? "") && (account.brokerConnectionId != nil || account.workspaceState == "BOUND"))
                 && (selectedGroup == "All groups" || groups[account.id.uuidString] == selectedGroup)
@@ -738,18 +757,36 @@ struct BrokerRoomView: View {
             let result = try await AppRefreshCoordinator.shared.brokerAccounts(accessToken: accessToken, force: force, includeInactive: true)
             guard session.isCurrentSession(generation), permitted else { return }
             accounts = result; loaded = true; error = nil; lastRead = Date()
+            let hasExplicitAquaRoute = !appliedInitialHint && initialAccountID != nil &&
+                initialProvider.map { BrokerRoomContextPolicy.provider($0) == "aqua" } == true
             if !appliedInitialHint {
                 appliedInitialHint = true
                 if let provider = initialProvider, let id = initialAccountID,
                    let item = brokers.first(where: { BrokerRoomContextPolicy.provider($0.rawValue) == BrokerRoomContextPolicy.provider(provider) }) {
                     requiresAccountChoice.insert(item.rawValue)
                     if let account = accounts.first(where: { $0.id == id }), eligible(account, provider: item.rawValue) {
-                        selectedAccounts[item.rawValue] = id
+                        chooseAccount(id, for: item)
                         selected = brokers.firstIndex(of: item) ?? selected
                     }
                 }
             }
             for item in brokers {
+                if item == .aqua {
+                    let roster = accounts.filter {
+                        eligible($0, provider: item.rawValue) && !manual($0) &&
+                        !["UNRESOLVED", "UNAVAILABLE"].contains($0.workspaceState ?? "")
+                    }.map { identityForAqua($0) }
+                    let preference = UserDefaults.standard.string(forKey: aquaChoiceKey)
+                    let restored = AquaSelection.resolve(preference, in: roster)
+                    let prior = selectedAccounts[item.rawValue]
+                    let conflict = (hasExplicitAquaRoute && restored != initialAccountID)
+                        || (prior != nil && prior != restored)
+                    if conflict || (preference != nil && restored == nil) {
+                        UserDefaults.standard.removeObject(forKey: aquaChoiceKey)
+                    }
+                    selectedAccounts[item.rawValue] = conflict ? nil : restored
+                    continue
+                }
                 let prior = selectedAccounts[item.rawValue]
                 let available = brokerAccounts(item).filter { eligible($0, provider: item.rawValue) }.map(\.id)
                 if prior != nil { requiresAccountChoice.insert(item.rawValue) }

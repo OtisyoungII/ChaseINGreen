@@ -55,3 +55,12 @@ enum ManualAccountSaveState: Equatable {
             : "Account saved, but refresh could not be verified. Retry refresh; do not create another account."
     }
 }
+
+/// A discovery symbol is a request for one broker instrument. Never map aliases or futures to spot.
+enum TicketCatalogPolicy {
+    static func permits(request: String?, selected: String, catalog: [String]) -> Bool {
+        guard !selected.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              request == nil || request == selected else { return false }
+        return catalog.lazy.filter { $0 == selected }.prefix(2).count == 1
+    }
+}

@@ -508,6 +508,8 @@ struct MatchTraderInstrumentsResponse: Codable {
     let broker: String?
     let provider: String?
     let accountId: String?
+    var canonicalAccountID: UUID? = nil
+    var connectionID: UUID? = nil
     let count: Int?
     let instruments: [MatchTraderInstrument]?
     let headline: String?
@@ -519,6 +521,8 @@ struct MatchTraderInstrumentsResponse: Codable {
         case broker
         case provider
         case accountId = "account_id"
+        case canonicalAccountID = "canonical_account_id"
+        case connectionID = "connection_id"
         case count
         case instruments
         case headline

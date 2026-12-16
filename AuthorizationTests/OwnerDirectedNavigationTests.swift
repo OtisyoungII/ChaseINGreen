@@ -44,12 +44,22 @@ extension OwnerDirectedNavigationTests {
         XCTAssertTrue(discovery.contains("accountKey: account?.id.uuidString"))
         XCTAssertTrue(chart.contains("NewTradeButton(accessToken: accessToken, accountID: accountKey.flatMap(UUID.init(uuidString:)), symbol: tradeSymbol)"))
         XCTAssertTrue(ticket.contains("ManualPositionManagementPolicy.permits"))
-        XCTAssertTrue(ticket.contains("instruments.contains(where: { $0.symbol == initialSymbol })"))
+        XCTAssertTrue(ticket.contains("TicketCatalogPolicy.permits(request: initialSymbol"))
         XCTAssertTrue(ticket.contains("OfficialManualTicketScope(accountID: account.id, connectionID: connection)"))
         XCTAssertTrue(discovery.contains("ManualPositionManagementView(account: account, connection: connection"))
         for text in [home, discovery, try source("BatCave/RossCards.swift")] {
             XCTAssertNil(text.range(of: "(?i)Ross (Scanner|Cameron|V2)|localhost|127\\.0\\.0\\.1", options: .regularExpression))
         }
+    }
+
+    func testTicketRequiresExactUniqueInstrument() {
+        let accepts = TicketCatalogPolicy.permits
+        XCTAssertTrue(accepts("SKM", "SKM", ["SKM", "SKM.US"]))
+        XCTAssertFalse(accepts("SKM", "SKM", ["SKM", "SKM"]))
+        XCTAssertFalse(accepts("SKM", "SKM", ["SKM.US"]))
+        XCTAssertFalse(accepts("GC=F", "XAUUSD", ["XAUUSD"]))
+        XCTAssertFalse(accepts("SKM", "SKM", []))
+        XCTAssertTrue(accepts(nil, "XAUUSD", ["XAUUSD"]))
     }
 
     func testExitReviewRequiresExactScopeAndObservedCheckpoint() throws {

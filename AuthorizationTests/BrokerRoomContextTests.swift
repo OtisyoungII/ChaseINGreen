@@ -67,3 +67,28 @@ final class BrokerRoomContextTests: XCTestCase {
     }
 
 }
+
+extension BrokerRoomContextTests {
+    func testAquaSelectionRequiresSameBinding() {
+        let id = UUID(), connection = UUID().uuidString
+        let a = AquaSelection.Identity(id: id, connection: connection, number: "323286")
+        let b = AquaSelection.Identity(id: UUID(), connection: connection, number: "323285")
+        let changed = AquaSelection.Identity(id: id, connection: UUID().uuidString, number: a.number)
+        let rebound = AquaSelection.Identity(id: id, connection: connection, number: b.number)
+        XCTAssertEqual(AquaSelection.resolve(a.fingerprint, in: [b,a]), id)
+        for roster in [[b], [changed], [rebound], [a,a], [a,rebound], []] {
+            XCTAssertNil(AquaSelection.resolve(a.fingerprint, in: roster))
+        }
+        XCTAssertNil(AquaSelection.resolve(nil, in: [a]))
+        XCTAssertNil(AquaSelection.Identity(id: id, connection: nil, number: a.number).fingerprint)
+    }
+}
+
+extension BrokerRoomContextTests {
+    func testAquaHistoryIsNotActive() {
+        for status in ["Failed", " PASSED ", "archived", "revoked", "terminated"] {
+            XCTAssertTrue(AquaSelection.historical(status))
+        }
+        XCTAssertFalse(AquaSelection.historical("Active"))
+    }
+}

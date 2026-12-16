@@ -38,7 +38,12 @@ private struct ExistingManualTicketRoute: View {
     @State private var busy = false
     @State private var message: String?
     private var account: BrokerAccountResponse? { accounts.first { $0.id == accountID } }
-    private var instrument: MatchTraderInstrument? { instruments.first { $0.symbol == selectedSymbol } }
+    private var instrument: MatchTraderInstrument? {
+        guard let account, loadedInstrumentAccountID == account.id, let selectedSymbol,
+              TicketCatalogPolicy.permits(request: initialSymbol, selected: selectedSymbol,
+                                          catalog: instruments.map(\.symbol)) else { return nil }
+        return instruments.first { $0.symbol == selectedSymbol }
+    }
     var body: some View {
         Group {
             if !ManualPositionManagementPolicy.permits(session.capabilityProfile) {
@@ -58,10 +63,19 @@ private struct ExistingManualTicketRoute: View {
                                 Text("Choose account").tag(UUID?.none)
                                 ForEach(accounts) { a in Text("\(a.displayName ?? "Aqua") · \(a.accountId)").tag(Optional(a.id)) }
                             }
-                            Picker("Instrument", selection: $selectedSymbol) {
-                                Text("Choose instrument").tag(String?.none)
-                                ForEach(instruments) { i in Text(i.displayName ?? i.symbol).tag(Optional(i.symbol)) }
-                            }.disabled(account == nil || busy)
+                            if let initialSymbol {
+                                LabeledContent("Requested instrument", value: initialSymbol)
+                                if account == nil {
+                                    Text("Choose an account to check this exact symbol.").font(.caption)
+                                } else if instrument != nil {
+                                    Label("Matched in this account’s catalog", systemImage: "checkmark.circle")
+                                }
+                            } else {
+                                Picker("Instrument", selection: $selectedSymbol) {
+                                    Text("Choose instrument").tag(String?.none)
+                                    ForEach(instruments) { i in Text(i.displayName ?? i.symbol).tag(Optional(i.symbol)) }
+                                }.disabled(account == nil || busy)
+                            }
                             if busy { ProgressView("Reading account instruments…") }
                             if let message { Text(message).foregroundStyle(.orange) }
                             Button("Open order ticket") { opened = true }
@@ -92,21 +106,34 @@ private struct ExistingManualTicketRoute: View {
             // SwiftUI may restart a task after a temporary presentation interruption.
             // Do not replace an already resolved ticket for the same account.
             if loadedInstrumentAccountID == accountID, !instruments.isEmpty { return }
-            opened = false; instruments = []; selectedSymbol = nil
+            opened = false; instruments = []; selectedSymbol = nil; loadedInstrumentAccountID = nil; busy = false
             guard let account, let connection = account.brokerConnectionId else { return }
             let id = account.id, generation = session.sessionGeneration
-            busy = true
+            busy = true; message = nil
             defer { if accountID == id { busy = false } }
             do {
                 let result = try await APIService.shared.fetchMatchTraderInstruments(accountId: account.accountId,
                     accessToken: accessToken, forceRefresh: false, canonicalAccountID: id, connectionID: connection)
                 guard !Task.isCancelled, accountID == id, session.isCurrentSession(generation) else { return }
+                guard result.success == true, result.accountId == account.accountId,
+                      result.canonicalAccountID == id, let expectedConnection = UUID(uuidString: connection),
+                      result.connectionID == expectedConnection else {
+                    message = "The catalog could not be verified for this account."
+                    return
+                }
                 instruments = result.instruments ?? []
                 loadedInstrumentAccountID = id
-                if let initialSymbol, instruments.contains(where: { $0.symbol == initialSymbol }) {
-                    selectedSymbol = initialSymbol; opened = initialAccountID == id
+                if instruments.isEmpty {
+                    message = "This account’s instrument catalog is unavailable."
+                } else if let initialSymbol {
+                    guard TicketCatalogPolicy.permits(request: initialSymbol, selected: initialSymbol,
+                                                      catalog: instruments.map(\.symbol)) else {
+                        message = "No unique match for \(initialSymbol) in this account. Choose another account or return to Discover."
+                        return
+                    }
+                    selectedSymbol = initialSymbol
+                    opened = initialAccountID == id
                 }
-                message = instruments.isEmpty ? "This account's instrument catalog is unavailable. Existing positions and connections are unchanged." : nil
             } catch {
                 guard !Task.isCancelled, accountID == id else { return }
                 message = "Account-specific instrument read failed. No account or instrument was substituted."

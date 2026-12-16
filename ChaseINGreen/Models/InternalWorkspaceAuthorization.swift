@@ -152,3 +152,33 @@ enum BrokerRoomContextPolicy {
         return !requiresChoice && available.count == 1 ? available.first : nil
     }
 }
+
+import CryptoKit
+
+/// A preference only. Always compare against the authenticated active roster.
+enum AquaSelection {
+    static func historical(_ status: String?) -> Bool {
+        ["passed", "archived", "failed", "historical", "revoked", "terminated", "expired",
+         "deleted", "disabled", "closed"].contains(status?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? "")
+    }
+
+    struct Identity {
+        let id: UUID
+        let connection: String?
+        let number: String?
+        var fingerprint: String? {
+            guard let connection, let uuid = UUID(uuidString: connection),
+                  let number, !number.isEmpty, number.allSatisfy({ $0.isASCII && $0.isNumber }) else { return nil }
+            let bytes = Data("\(id.uuidString)|\(uuid.uuidString)|\(number)".utf8)
+            return Data(SHA256.hash(data: bytes)).base64EncodedString()
+        }
+    }
+
+    static func resolve(_ preference: String?, in roster: [Identity]) -> UUID? {
+        guard let preference else { return nil }
+        let matches = roster.filter { $0.fingerprint == preference }
+        guard matches.count == 1, let match = matches.first,
+              roster.filter({ $0.id == match.id }).count == 1 else { return nil }
+        return match.id
+    }
+}
