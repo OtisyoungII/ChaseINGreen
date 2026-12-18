@@ -1050,22 +1050,19 @@ internal class ChaseModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
-    private suspend fun loadAccounts(token: String) = coroutineScope {
+    private suspend fun loadAccounts(token: String) {
         val started = elapsed()
-        launch {
-            val generation = ++rosterGeneration
-            val rows = optionalRead { api.brokerAccounts(token, includeInactive = true) }
-            if (generation != rosterGeneration) return@launch
-            brokers = rows
-            if (rows != null) recheckBinding.removeAll { key ->
-                resolveSelection(rows, key)?.aquaEligible(customer?.userId) == true
-            }
-            if (brokers != null) {
-                accountsAt = elapsed()
-                metric("accounts", started)
-            } else message = "Broker accounts unavailable. Refresh to retry."
+        val generation = ++rosterGeneration
+        val rows = optionalRead { api.brokerAccounts(token, includeInactive = true) }
+        if (generation != rosterGeneration) return
+        brokers = rows
+        if (rows != null) recheckBinding.removeAll { key ->
+            resolveSelection(rows, key)?.aquaEligible(customer?.userId) == true
         }
-        Unit
+        if (brokers != null) {
+            accountsAt = elapsed()
+            metric("accounts", started)
+        } else message = "Broker accounts unavailable. Refresh to retry."
     }
 
     private fun clear() {

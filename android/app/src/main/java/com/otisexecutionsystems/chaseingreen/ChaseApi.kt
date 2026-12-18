@@ -307,9 +307,9 @@ internal class ChaseApi {
             JSONObject().put("participation_state", state).toString())
     }
 
-    suspend fun brokerAccounts(token: String, includeInactive: Boolean = false): List<BrokerAccount> {
+    suspend fun brokerAccounts(token: String, includeInactive: Boolean = false): List<BrokerAccount> = withContext(Dispatchers.Default) {
         val array = JSONArray(get("/broker-accounts?include_inactive=$includeInactive", token))
-        return (0 until array.length()).map { index ->
+        (0 until array.length()).map { index ->
             val item = array.getJSONObject(index)
             val state = item.optJSONObject("broker_current_state")
             val sync = item.text("last_successful_sync") ?: state?.text("snapshot_received_at")
@@ -347,9 +347,9 @@ internal class ChaseApi {
         }
     }
 
-    suspend fun openTrades(token: String): List<OpenTrade> {
+    suspend fun openTrades(token: String): List<OpenTrade> = withContext(Dispatchers.Default) {
         val rows = JSONArray(get("/trades/open", token))
-        return (0 until minOf(rows.length(), 100)).mapNotNull { index ->
+        (0 until rows.length()).mapNotNull { index ->
             val item = rows.optJSONObject(index) ?: return@mapNotNull null
             OpenTrade(item.text("id") ?: return@mapNotNull null,
                 item.text("symbol") ?: return@mapNotNull null,

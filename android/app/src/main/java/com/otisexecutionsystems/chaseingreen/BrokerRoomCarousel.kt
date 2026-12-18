@@ -12,7 +12,6 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.geometry.*
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.*
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.zIndex
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.semantics.*
@@ -209,7 +208,7 @@ internal fun BrokerRoomCarousel(model: ChaseModel, navigate: (ChaseDestination) 
                     val front = selected == index
                     val offset = Math.floorMod(index - selected + 2, 4) - 2
                     val inside = expanded && front
-                    val shape = remember { RoundedCornerShape(25.dp) }
+                    val cardShape = remember { RoundedCornerShape(25.dp) }
                     var filter by remember { mutableStateOf(RoomFilter.Active) }
                     var reviewKey by remember { mutableStateOf(entering?.takeIf { room.matches(it.broker) }) }
                     LaunchedEffect(model.selectedBroker) {
@@ -232,6 +231,11 @@ internal fun BrokerRoomCarousel(model: ChaseModel, navigate: (ChaseDestination) 
                     Column(Modifier.zIndex(if (front) 5f else 1f)
                         .width(if (inside) w - 24.dp else cardWidth).fillMaxHeight()
                         .graphicsLayer {
+                            // Reuse the rendered surface as it rotates. Expanded content scrolls normally.
+                            compositingStrategy = if (inside) CompositingStrategy.Auto else CompositingStrategy.Offscreen
+                            shadowElevation = 16.dp.toPx()
+                            this.shape = cardShape
+                            clip = true
                             val step = ((index - rotation.value + 2f) % 4f + 4f) % 4f - 2f
                             val distance = abs(step).coerceAtMost(1f)
                             transformOrigin = TransformOrigin(.5f, 1f)
@@ -245,12 +249,11 @@ internal fun BrokerRoomCarousel(model: ChaseModel, navigate: (ChaseDestination) 
                             alpha = (2f - abs(step)).coerceIn(0f,1f) * (1f - .1f * distance) *
                                 (if (front) 1f else 1f - depth.value)
                         }
-                        .shadow(16.dp, shape, clip = true).background(Color(0xFF090B13))
-                        .background(room.accent.copy(.12f))
+                        .background(room.accent.copy(.12f).compositeOver(Color(0xFF090B13)))
                         .background(Brush.linearGradient(listOf(Color.White.copy(.10f),Color.Transparent)))
                         .background(Brush.radialGradient(listOf(room.accent.copy(.15f),Color.Transparent),
                             center = Offset(Float.POSITIVE_INFINITY, 0f), radius = with(androidx.compose.ui.platform.LocalDensity.current) { 350.dp.toPx() }))
-                        .border(1.dp, Color.White.copy(.27f), shape)
+                        .border(1.dp, Color.White.copy(.27f), cardShape)
                         .clickable(enabled = !expanded && abs(offset) <= 1) {
                             if (front) {
                                 expanded = true
