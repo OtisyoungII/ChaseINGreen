@@ -31,8 +31,8 @@ android {
         applicationId = "com.otisexecutionsystems.chaseingreen"
         minSdk = 26
         targetSdk = 36
-        versionCode = 13
-        versionName = "0.13.0-internal"
+        versionCode = 14
+        versionName = "0.14.0-internal"
         manifestPlaceholders["auth0Domain"] = authDomain
         manifestPlaceholders["auth0Scheme"] = applicationId!!
         mapOf("AUTH_DOMAIN" to authDomain, "AUTH_CLIENT" to authClient,

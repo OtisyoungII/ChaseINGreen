@@ -4,6 +4,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.animation.core.*
@@ -170,6 +171,9 @@ internal fun BrokerRoomCarousel(model: ChaseModel, navigate: (ChaseDestination) 
             }
         }
     }
+    LaunchedEffect(expanded) {
+        if (expanded && model.accountsDue() && !model.busy) model.refresh(3)
+    }
     val selected = Math.floorMod(turn, rooms.size)
     val broker = rooms[selected]
     val color = broker.accent
@@ -229,7 +233,9 @@ internal fun BrokerRoomCarousel(model: ChaseModel, navigate: (ChaseDestination) 
                         }
                     }
                     Column(Modifier.zIndex(if (front) 5f else 1f)
-                        .width(if (inside) w - 24.dp else cardWidth).fillMaxHeight()
+                        // Fading neighbors keep their measured size and cached surface during entry.
+                        .width(if (inside) w - 24.dp else cardWidth)
+                        .height(if (inside) stageHeight else cardHeight)
                         .graphicsLayer {
                             // Cache the visible card during both rotation and entry, including its gradients.
                             compositingStrategy = CompositingStrategy.Offscreen
@@ -254,10 +260,12 @@ internal fun BrokerRoomCarousel(model: ChaseModel, navigate: (ChaseDestination) 
                         .background(Brush.radialGradient(listOf(room.accent.copy(.15f),Color.Transparent),
                             center = Offset(Float.POSITIVE_INFINITY, 0f), radius = with(androidx.compose.ui.platform.LocalDensity.current) { 350.dp.toPx() }))
                         .border(1.dp, Color.White.copy(.27f), cardShape)
-                        .clickable(enabled = !expanded && abs(offset) <= 1) {
+                        // The entry transform itself provides feedback. A ripple invalidates the
+                        // entire cached surface on every frame of the expansion.
+                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null,
+                            enabled = !expanded && abs(offset) <= 1) {
                             if (front) {
                                 expanded = true
-                                if (model.accountsDue()) model.refresh(3)
                             } else turn += offset
                         }
                         .verticalScroll(scroll, enabled = inside)
