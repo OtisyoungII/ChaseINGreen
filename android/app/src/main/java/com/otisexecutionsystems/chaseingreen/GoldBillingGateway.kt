@@ -21,8 +21,13 @@ internal fun storeFailure(code: Int) = when (code) {
     else -> StoreOutcome.FAILED
 }
 
+internal fun validPlayBinding(value: String) = value.matches(Regex("[0-9a-f]{64}"))
 internal fun matchesPlayAccount(expected: String, received: String?) =
-    expected.matches(Regex("[0-9a-f]{64}")) && expected == received
+    validPlayBinding(expected) && expected == received
+
+internal fun canBuyGold(profile: Customer?, contextReady: Boolean, store: StoreOutcome?): Boolean =
+    profile != null && !profile.userId.isNullOrBlank() && !profile.isBanned && !profile.isGold &&
+        !ChaseAccessPolicy.internal(profile) && contextReady && store == StoreOutcome.EMPTY
 
 /** The Play client only reports receipts. Access always comes from the signed-in server profile. */
 internal class GoldBillingGateway(context: Context,

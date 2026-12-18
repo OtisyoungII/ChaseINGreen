@@ -117,11 +117,19 @@ private val dateFormat = DateTimeFormatter.ofPattern("MMM d, yyyy · HH:mm:ss z"
 @Composable
 internal fun AquaEvidence(model: ChaseModel, account: BrokerAccount) {
     val key = account.key()
-    var now by remember(key) { mutableStateOf(Instant.now()) }
-    LaunchedEffect(key) {
-        while (true) { now = Instant.now(); delay(1000) }
+    val read = model.aquaReads[key]
+    var now by remember(key, read, account) { mutableStateOf(Instant.now()) }
+    LaunchedEffect(key, read, account) {
+        val limits = read?.limits ?: account.limits
+        val deadlines = listOfNotNull(read?.observed?.plusSeconds(120), limits?.expiry, limits?.reset,
+            limits?.at?.plusSeconds(if (limits.rule == "TRAILING") 20 else 120))
+        while (true) {
+            val next = deadlines.filter { it > now }.minOrNull() ?: break
+            delay(java.time.Duration.between(Instant.now(), next).toMillis().coerceIn(0, 120_000) + 1)
+            now = Instant.now()
+        }
     }
-    val direct = model.aquaReads[key]?.takeIf { it.current(account, model.customer?.userId, now) }
+    val direct = read?.takeIf { it.current(account, model.customer?.userId, now) }
     val accent = RoomBroker.AQUA.accent
     val currency = account.currency
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {

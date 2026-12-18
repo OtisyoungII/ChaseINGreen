@@ -43,10 +43,17 @@ import org.json.JSONObject
 
 private val roomGold = Color(0xFFDBA640)
 private val roomBlack = Color(0xFF080911)
+private val formatters = ThreadLocal.withInitial {
+    mutableMapOf<Pair<java.util.Locale, String>, NumberFormat>()
+}
+
 internal fun accountMoney(value: Double?, currency: String?): String {
     if (value == null || currency == null) return "Unavailable"
     return runCatching {
-        NumberFormat.getCurrencyInstance().apply { this.currency = Currency.getInstance(currency) }.format(value) + " $currency"
+        val locale = java.util.Locale.getDefault(java.util.Locale.Category.FORMAT)
+        formatters.get()!!.getOrPut(locale to currency) {
+            NumberFormat.getCurrencyInstance(locale).apply { this.currency = Currency.getInstance(currency) }
+        }.format(value) + " $currency"
     }.getOrElse { "Unavailable" }
 }
 internal fun roomAccountLabel(account: BrokerAccount): String {
@@ -138,11 +145,17 @@ internal fun BrokerRoomCarousel(model: ChaseModel, navigate: (ChaseDestination) 
     val owner = model.customer?.userId ?: return
     val context = LocalContext.current
     val prefs = remember(owner) { context.getSharedPreferences("workspace.account-groups.$owner", 0) }
-    val groups = remember(owner) { mutableStateMapOf<String, String>().apply {
-        runCatching { JSONObject(prefs.getString("groups", "{}") ?: "{}").let { saved ->
-            saved.keys().forEach { id -> put(id, saved.optString(id)) }
-        } }
-    } }
+    val groups = remember(owner) { mutableStateMapOf<String, String>() }
+    var groupsLoaded by remember(owner) { mutableStateOf(false) }
+    LaunchedEffect(owner) {
+        val saved = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching {
+                val json = JSONObject(prefs.getString("groups", "{}") ?: "{}")
+                json.keys().asSequence().associateWith { json.optString(it) }
+            }.getOrNull()
+        }
+        if (saved != null) { groups.putAll(saved); groupsLoaded = true }
+    }
     var turn by rememberSaveable(owner) { mutableIntStateOf(rooms.indexOfFirst {
         it.matches(model.selectedBroker?.broker.orEmpty())
     }.coerceAtLeast(0)) }
@@ -248,7 +261,7 @@ internal fun BrokerRoomCarousel(model: ChaseModel, navigate: (ChaseDestination) 
                         HorizontalDivider(color = Color.White.copy(.2f))
                         if (!inside) {
                             Row {
-                                Text(if (model.brokers == null) "Account data unavailable" else
+                                Text(if (model.brokers == null) (if (model.dashboardLoading || model.busy) "Loading accounts…" else "Account data unavailable") else
                                     entries.size.toString() + " active · status inside", Modifier.weight(1f),
                                     fontSize = 11.sp, color = Color.White.copy(.75f))
                                 Text("↗", color = room.accent)
@@ -316,9 +329,9 @@ internal fun BrokerRoomCarousel(model: ChaseModel, navigate: (ChaseDestination) 
                                         confirmArchive = false
                                         model.updateBroker { api, token -> api.participation(token, account.id, if (restore) "available" else "ignored") }
                                     }) { Text(action) } })
-                                var draft by remember(account.id) { mutableStateOf(groups[account.id].orEmpty()) }
-                                OutlinedTextField(draft, { draft = it.take(80) }, label = { Text("Workspace group") })
-                                TextButton(onClick = {
+                                var draft by remember(account.id, groupsLoaded) { mutableStateOf(groups[account.id].orEmpty()) }
+                                OutlinedTextField(draft, { draft = it.take(80) }, enabled = groupsLoaded, label = { Text("Workspace group") })
+                                TextButton(enabled = groupsLoaded, onClick = {
                                     if (draft.isBlank()) groups.remove(account.id) else groups[account.id] = draft.trim()
                                     prefs.edit().putString("groups", JSONObject(groups.toMap()).toString()).apply()
                                 }) { Text("Save group", color = room.accent) }

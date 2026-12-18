@@ -10,10 +10,41 @@ import androidx.compose.ui.draw.*
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.res.painterResource
+import android.graphics.BitmapFactory
+import androidx.compose.runtime.*
+import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
+
+private val LocalBrand = compositionLocalOf<ImageBitmap?> { null }
+
+@Composable
+internal fun BrandAssets(content: @Composable () -> Unit) {
+    val context = LocalContext.current.applicationContext
+    val image by produceState<ImageBitmap?>(null, context) {
+        val start = elapsed()
+        value = withContext(Dispatchers.Default) {
+            val options = BitmapFactory.Options().apply {
+                inScaled = false
+                inSampleSize = if (context.resources.displayMetrics.density <= 3.4f) 2 else 1
+            }
+            BitmapFactory.decodeResource(context.resources, R.drawable.chase_icon, options)
+                ?.also { it.prepareToDraw() }?.asImageBitmap()
+        }
+        metric("brand_decode", start)
+    }
+    CompositionLocalProvider(LocalBrand provides image, content = content)
+}
+
+@Composable
+internal fun BrandMark(description: String?, modifier: Modifier) {
+    val image = LocalBrand.current
+    if (image == null) Spacer(modifier)
+    else Image(image, description, modifier)
+}
 
 @Composable
 internal fun BrandHero() {
@@ -23,7 +54,7 @@ internal fun BrandHero() {
         .background(Brush.linearGradient(listOf(Color.White.copy(.14f), Color.White.copy(.05f), gold.copy(.16f))))
         .border(1.2.dp, gold.copy(.45f), shape).padding(16.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-        Image(painterResource(R.drawable.chase_icon), "ChaseINGreen mark",
+        BrandMark("ChaseINGreen mark",
             Modifier.size(64.dp).shadow(14.dp, RoundedCornerShape(18.dp), spotColor = gold.copy(.35f)))
         Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
             Text("ChaseINGreen", style = TextStyle(fontSize = 26.sp, fontWeight = FontWeight.Black,

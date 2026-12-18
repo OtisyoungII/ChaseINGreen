@@ -20,6 +20,18 @@ class CustomerReliabilityTest {
         assertEquals(StoreOutcome.FAILED, storeFailure(BillingResponseCode.SERVICE_UNAVAILABLE))
     }
 
+    @Test fun checkoutRequiresFreeVerifiedCustomerAndClearStoreEvidence() {
+        val free = Customer("fixture", null, "free", false, false, false, false)
+        assertTrue(canBuyGold(free, true, StoreOutcome.EMPTY))
+        assertFalse(canBuyGold(free, false, StoreOutcome.EMPTY))
+        for (result in StoreOutcome.entries.filterNot { it == StoreOutcome.EMPTY })
+            assertFalse(canBuyGold(free, true, result))
+        assertFalse(canBuyGold(free, true, null))
+        for (profile in listOf(null, free.copy(isBanned = true), free.copy(isGold = true),
+            free.copy(isAdmin = true), free.copy(isSecret = true), free.copy(userId = null)))
+            assertFalse(canBuyGold(profile, true, StoreOutcome.EMPTY))
+    }
+
     @Test fun goldRequiresVerifiedProfileForWorkspace() {
         val user = Customer("fixture", null, "gold", false, false, false, false)
         assertFalse(ChaseAccessPolicy.brokerRoom(user))
