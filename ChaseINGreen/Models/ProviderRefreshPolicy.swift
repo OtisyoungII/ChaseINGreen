@@ -143,3 +143,17 @@ enum MarketReadRecoveryPolicy {
         return format.date(from: raw).map { max(0, $0.timeIntervalSince(now)) }
     }
 }
+
+/// A broker receipt and an independently reloaded roster must describe the same observation.
+enum BrokerReadback {
+    static func matches(expected: Date?, persisted: Date?, fresh: Bool,
+                        connection: String, returnedConnection: String?) -> Bool {
+        guard fresh, let expected, let persisted, let id = UUID(uuidString: connection),
+              returnedConnection.flatMap(UUID.init(uuidString:)) == id else { return false }
+        return persisted == expected
+    }
+
+    static func aquaPath(explicitSync: Bool) -> String {
+        explicitSync ? "/match-trader/accounts/sync" : "/match-trader/positions"
+    }
+}

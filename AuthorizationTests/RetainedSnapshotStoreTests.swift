@@ -3,6 +3,26 @@ import XCTest
 
 @MainActor
 final class RetainedSnapshotStoreTests: XCTestCase {
+    func testReadbackRequiresExactFreshObservationAndConnection() {
+        let instant = Date(timeIntervalSince1970: 1797000000)
+        let key = UUID().uuidString
+        func matches(_ date: Date?, _ id: String?, fresh: Bool = true) -> Bool {
+            BrokerReadback.matches(expected: instant, persisted: date, fresh: fresh, connection: key, returnedConnection: id)
+        }
+        XCTAssertTrue(matches(instant, key.lowercased()))
+        XCTAssertFalse(matches(nil, key))
+        XCTAssertFalse(matches(instant, nil))
+        XCTAssertFalse(matches(instant, UUID().uuidString))
+        XCTAssertFalse(matches(instant, key, fresh: false))
+        XCTAssertFalse(matches(instant.addingTimeInterval(-1), key))
+        XCTAssertFalse(matches(instant.addingTimeInterval(1), key))
+    }
+
+    func testPassiveReadsNeverChoosePersistenceRoute() {
+        XCTAssertEqual(BrokerReadback.aquaPath(explicitSync: false), "/match-trader/positions")
+        XCTAssertEqual(BrokerReadback.aquaPath(explicitSync: true), "/match-trader/accounts/sync")
+    }
+
     func testConcurrentForcedReadsCoalesce() async throws {
         let store = RetainedSnapshotStore<Int>()
         var reads = 0

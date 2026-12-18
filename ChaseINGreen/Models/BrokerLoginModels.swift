@@ -112,13 +112,21 @@ struct KrakenConnectionRenameRequest: Codable {
 }
 
 struct KrakenSyncResponse: Codable {
+    struct Receipt: Codable {
+        let observed_at: String
+        let complete: Bool
+        let source: String
+    }
+    var connection: KrakenConnectionSummary?
+    var brokerTruth: Receipt?
     let success: Bool
     let status: String?
     let positionsFound: Int?
     let ordersFound: Int?
 
     enum CodingKeys: String, CodingKey {
-        case success, status
+        case success, status, connection
+        case brokerTruth = "broker_truth"
         case positionsFound = "positions_found"
         case ordersFound = "orders_found"
     }
