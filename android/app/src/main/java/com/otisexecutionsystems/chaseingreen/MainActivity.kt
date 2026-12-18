@@ -198,7 +198,7 @@ internal class ChaseModel(application: Application) : AndroidViewModel(applicati
     private var verifiedAt = 0L
     private var accountsAt = 0L
     private var analysisAt = 0L
-    fun accountsDue() = brokers == null || portfolio == null || elapsed() - accountsAt >= 15_000
+    fun accountsDue() = brokers == null || elapsed() - accountsAt >= 30_000
     fun enterRuntime() {
         if (busy) return
         dashboardStart = elapsed()
@@ -370,6 +370,7 @@ internal class ChaseModel(application: Application) : AndroidViewModel(applicati
             } catch (ex: CancellationException) { throw ex }
             catch (ex: Exception) {
                 val reason = when (ex) {
+                    is AquaReadRejected -> ex.reason
                     is ApiStatus -> "HTTP " + ex.code
                     is AccessDenied -> "access denied"
                     is Unauthorized -> "session expired"
@@ -445,8 +446,8 @@ internal class ChaseModel(application: Application) : AndroidViewModel(applicati
         catch (ex: Unauthorized) { throw ex }
         catch (_: Exception) { null }
     }
-    fun loadCalendar(month: YearMonth = YearMonth.now(ZoneId.of("America/New_York"))) = run {
-        val now = LocalDate.now(ZoneId.of("America/New_York"))
+    fun loadCalendar(month: YearMonth = YearMonth.now(ZoneId.systemDefault())) = run {
+        val now = LocalDate.now(ZoneId.systemDefault())
         val end = month.atEndOfMonth().coerceAtMost(now)
         tradingCalendar = api.tradingCalendar(credentials?.awaitCredentials()?.accessToken ?: throw Unauthorized(),
             if (calendarAllHistory) null else month.atDay(1).toString(),
@@ -457,7 +458,7 @@ internal class ChaseModel(application: Application) : AndroidViewModel(applicati
         calendarDay = api.tradingCalendarDay(credentials?.awaitCredentials()?.accessToken ?: throw Unauthorized(), date, calendarAccountKey)
     }
     fun setCalendarScope(accountKey: String?, allHistory: Boolean = false,
-                         month: YearMonth = YearMonth.now(ZoneId.of("America/New_York"))) {
+                         month: YearMonth = YearMonth.now(ZoneId.systemDefault())) {
         calendarAccountKey = accountKey
         calendarAllHistory = allHistory
         tradingCalendar = null
@@ -617,7 +618,11 @@ internal class ChaseModel(application: Application) : AndroidViewModel(applicati
             }
             1 -> watchlists = api.watchlists(token)
             2 -> brokers = api.brokerAccounts(token)
-            3 -> loadAccounts(token)
+            3 -> coroutineScope {
+                launch { loadAccounts(token) }
+                launch { openTrades = optionalRead { api.openTrades(token) } }
+                Unit
+            }
         }
     }
 
@@ -694,6 +699,7 @@ internal class ChaseModel(application: Application) : AndroidViewModel(applicati
                 message = if (BuildConfig.DEBUG) "Auth0 ${e.getCode()}: ${e.getDescription().take(140)}"
                     else "Secure sign-in could not complete. Try again."
             }
+            catch (ex: ApiStatus) { message = "Service returned HTTP " + ex.code + ". Try again." }
             catch (_: Exception) { message = "Unable to load this view. Try again." }
             finally {
                 if (generation == actionGeneration) {
@@ -724,7 +730,7 @@ private fun ChaseScreen(context: Context, model: ChaseModel = viewModel()) {
                 ChaseDestination.HOME -> Unit
                 ChaseDestination.WATCHLISTS -> if (model.watchlists == null) model.refresh(1)
                 ChaseDestination.BROKERS -> if (model.accountsDue()) model.refresh(3)
-                ChaseDestination.BATCAVE -> if (model.portfolio == null) model.refresh(3)
+                ChaseDestination.BATCAVE -> if (model.accountsDue()) model.refresh(3)
                 ChaseDestination.ADMIN -> if (model.adminSummary == null) model.loadAdmin()
                 ChaseDestination.AUTOMATION -> if (model.autoTraderSnapshot == null) model.loadAutoTrader()
                 ChaseDestination.RECENT -> model.loadRecent()
@@ -1040,7 +1046,7 @@ private fun TradeHome(model: ChaseModel, navigate: (ChaseDestination) -> Unit) {
                 }
                 HomeLink("Broker Accounts", "broker") { navigate(ChaseDestination.BROKERS) }
                 PortfolioTotals(model.portfolio)
-                if (model.brokers != null) AccountDeck(accountPages(model.brokers.orEmpty(), false), model.selectedBroker, model::selectBroker)
+                if (model.brokers != null) AccountDeck(accountPages(model.brokers.orEmpty(), false), model.selectedBroker, model, model::selectBroker)
                 else Text(if (model.busy) "Loading accounts…" else "Broker accounts unavailable", color = Color.LightGray)
                 if (internalAccess) HomeLink("Recent Opportunities", "discover") { navigate(ChaseDestination.RECENT) }
                 HomeLink("Live Market", "chart") { model.openMarket(selected) }
@@ -1368,7 +1374,7 @@ private fun AboutChase() {
 @Composable
 private fun CalendarScreen(model: ChaseModel) {
     val calendar = model.tradingCalendar
-    var month by remember { mutableStateOf(YearMonth.now(ZoneId.of("America/New_York"))) }
+    var month by remember { mutableStateOf(YearMonth.now(ZoneId.systemDefault())) }
     val days = calendar?.days.orEmpty().associateBy { it.date }
     val offset = month.atDay(1).dayOfWeek.value - 1
     val weekCount = (offset + month.lengthOfMonth() + 6) / 7
@@ -1394,7 +1400,7 @@ private fun CalendarScreen(model: ChaseModel) {
                 Text(month.month.name.lowercase().replaceFirstChar(Char::uppercase) + " " + month.year,
                     Modifier.weight(1f), textAlign = TextAlign.Center, color = SoftGold, fontWeight = FontWeight.Bold)
                 TextButton(onClick = { month = month.plusMonths(1); model.loadCalendar(month) },
-                    enabled = month < YearMonth.now(ZoneId.of("America/New_York"))) { Text("›") }
+                    enabled = month < YearMonth.now(ZoneId.systemDefault())) { Text("›") }
                 TextButton(onClick = { model.loadCalendar(month) }, enabled = !model.busy) { Text("Refresh") }
             }
             else Text("All recorded dates for this account scope, grouped by month. Missing broker synchronization does not prove no history.",
@@ -2005,7 +2011,7 @@ private fun BrokerRoom(model: ChaseModel) {
                 TextButton(onClick = { model.refresh(3) }, enabled = !model.busy) { Text("Refresh") }
             }
             if (model.brokers != null) key(history) {
-                AccountDeck(rows, selected) { if (history) other = it else model.selectBroker(it) }
+                AccountDeck(rows, selected, model) { if (history) other = it else model.selectBroker(it) }
             }
         }
         item { ManualAccountForm(model) }

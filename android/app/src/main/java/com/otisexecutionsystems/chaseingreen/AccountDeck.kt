@@ -60,7 +60,8 @@ internal fun resolveSelection(rows: List<BrokerAccount>, key: AccountKey?) =
 private val accent = Color(0xFFFFD77A)
 
 @Composable
-internal fun AccountDeck(rows: List<BrokerAccount>, selected: AccountKey?, onPick: (AccountKey) -> Unit) {
+internal fun AccountDeck(rows: List<BrokerAccount>, selected: AccountKey?, model: ChaseModel,
+                         onPick: (AccountKey) -> Unit) {
     if (rows.isEmpty()) {
         Text(if (selected != null) "Selected account unavailable" else "No accounts in this view", color = Color.LightGray)
         return
@@ -86,6 +87,15 @@ internal fun AccountDeck(rows: List<BrokerAccount>, selected: AccountKey?, onPic
             contentPadding = PaddingValues(horizontal = 13.dp), key = { rows[it].id }) { page ->
             val a = rows[page]
             val chosen = a.key() == selected
+            val result = model.aquaReads[a.key()]
+            var now by remember(result) { mutableStateOf(java.time.Instant.now()) }
+            LaunchedEffect(result) {
+                if (result != null) {
+                    kotlinx.coroutines.delay(java.time.Duration.between(now, result.observed.plusSeconds(120)).toMillis().coerceIn(0,120000) + 1)
+                    now = java.time.Instant.now()
+                }
+            }
+            val direct = result?.takeIf { it.current(a, model.customer?.userId, now) }
             val shape = RoundedCornerShape(18.dp)
             Column(Modifier.fillMaxWidth()
                 .background(Brush.linearGradient(listOf(Color(0xFF28231B), Color(0xFF111116))), shape)
@@ -105,7 +115,7 @@ internal fun AccountDeck(rows: List<BrokerAccount>, selected: AccountKey?, onPic
                         color = Color.LightGray, fontSize = 12.sp)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("Balance" to a.balance, "Equity" to a.equity).forEach { (label, amount) ->
+                    listOf("Balance" to (direct?.balance ?: a.balance), "Equity" to (direct?.equity ?: a.equity)).forEach { (label, amount) ->
                         Column(Modifier.weight(1f)) {
                             Text(label, color = Color.LightGray, fontSize = 12.sp)
                             Text(accountMoney(amount, a.currency), color = accent, fontWeight = FontWeight.Bold,
@@ -113,7 +123,7 @@ internal fun AccountDeck(rows: List<BrokerAccount>, selected: AccountKey?, onPic
                         }
                     }
                 }
-                Text(a.status + " · " + (if (a.stale) "Last known" else a.dataState) + " · " +
+                Text(a.status + " · " + (if (direct != null) "Broker read" else if (a.stale) "Last known" else a.dataState) + " · " +
                     (a.accountStatus ?: a.sourceMode ?: "Status unknown"), color = Color.LightGray,
                     fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }

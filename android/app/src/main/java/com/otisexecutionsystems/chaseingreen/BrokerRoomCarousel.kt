@@ -198,7 +198,7 @@ internal fun BrokerRoomCarousel(model: ChaseModel, navigate: (ChaseDestination) 
                     var filter by remember { mutableStateOf(RoomFilter.Active) }
                     var reviewKey by remember { mutableStateOf<AccountKey?>(null) }
                     val roster = model.brokers.orEmpty().filter { room.matches(it.broker) }
-                    val entries = filterRoom(roster, if (inside) filter else RoomFilter.Active)
+                    val entries = remember(roster, inside, filter) { filterRoom(roster, if (inside) filter else RoomFilter.Active) }
                     val scroll = rememberScrollState()
                     LaunchedEffect(inside) { scroll.scrollTo(0) }
                     Column(Modifier.zIndex(if (front) 5f else 1f)
@@ -217,7 +217,8 @@ internal fun BrokerRoomCarousel(model: ChaseModel, navigate: (ChaseDestination) 
                             alpha = (2f - abs(step)).coerceIn(0f,1f) * (1f - .1f * distance) *
                                 (if (front) 1f else 1f - depth.value)
                         }
-                        .shadow(24.dp, shape).clip(shape).background(Color(0xFF090B13))
+                        .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                        .shadow(16.dp, shape).clip(shape).background(Color(0xFF090B13))
                         .background(room.accent.copy(.12f))
                         .background(Brush.linearGradient(listOf(Color.White.copy(.10f),Color.Transparent)))
                         .background(Brush.radialGradient(listOf(room.accent.copy(.15f),Color.Transparent),
@@ -270,7 +271,7 @@ internal fun BrokerRoomCarousel(model: ChaseModel, navigate: (ChaseDestination) 
                                     FilterChip(selectedGroup == name, { selectedGroup = name }, { Text(name) })
                                 }
                             }
-                            AccountDeck(visible, chosen) { choice ->
+                            AccountDeck(visible, chosen, model) { choice ->
                                 val active = resolveSelection(filterRoom(roster, RoomFilter.Active), choice)
                                 if (active != null) { reviewKey = null; model.selectBroker(choice) }
                                 else reviewKey = choice

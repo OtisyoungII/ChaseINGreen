@@ -76,7 +76,7 @@ internal class ChaseApi {
 
     suspend fun tradingCalendar(token: String, start: String?, end: String?, accountKey: String? = null): TradingCalendar {
         val query = buildList {
-            add("timezone=America%2FNew_York")
+            add("timezone=${Uri.encode(java.time.ZoneId.systemDefault().id)}")
             start?.let { add("start_date=$it") }
             end?.let { add("end_date=$it") }
             accountKey?.let { add("account_key=${Uri.encode(it)}") }
@@ -102,7 +102,7 @@ internal class ChaseApi {
     suspend fun tradingCalendarDay(token: String, date: String, accountKey: String? = null): TradingCalendarDayDetail {
         require(date.matches(Regex("\\d{4}-\\d{2}-\\d{2}")))
         val accountQuery = accountKey?.let { "&account_key=${Uri.encode(it)}" }.orEmpty()
-        val json = JSONObject(get("/trading-calendar/day/$date?timezone=America%2FNew_York$accountQuery", token))
+        val json = JSONObject(get("/trading-calendar/day/$date?timezone=${Uri.encode(java.time.ZoneId.systemDefault().id)}$accountQuery", token))
         val day = json.optJSONObject("day")
         val trades = json.optJSONArray("trades") ?: JSONArray()
         val fills = json.optJSONArray("broker_executions") ?: JSONArray()

@@ -7,7 +7,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import java.time.Instant
-import java.time.Duration
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.UUID
@@ -75,6 +74,8 @@ private fun JSONObject.items(name: String): List<AquaItem> {
     return result
 }
 
+internal class AquaReadRejected(val reason: String) : Exception()
+
 internal fun decodeAqua(json: JSONObject, row: BrokerAccount, subject: String): AquaSnapshot = with(json) {
     require(row.aquaEligible(subject) && get("success") == true && get("execution_authorized") == false)
     require(getString("provider") == "match_trader" && getString("broker") == "aqua_funded")
@@ -88,7 +89,12 @@ internal fun decodeAqua(json: JSONObject, row: BrokerAccount, subject: String): 
         binding.get("available") == true && binding.getInt("count") == positions.size)
     val read = AquaSnapshot(row.key(), Instant.parse(getString("observed_at")), getString("currency"),
         getDouble("balance"), getDouble("equity"), positions, items("pending_orders"), limits())
-    require(read.balance.isFinite() && read.equity.isFinite() && read.current(row, subject, Instant.now()))
+    val now = Instant.now()
+    if (read.currency != row.currency) throw AquaReadRejected("currency mismatch")
+    if (read.observed > now) throw AquaReadRejected("observation ahead of device clock")
+    if (now >= read.observed.plusSeconds(120)) throw AquaReadRejected("observation expired")
+    if (instantOf(row.snapshotAt)?.let { it > read.observed } == true) throw AquaReadRejected("newer roster evidence")
+    require(read.balance.isFinite() && read.equity.isFinite() && read.current(row, subject, now))
     read
 }
 
@@ -106,11 +112,13 @@ internal fun AquaEvidence(model: ChaseModel, account: BrokerAccount) {
     val currency = account.currency
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(roomAccountLabel(account), color = accent)
-        Text(model.aquaMessages[key] ?: "Select an eligible connected account for a broker read.")
+        Text(if (model.aquaReads[key] != null && direct == null && model.reading != key)
+            "Previous broker read expired or superseded." else model.aquaMessages[key] ?: "Select an eligible connected account for a broker read.")
         TextButton(enabled = model.reading == null && account.aquaEligible(model.customer?.userId),
             onClick = { model.readAqua(account, true) }) { Text("Refresh selected account", color = accent) }
         if (direct != null) {
             Text("Broker read · " + dateFormat.format(direct.observed), color = accent)
+            (account.snapshotAt ?: account.lastSync)?.let { Text("Roster observation · " + it, color = Color.LightGray) }
             Text("Balance  " + accountMoney(direct.balance, currency))
             Text("Equity  " + accountMoney(direct.equity, currency))
             listOf("Open positions" to direct.positions, "Pending orders" to direct.orders).forEach { (title, rows) ->
