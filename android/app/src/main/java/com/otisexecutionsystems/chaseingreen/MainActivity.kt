@@ -53,6 +53,8 @@ import com.auth0.android.provider.WebAuthProvider
 import com.android.billingclient.api.ProductDetails
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
@@ -64,6 +66,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import android.os.SystemClock
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import androidx.compose.runtime.snapshotFlow
 import java.text.NumberFormat
 import java.time.ZonedDateTime
 import java.time.LocalDate
@@ -207,12 +211,61 @@ internal class ChaseModel(application: Application) : AndroidViewModel(applicati
     private var verifiedAt = 0L
     private var accountsAt = 0L
     private var analysisAt = 0L
-    fun accountsDue() = reading == null && (brokers == null || elapsed() - accountsAt >= 30_000)
-    fun enterRuntime() {
-        if (busy) return
-        dashboardStart = elapsed()
+    private var dashboardJob: Job? = null
+    var dashboardLoading by mutableStateOf(false)
+        private set
+    private var nextNavigation = 0L
+    fun beginNavigation() { nextNavigation = elapsed() }
+    fun navigationFrame() {
+        if (nextNavigation > 0) metric("navigation_frame", nextNavigation)
+        nextNavigation = 0L
+    }
+    fun accountsDue() = !dashboardLoading && reading == null && (brokers == null || elapsed() - accountsAt >= 30_000)
+    fun enterRuntime(dashboard: Boolean = true) {
+        if (busy) { message = "Finishing the current request. Please try again shortly."; return }
+        dashboardStart = if (dashboard) elapsed() else 0L
         runtimeEntered = true
-        refresh(0)
+        if (dashboard) startDashboard()
+    }
+    fun ensureDashboard() {
+        if (dashboardStart == 0L && runtimeEntered && !busy) {
+            dashboardStart = elapsed()
+            startDashboard()
+        }
+    }
+    private fun startDashboard() {
+        if (dashboardLoading) return
+        dashboardLoading = true
+        dashboardJob = viewModelScope.launch {
+            try {
+                val token = credentials?.awaitCredentials()?.accessToken ?: throw Unauthorized()
+                load(0, token)
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Unauthorized) {
+                activeAction?.cancel()
+                credentials?.clearCredentials()
+                clear()
+                message = "Session expired. Sign in again."
+            } catch (_: Exception) {
+                message = "Dashboard refresh failed. Check your connection and retry."
+            } finally {
+                dashboardLoading = false
+            }
+        }
+    }
+
+    private val quotesInFlight = mutableMapOf<String, Deferred<MarketQuote?>>()
+    private suspend fun sharedQuote(token: String, symbol: String): MarketQuote? {
+        // Main dispatcher coordinates concurrent read-only consumers. Never share across sessions.
+        val pending = quotesInFlight[symbol] ?: viewModelScope.async {
+            optionalRead { api.quote(token, symbol) }
+        }.also { request ->
+            quotesInFlight[symbol] = request
+            request.invokeOnCompletion {
+                viewModelScope.launch { if (quotesInFlight[symbol] === request) quotesInFlight.remove(symbol) }
+            }
+        }
+        return pending.await()
     }
     private suspend fun loadAnalysis(token: String, symbol: String) = coroutineScope {
         if (!ChaseAccessPolicy.basicAI(customer)) return@coroutineScope
@@ -237,7 +290,7 @@ internal class ChaseModel(application: Application) : AndroidViewModel(applicati
     }
 
     private suspend fun loadQuote(token: String, symbol: String) {
-        val result = optionalRead { api.quote(token, symbol) }
+        val result = sharedQuote(token, symbol)
         if (selectedHomeSymbol == symbol) {
             homeQuote = result
             homeQuoteError = if (result == null) "Market quote unavailable." else null
@@ -252,22 +305,105 @@ internal class ChaseModel(application: Application) : AndroidViewModel(applicati
             if (elapsed() - analysisAt >= 180_000) launch { loadAnalysis(token, symbol) }
         }
     }
-    fun leaveRuntime() { runtimeEntered = false; closeMarket() }
-
-    fun syncPlayPurchase(purchaseToken: String) = run {
-        val token = credentials?.awaitCredentials()?.accessToken ?: throw Unauthorized()
-        if (api.syncPlayPurchase(token, purchaseToken)) {
-            customer = api.me(token)
-            message = "Google Play subscription verified."
-        } else message = "Purchase is not eligible for Gold access."
+    fun leaveRuntime() {
+        runtimeEntered = false
+        closeMarket()
     }
 
-    fun startPlayPurchase(activity: Activity, gateway: GoldBillingGateway,
-                          product: ProductDetails, basePlanId: String) = run {
-        val token = credentials?.awaitCredentials()?.accessToken ?: throw Unauthorized()
-        val accountId = api.playAccountId(token)
-        if (!gateway.launch(activity, product, basePlanId, accountId))
-            message = "Google Play purchasing is not available yet."
+    var storeMessage by mutableStateOf<String?>(null)
+        private set
+    var storeBusy by mutableStateOf(false)
+        private set
+    private var storeJob: Job? = null
+    private var gateway: GoldBillingGateway? = null
+    private var storeGeneration = 0L
+
+    fun billing(): GoldBillingGateway? {
+        if (!BuildConfig.PLAY_PURCHASES_ENABLED || customer?.isBanned != false) return null
+        gateway?.let { return it }
+        val generation = storeGeneration
+        return GoldBillingGateway(getApplication(), { result ->
+            if (generation == storeGeneration) {
+                storeMessage = result.text
+                storeBusy = false
+            }
+        }, { receipt ->
+            if (generation == storeGeneration) verifyReceipt(receipt)
+        }).also { gateway = it }
+    }
+
+    private fun resetStore() {
+        storeGeneration++
+        storeJob?.cancel()
+        gateway?.close()
+        gateway = null
+        storeBusy = false
+        storeMessage = null
+    }
+    override fun onCleared() {
+        resetStore()
+        super.onCleared()
+    }
+
+    fun restorePlay() {
+        if (storeBusy) return
+        val client = billing() ?: return
+        storeBusy = true
+        storeMessage = "Checking Google Play purchases…"
+        client.restore()
+    }
+
+    private fun verifyReceipt(receipt: PlayReceipt) {
+        val owner = customer?.userId ?: return
+        if (storeJob?.isActive == true || !BuildConfig.PLAY_PURCHASES_ENABLED) return
+        val generation = storeGeneration
+        storeBusy = true
+        storeMessage = "Verifying your subscription…"
+        storeJob = viewModelScope.launch {
+            try {
+                val token = credentials?.awaitCredentials()?.accessToken ?: throw Unauthorized()
+                val expected = api.playAccountId(token)
+                if (generation != storeGeneration || customer?.userId != owner) return@launch
+                if (!matchesPlayAccount(expected, receipt.account)) {
+                    storeMessage = StoreOutcome.WRONG_ACCOUNT.text
+                    return@launch
+                }
+                val active = api.syncPlayPurchase(token, receipt.token)
+                val profile = api.me(token)
+                if (generation != storeGeneration || customer?.userId != owner) return@launch
+                require(profile.userId == owner && !profile.isBanned)
+                applyProfile(profile)
+                storeMessage = when {
+                    active && profile.isGold -> "Google Play subscription verified. Gold is active."
+                    active -> "Purchase received. Refresh access to check Gold activation."
+                    else -> "Google Play did not confirm an active Gold subscription."
+                }
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (error: Exception) {
+                storeMessage = if (error is ApiStatus && error.code == 409) StoreOutcome.WRONG_ACCOUNT.text
+                    else "Verification could not finish. Restore your purchase before trying to buy again."
+            } finally {
+                if (generation == storeGeneration) storeBusy = false
+            }
+        }
+    }
+
+    fun startPlayPurchase(activity: Activity, product: ProductDetails, basePlanId: String) {
+        if (busy || storeBusy || customer?.isGold != false) return
+        val client = billing() ?: return
+        run {
+            val token = credentials?.awaitCredentials()?.accessToken ?: throw Unauthorized()
+            val account = api.playAccountId(token)
+            require(matchesPlayAccount(account, account))
+            storeMessage = "Opening Google Play…"
+            storeBusy = true
+            val result = try { client.launch(activity, product, basePlanId, account) }
+                catch (_: Exception) { null }
+            if (result?.responseCode != com.android.billingclient.api.BillingClient.BillingResponseCode.OK) {
+                storeBusy = false
+                storeMessage = storeFailure(result?.responseCode ?: -1).text
+            }
+        }
     }
 
     fun deleteAccount() = run {
@@ -279,13 +415,23 @@ internal class ChaseModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
-    init {
+    var restoring by mutableStateOf(credentials != null)
+        private set
+    var canRetrySession by mutableStateOf(false)
+        private set
+    init { restoreSession() }
+
+    fun restoreSession() {
         val started = elapsed()
         if (credentials != null) run {
+            restoring = true
+            try {
             if (withContext(Dispatchers.IO) { credentials.hasValidCredentials() }) {
+                canRetrySession = true
                 load(-1, credentials.awaitCredentials().accessToken)
                 metric("session_restore_me", started)
-            }
+            } else canRetrySession = false
+            } finally { restoring = false }
         }
     }
 
@@ -301,6 +447,7 @@ internal class ChaseModel(application: Application) : AndroidViewModel(applicati
             if (!tokenAudienceMatches(result.accessToken)) throw Unauthorized()
             val started = elapsed()
             withContext(Dispatchers.IO) { credentials!!.saveCredentials(result) }
+            canRetrySession = true
             load(-1, result.accessToken)
             metric("auth_callback_me", started)
         }
@@ -321,7 +468,16 @@ internal class ChaseModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
-    fun refresh(tab: Int) = run { load(tab, credentials?.awaitCredentials()?.accessToken ?: throw Unauthorized()) }
+    fun refresh(tab: Int) = run {
+        if (tab == 3 && dashboardLoading) {
+            message = "Refreshing accounts…"
+            dashboardJob?.join()
+            if (brokers != null) message = null
+            return@run
+        }
+        load(tab, credentials?.awaitCredentials()?.accessToken ?: throw Unauthorized())
+        if (tab == -1) message = "Access refreshed."
+    }
     fun loadAdmin() = run {
         if (customer?.isAdmin != true) throw Unauthorized()
         adminSummary = api.adminSummary(credentials?.awaitCredentials()?.accessToken ?: throw Unauthorized())
@@ -676,22 +832,46 @@ internal class ChaseModel(application: Application) : AndroidViewModel(applicati
         } else manualTradeStatus = "Manual trade could not be confirmed."
     }
 
+    private var chartJob: Job? = null
+    var chartLoading by mutableStateOf(false)
+        private set
+
+    private fun chartRequest(action: suspend (String) -> Unit) {
+        chartJob?.cancel()
+        val owner = customer?.userId ?: return
+        chartLoading = true
+        chartJob = viewModelScope.launch {
+            try {
+                val token = credentials?.awaitCredentials()?.accessToken ?: throw Unauthorized()
+                if (customer?.userId == owner) action(token)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Unauthorized) {
+                marketGap = "Your session expired. Sign in again."
+            } catch (_: Exception) {
+                marketGap = "Market data could not load. Try again."
+            } finally {
+                if (coroutineContext[Job]?.isActive == true) chartLoading = false
+            }
+        }
+    }
+
     fun openMarket(symbol: String) {
-        if (busy) return
         val resolved = resolveMarketSymbol(symbol)
         if (!resolved.matches(Regex("[A-Za-z0-9^._=-]{1,24}"))) return
+        if (chartLoading && marketSymbol == resolved && marketCandles != null) return
+        beginNavigation()
         marketSymbol = resolved
         marketQuote = null
         marketCandles = null
         marketContext = null
         marketGap = null
-        run {
-            val token = credentials?.awaitCredentials()?.accessToken ?: throw Unauthorized()
+        chartRequest { token ->
             val started = elapsed()
             val frame = marketTimeframe
             coroutineScope {
                 launch {
-                    val value = optionalRead { api.quote(token, resolved) }
+                    val value = sharedQuote(token, resolved)
                     if (marketSymbol == resolved) marketQuote = value
                     if (value != null) metric("instrument_quote", started)
                 }
@@ -712,10 +892,10 @@ internal class ChaseModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
-    fun closeMarket() { marketSymbol = null; marketQuote = null; marketCandles = null; marketContext = null; marketGap = null }
+    fun closeMarket() { chartJob?.cancel(); chartLoading = false; marketSymbol = null; marketQuote = null; marketCandles = null; marketContext = null; marketGap = null }
     fun selectHomeSymbol(symbol: String) {
-        if (busy) return
         val resolved = resolveMarketSymbol(symbol)
+        if (resolved == selectedHomeSymbol && (dashboardLoading || busy) && homeQuote == null) return
         if (!resolved.matches(Regex("[A-Za-z0-9^._=-]{1,24}"))) return
         selectedHomeSymbol = resolved
         homeQuote = null
@@ -725,26 +905,50 @@ internal class ChaseModel(application: Application) : AndroidViewModel(applicati
         currentTradeAlert = null
         analysisGap = null
         manualTradeStatus = null
-        run {
-            val token = credentials?.awaitCredentials()?.accessToken ?: throw Unauthorized()
-            coroutineScope {
-                launch { loadQuote(token, resolved) }
-                launch { loadAnalysis(token, resolved) }
+        val request = ++symbolEpoch
+        viewModelScope.launch {
+            snapshotFlow { busy }.first { !it }
+            if (request != symbolEpoch || selectedHomeSymbol != resolved || !runtimeEntered) return@launch
+            run {
+                val token = credentials?.awaitCredentials()?.accessToken ?: throw Unauthorized()
+                coroutineScope {
+                    launch { loadQuote(token, resolved) }
+                    launch { loadAnalysis(token, resolved) }
+                }
             }
         }
     }
+    private var symbolEpoch = 0L
     fun selectMarketTimeframe(timeframe: String) {
-        if (busy) return
         marketGap = null
         if (timeframe !in setOf("1m", "5m", "15m", "30m", "1h", "4h")) return
+        if (marketTimeframe == timeframe && (chartLoading || !marketCandles.isNullOrEmpty())) return
         marketTimeframe = timeframe
         val symbol = marketSymbol ?: return
         marketCandles = null
-        run {
-            val token = credentials?.awaitCredentials()?.accessToken ?: throw Unauthorized()
+        if (marketQuote == null) { openMarket(symbol); return }
+        chartRequest { token ->
             val bars = optionalRead { api.candles(token, symbol, timeframe) }
             if (symbol == marketSymbol && marketTimeframe == timeframe) marketCandles = bars
             if (marketCandles.isNullOrEmpty()) marketGap = "No chart evidence for $timeframe."
+        }
+    }
+
+    private fun applyProfile(synced: Customer) {
+        verifiedAt = elapsed()
+        customer = synced
+        if (!ChaseAccessPolicy.discovery(synced)) {
+            scans = emptyList()
+            recentPage = null
+            cursors = emptyList()
+            marketScan = null
+            screener = null
+        }
+        if (!ChaseAccessPolicy.basicAI(synced)) {
+            preTradeContext = null
+            tradeOpportunity = null
+            marketContext = null
+            currentTradeAlert = null
         }
     }
 
@@ -755,15 +959,7 @@ internal class ChaseModel(application: Application) : AndroidViewModel(applicati
             val synced = api.me(token)
             if (synced.userId.isNullOrBlank()) throw Unauthorized()
             if (customer != null && customer?.userId != synced.userId) clear()
-            verifiedAt = elapsed()
-            customer = synced
-            if (!ChaseAccessPolicy.discovery(synced)) {
-                scans = emptyList()
-                recentPage = null
-                cursors = emptyList()
-                marketScan = null
-                screener = null
-            }
+            applyProfile(synced)
         }
         if (customer?.isBanned == true) throw Unauthorized()
         when (tab) {
@@ -813,6 +1009,14 @@ internal class ChaseModel(application: Application) : AndroidViewModel(applicati
     }
 
     private fun clear() {
+        resetStore()
+        dashboardJob?.cancel()
+        dashboardLoading = false
+        quotesInFlight.values.toList().forEach { it.cancel() }
+        quotesInFlight.clear()
+        canRetrySession = false
+        manualTradeStatus = null
+        symbolEpoch++
         selectionEpoch++
         roomJob?.cancel()
         rosterGeneration++
@@ -860,7 +1064,10 @@ internal class ChaseModel(application: Application) : AndroidViewModel(applicati
     }
 
     private fun run(action: suspend () -> Unit) {
-        if (busy) return
+        if (busy) {
+            message = "Another request is finishing. Please try again shortly."
+            return
+        }
         val generation = ++actionGeneration
         busy = true
         message = null
@@ -874,9 +1081,9 @@ internal class ChaseModel(application: Application) : AndroidViewModel(applicati
             }
             catch (_: AccessDenied) { message = "This feature is not available for your current access level." }
             catch (e: AuthenticationException) {
-                message = if (BuildConfig.DEBUG) "Auth0 ${e.getCode()}: ${e.getDescription().take(140)}"
-                    else "Secure sign-in could not complete. Try again."
+                message = if (e.isCanceled) "Sign-in canceled." else "Secure sign-in could not complete. Try again."
             }
+            catch (_: java.io.IOException) { message = "Connection interrupted. Check your network and try again." }
             catch (ex: ApiStatus) { message = "Service returned HTTP " + ex.code + ". Try again." }
             catch (_: Exception) { message = "Unable to load this view. Try again." }
             finally {
@@ -894,19 +1101,19 @@ internal class ChaseModel(application: Application) : AndroidViewModel(applicati
 private fun ChaseScreen(context: Context, model: ChaseModel = viewModel()) {
     var destination by androidx.compose.runtime.saveable.rememberSaveable(model.customer?.userId) { mutableStateOf(ChaseDestination.HOME) }
     var tradeSheet by remember(model.customer?.userId) { mutableStateOf(false) }
-    val billing = remember { GoldBillingGateway(context) { purchaseToken -> model.syncPlayPurchase(purchaseToken) } }
-    DisposableEffect(billing) { onDispose { billing.close() } }
+
     fun navigate(to: ChaseDestination) {
         if (to == ChaseDestination.NEW_TRADE) { tradeSheet = true; return }
+        if (destination != to) model.beginNavigation()
         destination = to
         model.closeMarket()
     }
     LaunchedEffect(destination, model.runtimeEntered) {
         if (model.runtimeEntered) {
-            while (model.busy) delay(100)
+            snapshotFlow { model.busy }.first { !it }
             when (destination) {
-                ChaseDestination.HOME -> Unit
-                ChaseDestination.WATCHLISTS -> if (model.watchlists == null) model.refresh(1)
+                ChaseDestination.HOME -> model.ensureDashboard()
+                ChaseDestination.WATCHLISTS -> if (!model.dashboardLoading && model.watchlists == null) model.refresh(1)
                 ChaseDestination.BROKERS -> if (model.accountsDue()) model.refresh(3)
                 ChaseDestination.BATCAVE -> if (model.accountsDue()) model.refresh(3)
                 ChaseDestination.ADMIN -> if (model.adminSummary == null) model.loadAdmin()
@@ -925,7 +1132,7 @@ private fun ChaseScreen(context: Context, model: ChaseModel = viewModel()) {
                 var wait = 60_000L
                 while (true) {
                     delay(wait)
-                    if (!model.busy) model.refreshEvidence()
+                    if (!model.busy && !model.dashboardLoading) model.refreshEvidence()
                     wait = if (model.homeQuote == null) minOf(wait * 2, 300_000L) else 60_000L
                 }
             }
@@ -979,20 +1186,34 @@ private fun ChaseScreen(context: Context, model: ChaseModel = viewModel()) {
         }
     ) }) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).background(Brush.linearGradient(listOf(Black, Color(0xFF0E0E13), Color(0xFF1A1306))))) {
-            if (!model.hasSession) {
+            if (model.restoring) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                        Image(painterResource(R.drawable.chase_icon), "ChaseINGreen", Modifier.size(88.dp))
+                        Text("Checking your account…", color = SoftGold)
+                        LinearProgressIndicator()
+                    }
+                }
+            } else if (!model.hasSession) {
                 LoginScreen(context, model)
             } else if (!model.runtimeEntered) {
-                EntranceScreen(context, model, { to -> model.enterRuntime(); navigate(to) }, { model.enterRuntime() })
+                EntranceScreen(context, model, { to -> model.enterRuntime(false); navigate(to) },
+                    { navigate(ChaseDestination.HOME); model.enterRuntime() })
             } else {
                 Column(Modifier.fillMaxSize().then(if (destination == ChaseDestination.BATCAVE)
                     Modifier else Modifier.padding(horizontal = 14.dp, vertical = 6.dp))) {
                 model.message?.let { Text(it, color = SoftGold) }
-                if (model.busy && destination != ChaseDestination.BATCAVE) LinearProgressIndicator(Modifier.fillMaxWidth())
+                Box(Modifier.fillMaxWidth().height(4.dp)) {
+                    if (model.busy || model.chartLoading || (model.dashboardLoading && model.marketSymbol == null &&
+                        destination in listOf(ChaseDestination.HOME, ChaseDestination.BROKERS, ChaseDestination.BATCAVE, ChaseDestination.WATCHLISTS)))
+                        LinearProgressIndicator(Modifier.fillMaxWidth())
+                }
                 val screen = model.marketSymbol ?: destination.name
                 LaunchedEffect(screen) {
                     val started = elapsed()
                     withFrameNanos { }
                     metric("composed_frame", started)
+                    model.navigationFrame()
                 }
                 key(screen) {
                 val entry = remember { androidx.compose.animation.core.Animatable(0f) }
@@ -1006,8 +1227,8 @@ private fun ChaseScreen(context: Context, model: ChaseModel = viewModel()) {
                     ChaseDestination.WATCHLISTS -> Watchlists(model)
                     ChaseDestination.BATCAVE -> BatCave(model, ::navigate)
                     ChaseDestination.BROKERS -> BrokerRoom(model)
-                    ChaseDestination.GOLD -> GoldAccess(context as Activity, model, billing)
-                    ChaseDestination.ACCOUNT -> AccountScreen(model, context)
+                    ChaseDestination.GOLD -> GoldAccess(context as Activity, model)
+                    ChaseDestination.ACCOUNT -> AccountScreen(model, context) { navigate(ChaseDestination.GOLD) }
                     ChaseDestination.ADMIN -> AdminPanel(model, ::navigate)
                     ChaseDestination.AUTOMATION -> AutoTraderMonitor(model)
                     ChaseDestination.RECENT -> RecentObservations(model)
@@ -1021,7 +1242,7 @@ private fun ChaseScreen(context: Context, model: ChaseModel = viewModel()) {
                 }
                 }
             }
-            if (model.busy && !model.runtimeEntered) LinearProgressIndicator(Modifier.fillMaxWidth())
+
             if (!model.runtimeEntered) model.message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         }
     }
@@ -1066,7 +1287,9 @@ private fun LoginScreen(context: Context, model: ChaseModel) {
             modifier = Modifier.fillMaxWidth().height(62.dp),
             shape = RoundedCornerShape(18.dp)
         ) { Text("OES Secure Login", fontSize = 17.sp, fontWeight = FontWeight.Bold) }
+        if (model.busy) LinearProgressIndicator()
         model.message?.let { Text(it, color = Color(0xFFFF8585), textAlign = TextAlign.Center) }
+        if (model.canRetrySession && !model.busy) TextButton(onClick = model::restoreSession) { Text("Retry saved sign-in") }
         OutlinedButton(onClick = { model.login(context, signup = true) },
             enabled = model.authConfigured && !model.busy, modifier = Modifier.fillMaxWidth()) {
             Text("Create an account")
@@ -1083,6 +1306,8 @@ private fun EntranceScreen(context: Context, model: ChaseModel,
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(13.dp)) {
+        if (model.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+        model.message?.let { Text(it, color = SoftGold) }
         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
             .background(Color.White.copy(alpha = 0.07f))
             .border(1.dp, Gold.copy(alpha = 0.25f), RoundedCornerShape(18.dp)).padding(14.dp),
@@ -1225,7 +1450,8 @@ private fun TradeHome(model: ChaseModel, navigate: (ChaseDestination) -> Unit) {
                 HomeLink("Broker Accounts", "broker") { navigate(ChaseDestination.BROKERS) }
                 PortfolioTotals(model.portfolio)
                 if (model.brokers != null) AccountDeck(accountPages(model.brokers.orEmpty(), false), model.selectedBroker, model, model::selectBroker)
-                else Text(if (model.busy) "Loading accounts…" else "Broker accounts unavailable", color = Color.LightGray)
+                else if (model.dashboardLoading || model.busy) Text("Loading accounts…", color = Color.LightGray)
+                else TextButton(onClick = { model.refresh(3) }) { Text("Retry loading accounts") }
                 if (internalAccess) HomeLink("Recent Opportunities", "discover") { navigate(ChaseDestination.RECENT) }
                 HomeLink("Live Market", "chart") { model.openMarket(selected) }
             }
@@ -1265,7 +1491,11 @@ private fun TradeHome(model: ChaseModel, navigate: (ChaseDestination) -> Unit) {
                 }
             }
             if (currentList == null || currentList.symbols.isEmpty())
-                ChaseCard { Text("No saved symbols returned. Open Full Watchlist.") }
+                ChaseCard { Text(when {
+                    model.watchlists == null && (model.dashboardLoading || model.busy) -> "Loading watchlists…"
+                    model.watchlists == null -> "Watchlists could not load. Open Full Watchlist to retry."
+                    else -> "No saved symbols in this watchlist."
+                }) }
             else Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 currentList.symbols.forEach { symbol ->
                     OutlinedButton(onClick = { model.selectHomeSymbol(symbol) }) { Text(symbol) }
@@ -1882,8 +2112,8 @@ private fun NewTradeEntry(model: ChaseModel) {
 }
 
 @Composable
-private fun AccountScreen(model: ChaseModel, context: Context) {
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+private fun AccountScreen(model: ChaseModel, context: Context, subscriptions: () -> Unit) {
+    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Account & Settings", color = SoftGold, fontSize = 23.sp, fontWeight = FontWeight.Bold)
         ChaseCard {
             Text("Signed in to ChaseINGreen", fontWeight = FontWeight.Bold)
@@ -1891,6 +2121,7 @@ private fun AccountScreen(model: ChaseModel, context: Context) {
             Text("Sign-in provider: ${model.identityProvider}", color = Color.White.copy(alpha = 0.72f))
             Text("Plan: ${model.customer?.plan ?: "Unknown"}", color = SoftGold)
         }
+        Button(onClick = subscriptions) { Text("Subscriptions & privacy") }
         Button(onClick = { model.logout(context) }, enabled = !model.busy) { Text("Logout") }
     }
 }
@@ -1903,7 +2134,13 @@ private fun Watchlists(model: ChaseModel) {
             Text("Watchlists", color = SoftGold, fontSize = 23.sp, fontWeight = FontWeight.Bold)
             Text("Select a symbol for its current market context.", color = Color.White.copy(alpha = 0.72f))
         }
-        if (lists == null) item { ChaseCard { Text("Loading watchlists…") } }
+        if (lists == null) item { ChaseCard {
+            if (model.busy || model.dashboardLoading) Text("Loading watchlists…")
+            else {
+                Text("Watchlists could not load.")
+                TextButton(onClick = { model.refresh(1) }) { Text("Retry") }
+            }
+        } }
         else if (lists.isEmpty()) item { ChaseCard { Text("No watchlists are available for this account.") } }
         else items(lists) { list ->
             ChaseCard {
@@ -1990,7 +2227,7 @@ private fun MarketDetail(model: ChaseModel) {
         }
         item {
             ChaseCard {
-                if (quote == null) Text(if (model.busy) "Loading market evidence…" else "Quote unavailable")
+                if (quote == null) Text(if (model.chartLoading) "Loading market evidence…" else "Quote unavailable")
                 else {
                     val quoteFresh = observationFresh(quote)
                     Text(quote.name ?: quote.symbol, fontWeight = FontWeight.Bold)
@@ -2015,7 +2252,12 @@ private fun MarketDetail(model: ChaseModel) {
                 }
             }
             ChaseCard {
-                if (candles.isNullOrEmpty()) Text("No usable candle evidence is available.")
+                if (candles.isNullOrEmpty()) {
+                    Text(if (model.chartLoading) "Loading chart…" else "Chart unavailable for this interval.")
+                    if (!model.chartLoading) TextButton(onClick = { model.marketSymbol?.let(model::openMarket) }) {
+                        Text("Retry market data")
+                    }
+                }
                 else {
                     Text("${candles.size} received candles  •  ${if (candles.all { it.open != null && it.high != null && it.low != null }) "observed OHLC" else "observed closes only"}",
                         color = Color.White.copy(alpha = 0.72f))
@@ -2200,6 +2442,7 @@ private fun BrokerRoom(model: ChaseModel) {
                 FilterChip(selected = history, onClick = { history = true }, label = { Text("Other & history") })
                 TextButton(onClick = { model.refresh(3) }, enabled = !model.busy) { Text("Refresh") }
             }
+            if (model.brokers == null) Text(if (model.dashboardLoading || model.busy) "Loading accounts…" else "Accounts unavailable. Tap Refresh.")
             if (model.brokers != null) key(history) {
                 AccountDeck(rows, selected, model) { if (history) other = it else model.selectBroker(it) }
             }
@@ -2232,11 +2475,17 @@ private fun BrokerRoom(model: ChaseModel) {
 }
 
 @Composable
-private fun GoldAccess(activity: Activity, model: ChaseModel, billing: GoldBillingGateway) {
+private fun GoldAccess(activity: Activity, model: ChaseModel) {
+    val billing = remember(model.customer?.userId) { model.billing() }
+    var loading by remember { mutableStateOf(billing != null) }
+    var attempt by remember { mutableIntStateOf(0) }
     var product by remember { mutableStateOf<ProductDetails?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
-    LaunchedEffect(BuildConfig.PLAY_PURCHASES_ENABLED, BuildConfig.GOLD_PRODUCT_ID) {
-        if (BuildConfig.PLAY_PURCHASES_ENABLED) billing.queryProduct { product = it }
+    LaunchedEffect(billing, attempt) {
+        if (billing != null) {
+            loading = true
+            billing.queryProduct { product = it; loading = false }
+        }
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
     Text("ChaseINGreen Gold", color = SoftGold, fontSize = 27.sp, fontWeight = FontWeight.Black)
@@ -2251,18 +2500,32 @@ private fun GoldAccess(activity: Activity, model: ChaseModel, billing: GoldBilli
         Text("Trade intelligence", color = SoftGold, fontWeight = FontWeight.Bold)
         Text("Gold features include market context, alerts and profit-protection research where supported by the existing service. Live availability depends on your account and current provider evidence.")
     }
-    if (BuildConfig.PLAY_PURCHASES_ENABLED && product != null) {
-        for (plan in listOf("monthly", "yearly")) {
-            val offer = product!!.subscriptionOfferDetails.orEmpty()
-                .firstOrNull { it.basePlanId == plan && it.offerId == null }
-            if (offer != null) {
-                val price = offer.pricingPhases.pricingPhaseList.lastOrNull()?.formattedPrice ?: ""
-                Button(onClick = { model.startPlayPurchase(activity, billing, product!!, plan) },
-                    enabled = !model.busy) { Text("Gold ${plan.replaceFirstChar { it.uppercase() }} $price") }
+    model.storeMessage?.let { Text(it, color = SoftGold) }
+    if (model.storeBusy) LinearProgressIndicator(Modifier.fillMaxWidth())
+    Button(onClick = { model.refresh(-1) }, enabled = !model.busy && !model.storeBusy) { Text("Refresh access") }
+    if (billing != null) {
+        if (model.customer?.isGold == false) {
+            val offers = product?.subscriptionOfferDetails.orEmpty().filter {
+                it.basePlanId in setOf("monthly", "yearly") && it.offerId == null
+            }
+            if (loading) Text("Checking Google Play prices…")
+            else if (offers.isEmpty()) {
+                Text("Google Play prices are unavailable.")
+                TextButton(onClick = { attempt++ }) { Text("Retry prices") }
+            }
+            offers.forEach { offer ->
+                val price = offer.pricingPhases.pricingPhaseList.lastOrNull()?.formattedPrice
+                if (!price.isNullOrBlank()) Button(onClick = {
+                    product?.let { model.startPlayPurchase(activity, it, offer.basePlanId) }
+                }, enabled = !model.busy && !model.storeBusy) {
+                    Text("Gold " + offer.basePlanId.replaceFirstChar { it.uppercase() } + " " + price)
+                }
             }
         }
-        TextButton(onClick = { billing.restore() }) { Text("Restore Google Play purchase") }
-    } else Text("Google Play purchasing is being prepared. Gold access is granted only after server verification.")
+        TextButton(onClick = model::restorePlay, enabled = !model.storeBusy && !model.busy) {
+            Text("Restore Google Play purchase")
+        }
+    } else Text("Google Play purchases and restoration are unavailable in this build. Refresh access to check an existing subscription.")
     Text("Automated trading remains disabled.", color = Warning)
     TextButton(onClick = {
         activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://otisexecutionsystems.com/privacy")))

@@ -2,78 +2,115 @@ package com.otisexecutionsystems.chaseingreen
 
 import android.app.Activity
 import android.content.Context
-import com.android.billingclient.api.BillingClient
-import com.android.billingclient.api.BillingClientStateListener
-import com.android.billingclient.api.BillingFlowParams
-import com.android.billingclient.api.BillingResult
-import com.android.billingclient.api.PendingPurchasesParams
-import com.android.billingclient.api.ProductDetails
-import com.android.billingclient.api.Purchase
-import com.android.billingclient.api.QueryProductDetailsParams
-import com.android.billingclient.api.QueryPurchasesParams
+import com.android.billingclient.api.*
 
-/** Play is only a purchase transport. The backend alone determines Gold access. */
-internal class GoldBillingGateway(context: Context, private val onPurchaseToken: (String) -> Unit) {
+internal enum class StoreOutcome(val text: String) {
+    CANCELED("Purchase canceled."),
+    PENDING("Payment pending. Gold access updates after Google Play confirms payment."),
+    EMPTY("No Gold subscription found for this Google Play account."),
+    OWNED("Already subscribed through Google Play. Restore your purchase to check access."),
+    FAILED("Google Play could not complete the request. Try again."),
+    WRONG_ACCOUNT("This purchase belongs to a different ChaseINGreen account."),
+    AMBIGUOUS("Multiple subscriptions need verification. Contact support before buying again.")
+}
+
+internal class PlayReceipt(val token: String, val account: String?)
+internal fun storeFailure(code: Int) = when (code) {
+    BillingClient.BillingResponseCode.USER_CANCELED -> StoreOutcome.CANCELED
+    BillingClient.BillingResponseCode.ITEM_ALREADY_OWNED -> StoreOutcome.OWNED
+    else -> StoreOutcome.FAILED
+}
+
+internal fun matchesPlayAccount(expected: String, received: String?) =
+    expected.matches(Regex("[0-9a-f]{64}")) && expected == received
+
+/** The Play client only reports receipts. Access always comes from the signed-in server profile. */
+internal class GoldBillingGateway(context: Context,
+    private val outcome: (StoreOutcome) -> Unit,
+    private val receipt: (PlayReceipt) -> Unit) {
+    private var closed = false
     private val client = BillingClient.newBuilder(context.applicationContext)
-        .setListener { result, purchases ->
-            if (result.responseCode == BillingClient.BillingResponseCode.OK)
-                purchases.orEmpty().filter { BuildConfig.PLAY_PURCHASES_ENABLED && BuildConfig.GOLD_PRODUCT_ID in it.products && it.purchaseState == Purchase.PurchaseState.PURCHASED }
-                    .forEach { onPurchaseToken(it.purchaseToken) }
-        }
+        .setListener { result, purchases -> finish(result, purchases.orEmpty(), false) }
         .enablePendingPurchases(PendingPurchasesParams.newBuilder().enableOneTimeProducts().build())
+        .enableAutoServiceReconnection()
         .build()
 
-    private fun connect(onReady: () -> Unit, onFailure: () -> Unit) {
-        if (client.isReady) { onReady(); return }
-        client.startConnection(object : BillingClientStateListener {
-            override fun onBillingServiceDisconnected() = onFailure()
-            override fun onBillingSetupFinished(result: BillingResult) {
-                if (result.responseCode == BillingClient.BillingResponseCode.OK) onReady()
-                else onFailure()
+    private fun finish(result: BillingResult, purchases: List<Purchase>, restoring: Boolean) {
+        if (closed || !BuildConfig.PLAY_PURCHASES_ENABLED) return
+        if (result.responseCode != BillingClient.BillingResponseCode.OK) {
+            outcome(storeFailure(result.responseCode))
+            return
+        }
+        val gold = purchases.filter { BuildConfig.GOLD_PRODUCT_ID in it.products }
+        val paid = gold.filter { it.purchaseState == Purchase.PurchaseState.PURCHASED }
+            .distinctBy { it.purchaseToken }
+        when {
+            paid.size > 1 -> outcome(StoreOutcome.AMBIGUOUS)
+            paid.size == 1 -> {
+                val p = paid.single()
+                receipt(PlayReceipt(p.purchaseToken, p.accountIdentifiers?.obfuscatedAccountId))
             }
+            gold.any { it.purchaseState == Purchase.PurchaseState.PENDING } -> outcome(StoreOutcome.PENDING)
+            gold.isEmpty() && restoring -> outcome(StoreOutcome.EMPTY)
+            else -> outcome(StoreOutcome.FAILED)
+        }
+    }
+
+    private val waiting = mutableListOf<(Boolean) -> Unit>()
+    private fun connect(callback: (Boolean) -> Unit) {
+        if (closed || !BuildConfig.PLAY_PURCHASES_ENABLED) { callback(false); return }
+        if (client.isReady) { callback(true); return }
+        waiting.add(callback)
+        if (waiting.size > 1) return
+        fun complete(ok: Boolean) {
+            val callbacks = waiting.toList()
+            waiting.clear()
+            if (!closed) callbacks.forEach { it(ok) }
+        }
+        client.startConnection(object : BillingClientStateListener {
+            override fun onBillingServiceDisconnected() = complete(false)
+            override fun onBillingSetupFinished(result: BillingResult) =
+                complete(result.responseCode == BillingClient.BillingResponseCode.OK)
         })
     }
 
     fun queryProduct(onResult: (ProductDetails?) -> Unit) {
-        val productId = BuildConfig.GOLD_PRODUCT_ID
-        if (productId.isBlank()) { onResult(null); return }
-        connect({
+        val id = BuildConfig.GOLD_PRODUCT_ID
+        connect { ready ->
+            if (!ready) { onResult(null); return@connect }
             val params = QueryProductDetailsParams.newBuilder().setProductList(
                 listOf(QueryProductDetailsParams.Product.newBuilder()
-                    .setProductId(productId)
-                    .setProductType(BillingClient.ProductType.SUBS).build())
+                    .setProductId(id).setProductType(BillingClient.ProductType.SUBS).build())
             ).build()
             client.queryProductDetailsAsync(params) { query, details ->
-                onResult(if (query.responseCode == BillingClient.BillingResponseCode.OK)
-                    details.productDetailsList.firstOrNull() else null)
+                if (!closed) onResult(if (query.responseCode == BillingClient.BillingResponseCode.OK)
+                    details.productDetailsList.singleOrNull { it.productId == id } else null)
             }
-        }, { onResult(null) })
+        }
     }
 
-    fun launch(activity: Activity, product: ProductDetails, basePlanId: String,
-               obfuscatedAccountId: String): Boolean {
-        if (!BuildConfig.PLAY_PURCHASES_ENABLED || !client.isReady) return false
-        if (product.productId != BuildConfig.GOLD_PRODUCT_ID || basePlanId !in setOf("monthly", "yearly")) return false
+    fun launch(activity: Activity, product: ProductDetails, basePlanId: String, account: String): BillingResult? {
+        if (closed || !BuildConfig.PLAY_PURCHASES_ENABLED || !client.isReady || activity.isFinishing || activity.isDestroyed) return null
+        if (product.productId != BuildConfig.GOLD_PRODUCT_ID || basePlanId !in setOf("monthly", "yearly")) return null
         val offer = product.subscriptionOfferDetails.orEmpty()
-            .firstOrNull { it.basePlanId == basePlanId && it.offerId == null } ?: return false
-        val productParams = BillingFlowParams.ProductDetailsParams.newBuilder()
+            .singleOrNull { it.basePlanId == basePlanId && it.offerId == null } ?: return null
+        val params = BillingFlowParams.ProductDetailsParams.newBuilder()
             .setProductDetails(product).setOfferToken(offer.offerToken).build()
-        val flow = BillingFlowParams.newBuilder().setProductDetailsParamsList(listOf(productParams))
-            .setObfuscatedAccountId(obfuscatedAccountId).build()
-        return client.launchBillingFlow(activity, flow).responseCode == BillingClient.BillingResponseCode.OK
+        return client.launchBillingFlow(activity, BillingFlowParams.newBuilder()
+            .setProductDetailsParamsList(listOf(params)).setObfuscatedAccountId(account).build())
     }
 
     fun restore() {
-        if (!BuildConfig.PLAY_PURCHASES_ENABLED) return
-        connect({
+        connect { ready ->
+            if (!ready) { outcome(StoreOutcome.FAILED); return@connect }
             val params = QueryPurchasesParams.newBuilder().setProductType(BillingClient.ProductType.SUBS).build()
-            client.queryPurchasesAsync(params) { result, purchases ->
-                if (result.responseCode == BillingClient.BillingResponseCode.OK)
-                    purchases.filter { BuildConfig.PLAY_PURCHASES_ENABLED && BuildConfig.GOLD_PRODUCT_ID in it.products && it.purchaseState == Purchase.PurchaseState.PURCHASED }
-                        .forEach { onPurchaseToken(it.purchaseToken) }
-            }
-        }, {})
+            client.queryPurchasesAsync(params) { result, purchases -> finish(result, purchases, true) }
+        }
     }
 
-    fun close() = client.endConnection()
+    fun close() {
+        closed = true
+        waiting.clear()
+        client.endConnection()
+    }
 }
