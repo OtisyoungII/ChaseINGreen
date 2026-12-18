@@ -90,7 +90,14 @@ private fun JSONObject.items(name: String): List<AquaItem> {
 
 internal class AquaReadRejected(val reason: String) : Exception()
 
-internal fun decodeAqua(json: JSONObject, row: BrokerAccount, subject: String): AquaSnapshot = with(json) {
+// Recheck only after the device reaches the observation. Never move the freshness window.
+internal fun observationWait(observed: Instant, now: Instant): Long {
+    if (observed <= now) return 0
+    if (observed > now.plusSeconds(5)) throw AquaReadRejected("observation ahead of device clock · " + observed)
+    return java.time.Duration.between(now, observed).toMillis() + 1
+}
+
+internal suspend fun decodeAqua(json: JSONObject, row: BrokerAccount, subject: String): AquaSnapshot = with(json) {
     require(row.aquaEligible(subject) && get("success") == true && get("execution_authorized") == false)
     require(getString("provider") == "match_trader" && getString("broker") == "aqua_funded")
     require(getString("account_id") == row.number && getString("canonical_account_id").equals(row.id, true) &&
@@ -103,6 +110,10 @@ internal fun decodeAqua(json: JSONObject, row: BrokerAccount, subject: String): 
         binding.get("available") == true && binding.getInt("count") == positions.size)
     val read = AquaSnapshot(row.key(), Instant.parse(getString("observed_at")), getString("currency"),
         getDouble("balance"), getDouble("equity"), positions, items("pending_orders"), limits())
+    val received = Instant.now()
+    if (BuildConfig.DEBUG) android.util.Log.d("CigPerf", "aqua_observation_lead " +
+        java.time.Duration.between(received, read.observed).toMillis() + "ms")
+    delay(observationWait(read.observed, received))
     val now = Instant.now()
     if (read.currency != row.currency) throw AquaReadRejected("currency mismatch")
     if (read.observed > now) throw AquaReadRejected("observation ahead of device clock")

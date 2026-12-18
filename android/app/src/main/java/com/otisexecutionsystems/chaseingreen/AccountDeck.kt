@@ -86,7 +86,7 @@ private val accent = Color(0xFFFFD77A)
 
 @Composable
 internal fun AccountDeck(rows: List<BrokerAccount>, selected: AccountKey?, model: ChaseModel,
-                         onBrowse: () -> Unit = {}, onPick: (AccountKey) -> Unit) {
+                         expanded: AccountKey? = selected, onBrowse: () -> Unit = {}, onPick: (AccountKey) -> Unit) {
     if (rows.isEmpty()) {
         Text(if (selected != null) "Selected account unavailable" else "No accounts in this view", color = Color.LightGray)
         return
@@ -131,7 +131,7 @@ internal fun AccountDeck(rows: List<BrokerAccount>, selected: AccountKey?, model
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(a.broker.replace('_', ' ').uppercase(), Modifier.weight(1f), color = accent,
                         fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(if (chosen) "✓ Selected" else "Tap to select", color = accent, fontSize = 12.sp)
+                    Text(if (chosen && expanded == a.key()) "✓ Selected" else if (chosen) "Tap for details" else "Tap to select", color = accent, fontSize = 12.sp)
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(safeAccountLabel(a.displayName ?: a.name), Modifier.weight(1f), fontWeight = FontWeight.Bold,

@@ -209,7 +209,7 @@ internal fun BrokerRoomCarousel(model: ChaseModel, navigate: (ChaseDestination) 
                     val front = selected == index
                     val offset = Math.floorMod(index - selected + 2, 4) - 2
                     val inside = expanded && front
-                    val shape = RoundedCornerShape(25.dp)
+                    val shape = remember { RoundedCornerShape(25.dp) }
                     var filter by remember { mutableStateOf(RoomFilter.Active) }
                     var reviewKey by remember { mutableStateOf(entering?.takeIf { room.matches(it.broker) }) }
                     LaunchedEffect(model.selectedBroker) {
@@ -220,7 +220,15 @@ internal fun BrokerRoomCarousel(model: ChaseModel, navigate: (ChaseDestination) 
                     val roster = remember(model.brokers, room) { model.brokers.orEmpty().filter { room.matches(it.broker) } }
                     val entries = remember(roster, inside, filter) { filterRoom(roster, if (inside) filter else RoomFilter.Active) }
                     val scroll = rememberScrollState()
-                    LaunchedEffect(inside) { scroll.scrollTo(0) }
+                    val density = androidx.compose.ui.platform.LocalDensity.current
+                    LaunchedEffect(inside, reviewKey) {
+                        if (!inside) scroll.scrollTo(0)
+                        else if (reviewKey != null) {
+                            // Keep the chosen card and first details together on short screens.
+                            val target = with(density) { 500.dp.roundToPx() }
+                            if (scroll.value < target) scroll.animateScrollTo(target)
+                        }
+                    }
                     Column(Modifier.zIndex(if (front) 5f else 1f)
                         .width(if (inside) w - 24.dp else cardWidth).fillMaxHeight()
                         .graphicsLayer {
@@ -237,7 +245,7 @@ internal fun BrokerRoomCarousel(model: ChaseModel, navigate: (ChaseDestination) 
                             alpha = (2f - abs(step)).coerceIn(0f,1f) * (1f - .1f * distance) *
                                 (if (front) 1f else 1f - depth.value)
                         }
-                        .shadow(16.dp, shape).clip(shape).background(Color(0xFF090B13))
+                        .shadow(16.dp, shape, clip = true).background(Color(0xFF090B13))
                         .background(room.accent.copy(.12f))
                         .background(Brush.linearGradient(listOf(Color.White.copy(.10f),Color.Transparent)))
                         .background(Brush.radialGradient(listOf(room.accent.copy(.15f),Color.Transparent),
@@ -293,7 +301,7 @@ internal fun BrokerRoomCarousel(model: ChaseModel, navigate: (ChaseDestination) 
                             if (model.brokers == null) {
                                 Text(if (model.dashboardLoading || model.busy) "Loading accounts…" else "Accounts unavailable. Refresh to retry.")
                             } else AccountDeck(visible, chosen ?: model.selectedBroker?.takeIf { key -> visible.any { it.key() == key } },
-                                model, onBrowse = { reviewKey = null }) { choice ->
+                                model, expanded = chosen, onBrowse = { reviewKey = null }) { choice ->
                                 val active = resolveSelection(filterRoom(roster, RoomFilter.Active), choice)
                                 if (active != null) model.selectBroker(choice)
                                 reviewKey = choice

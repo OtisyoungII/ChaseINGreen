@@ -30,6 +30,14 @@ class BrokerRoomCarouselTest {
         assertEquals("Owner · ••••5747", roomAccountLabel(second))
     }
 
+    @Test fun observationMustReachItsRealTimestamp() {
+        val now = java.time.Instant.parse("2026-12-18T12:00:00Z")
+        assertEquals(0L, observationWait(now, now))
+        assertEquals(0L, observationWait(now.minusSeconds(200), now))
+        assertEquals(301L, observationWait(now.plusMillis(300), now))
+        assertEquals(true, runCatching { observationWait(now.plusSeconds(6), now) }.exceptionOrNull() is AquaReadRejected)
+    }
+
     @Test fun noFundedOrAmbiguousCash() {
         val personal = account("p", "kraken").copy(accountType = "personal", cash = 50.0, buyingPower = 200.0)
         assertEquals(50.0, personal.personalCash())

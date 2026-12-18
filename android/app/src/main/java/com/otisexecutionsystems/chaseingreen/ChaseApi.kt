@@ -51,6 +51,10 @@ internal class ChaseApi {
             "/me/google-play-subscription/context" -> "play_context"
             "/me/google-play-subscription/sync" -> "play_sync"
             "/broker-accounts" -> "account_roster"
+            "/match-trader/readonly/intakes" -> "aqua_connections"
+            "/crypto-brokers/kraken/connections" -> "kraken_connections"
+            "/crypto-brokers/robinhood/connections" -> "robinhood_connections"
+            "/ibkr/enrollment/connections" -> "ibkr_connections"
             "/match-trader/positions" -> "aqua_snapshot"
             "/match-trader/positions/sync" -> "aqua_sync"
             "/match-trader/instruments" -> "aqua_instruments"
@@ -79,6 +83,8 @@ internal class ChaseApi {
                 connection.outputStream.bufferedWriter().use { it.write(body) }
             }
             status = connection.responseCode
+            if (BuildConfig.DEBUG && operation == "aqua_snapshot" && connection.date > 0)
+                android.util.Log.d("CigPerf", "response_date_lead " + (connection.date - System.currentTimeMillis()) + "ms")
             when (status) {
                 in 200..299 -> connection.inputStream.bufferedReader().use { it.readText() }
                 401 -> throw Unauthorized()
