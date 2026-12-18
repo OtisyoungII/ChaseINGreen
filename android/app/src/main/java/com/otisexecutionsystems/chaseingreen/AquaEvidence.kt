@@ -14,7 +14,7 @@ import kotlinx.coroutines.delay
 import org.json.JSONObject
 
 internal fun instantOf(value: String?) = value?.let { runCatching { Instant.parse(it) }.getOrNull() }
-private fun validId(value: String?) = value != null && runCatching {
+internal fun validId(value: String?) = value != null && runCatching {
     UUID.fromString(value).toString().equals(value, true)
 }.getOrDefault(false)
 
@@ -42,6 +42,20 @@ internal data class AquaSnapshot(val key: AccountKey, val observed: Instant, val
         row.aquaEligible(owner) && key == row.key() && row.currency == currency &&
         observed <= now && now < observed.plusSeconds(120) &&
         (instantOf(row.snapshotAt)?.let { observed >= it } ?: true)
+}
+
+internal fun observedLimits(row: BrokerAccount, direct: AquaSnapshot?, now: Instant): Limits? {
+    if (direct != null && (row.key() != direct.key || row.currency != direct.currency)) return null
+    val stamp = instantOf(row.snapshotAt)
+    val at = direct?.observed ?: stamp ?: return null
+    val limits = direct?.limits ?: row.limits?.takeIf { !row.stale && stamp == at }
+    return limits?.takeIf { it.current(at, row.currency, now) }
+}
+
+internal data class AquaCatalog(val key: AccountKey, val owner: String, val observed: Instant, val symbols: List<String>) {
+    fun current(row: BrokerAccount, subject: String?, now: Instant) =
+        subject == owner && row.aquaEligible(subject) && key == row.key() &&
+            observed <= now && now < observed.plusSeconds(120)
 }
 
 private fun JSONObject.amount(key: String) = optDouble(key).takeIf { it.isFinite() }
@@ -114,8 +128,8 @@ internal fun AquaEvidence(model: ChaseModel, account: BrokerAccount) {
         Text(roomAccountLabel(account), color = accent)
         Text(if (model.aquaReads[key] != null && direct == null && model.reading != key)
             "Previous broker read expired or superseded." else model.aquaMessages[key] ?: "Select an eligible connected account for a broker read.")
-        TextButton(enabled = model.reading == null && account.aquaEligible(model.customer?.userId),
-            onClick = { model.readAqua(account, true) }) { Text("Refresh selected account", color = accent) }
+        TextButton(enabled = !model.busy && model.reading == null && account.aquaEligible(model.customer?.userId),
+            onClick = { model.readAqua(account, true) }) { Text("Sync selected account", color = accent) }
         if (direct != null) {
             Text("Broker read · " + dateFormat.format(direct.observed), color = accent)
             (account.snapshotAt ?: account.lastSync)?.let { Text("Roster observation · " + it, color = Color.LightGray) }
@@ -137,9 +151,8 @@ internal fun AquaEvidence(model: ChaseModel, account: BrokerAccount) {
             Text("Retained positions · " + (account.positionsCount ?: "Unconfirmed"))
             Text("Retained pending orders · " + (account.pendingOrders ?: "Unconfirmed"))
         }
-        val observed = direct?.observed ?: instantOf(account.snapshotAt)
-        val limits = if (direct != null) direct.limits else account.limits?.takeIf { !account.stale }
-        if (observed != null && limits?.current(observed, currency, now) == true) {
+        val limits = observedLimits(account, direct, now)
+        if (limits != null) {
             Text("Account capacity · " + limits.rule, color = accent)
             listOf(Triple("Total", limits.total, limits.allowance), Triple("Daily", limits.daily, limits.dailyAllowance))
                 .forEach { (label, left, allowance) ->

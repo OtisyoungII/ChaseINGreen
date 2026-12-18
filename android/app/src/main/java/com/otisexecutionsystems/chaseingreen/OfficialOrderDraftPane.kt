@@ -11,7 +11,7 @@ import androidx.compose.ui.unit.dp
 
 /** Apple official ticket structure, staged locally. Provider preview and submission are intentionally absent. */
 @Composable
-internal fun OfficialOrderDraftPane(account: BrokerAccount, initialSymbol: String, onManual: () -> Unit) {
+internal fun OfficialOrderDraftPane(model: ChaseModel, account: BrokerAccount, initialSymbol: String, onManual: () -> Unit) {
     var symbol by remember(account.id) { mutableStateOf(initialSymbol) }
     var side by remember(account.id) { mutableStateOf("BUY") }
     var orderType by remember(account.id) { mutableStateOf("MARKET") }
@@ -24,7 +24,7 @@ internal fun OfficialOrderDraftPane(account: BrokerAccount, initialSymbol: Strin
     var maxMargin by remember(account.id) { mutableStateOf("") }
     var showFixtureConfirmation by remember(account.id) { mutableStateOf(false) }
     val draft = OfficialOrderDraft(account.id, account.connectionId, account.connectionMode,
-        symbol.trim().uppercase(), side, orderType, quantity.toDoubleOrNull(), activation.toDoubleOrNull(),
+        symbol.trim(), side, orderType, quantity.toDoubleOrNull(), activation.toDoubleOrNull(),
         stop.toDoubleOrNull(), target.toDoubleOrNull(), movement.toDoubleOrNull(),
         maxLoss.toDoubleOrNull(), maxMargin.toDoubleOrNull())
     val blockers = OfficialOrderReview.blockers(draft, null, true, System.currentTimeMillis())
@@ -34,6 +34,27 @@ internal fun OfficialOrderDraftPane(account: BrokerAccount, initialSymbol: Strin
         Text("Selected account: ${safeAccountLabel(account.displayName ?: account.name)}")
         Text("Exact account and connection scope retained. Copy Trader is off.", color = Color.LightGray)
         OutlinedTextField(symbol, { symbol = it.take(32).uppercase() }, label = { Text("Instrument") }, singleLine = true)
+        if (model.selectedBroker == account.key() && account.aquaEligible(model.customer?.userId)) {
+            val now by produceState(java.time.Instant.now(), account.key()) {
+                while (true) { value = java.time.Instant.now(); kotlinx.coroutines.delay(1000) }
+            }
+            val catalog = model.catalog?.takeIf { it.current(account, model.customer?.userId, now) }
+            if (catalog == null) {
+                TextButton(enabled = !model.busy && model.reading == null, onClick = { model.instruments(account) }) {
+                    Text("Load account instruments")
+                }
+                model.message?.let { Text(it, color = Color.LightGray) }
+            } else {
+                Text("${catalog.symbols.size} instruments · ${catalog.observed}", color = Color.LightGray)
+                val results = remember(catalog, symbol) {
+                    catalog.symbols.asSequence().filter { it.contains(symbol.trim(), true) }.take(6).toList()
+                }
+                if (results.isEmpty()) Text("No matching instrument")
+                results.forEach { native ->
+                    TextButton(onClick = { symbol = native }) { Text(native) }
+                }
+            }
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             listOf("BUY", "SELL").forEach { value -> FilterChip(selected = side == value, onClick = { side = value }, label = { Text(value) }) }
         }

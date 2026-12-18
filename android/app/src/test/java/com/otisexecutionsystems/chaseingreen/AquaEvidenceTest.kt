@@ -15,6 +15,59 @@ class AquaEvidenceTest {
     private val limits = Limits(at, at.plusSeconds(120), at.plusSeconds(100), "USD", "TRAILING",
         30.0, 60.0, false, 10.0, 12.0, null, null, null)
 
+    @Test fun passiveAndExplicitRoutesAreSeparate() {
+        assertEquals("/match-trader/positions", aquaPath(false))
+        assertEquals("/match-trader/positions/sync", aquaPath(true))
+    }
+    @Test fun respectRetryAfter() {
+        assertEquals(180000L, retryDelayMs("180", at))
+        assertEquals(300000L, retryDelayMs("Thu, 17 Dec 2026 15:35:00 GMT", at))
+        assertEquals(0L, retryDelayMs("-5", at))
+        assertEquals(0L, retryDelayMs("Thu, 17 Dec 2026 15:25:00 GMT", at))
+        assertEquals(0L, retryDelayMs(null, at))
+        assertEquals(0L, retryDelayMs("unknown", at))
+    }
+    @Test fun catalogRequiresCurrentExactBinding() {
+        val catalog = AquaCatalog(row.key(), "user", at, listOf("BTCUSD"))
+        assertTrue(catalog.current(row, "user", at.plusSeconds(119)))
+        assertFalse(catalog.current(row, "user", at.plusSeconds(120)))
+        assertFalse(catalog.current(row, "user", at.minusMillis(1)))
+        assertFalse(catalog.current(row.copy(connectionId = uuid), "user", at))
+        assertFalse(catalog.current(row, "other", at))
+    }
+
+    @Test fun capacityRequiresMatchingRosterTime() {
+        val saved = row.copy(snapshotAt = at.toString(), limits = limits)
+        assertEquals(limits, observedLimits(saved, read, at))
+        assertNull(observedLimits(saved.copy(stale = true), read, at))
+        assertNull(observedLimits(saved.copy(snapshotAt = at.minusMillis(1).toString()), read, at))
+        assertNull(observedLimits(saved.copy(currency = "CAD"), read, at))
+        assertNull(observedLimits(saved.copy(number = "other"), read, at))
+        assertNull(observedLimits(saved, read, at.plusSeconds(20)))
+    }
+
+    @Test fun krakenRequiresExactOwnerAndConnection() {
+        val personal = row.copy(broker = "kraken", accountType = "personal", accountId = row.connectionId, connectionMode = "api")
+        assertTrue(personal.krakenEligible("user"))
+        assertTrue(personal.copy(accountType = "business").krakenEligible("user"))
+        assertFalse(personal.copy(accountId = uuid).krakenEligible("user"))
+        assertFalse(personal.copy(accountType = null).krakenEligible("user"))
+        assertFalse(personal.copy(participation = "ignored").krakenEligible("user"))
+        assertFalse(personal.krakenEligible("other"))
+    }
+
+    @Test fun krakenTimestampUsesUtcOnTheLegacyFieldOnly() {
+        assertEquals(at, krakenCapture("2026-12-17T15:30:00"))
+        assertEquals(at, krakenCapture("2026-12-17T10:30:00-05:00"))
+        assertNull(instantOf("2026-12-17T15:30:00"))
+    }
+
+    @Test fun noInferredFeesOrCurrency() {
+        assertEquals("Unavailable", reportedAmount(null, "USD"))
+        assertEquals("Unavailable", reportedAmount("10", null))
+        assertEquals("0.00001234 BTC", reportedAmount("0.00001234", "BTC"))
+    }
+
     @Test fun exactAccountOnly() {
         assertTrue(read.current(row, "user", at))
         for (other in listOf(row.copy(owner = "other"), row.copy(number = "other"), row.copy(connectionId = uuid),

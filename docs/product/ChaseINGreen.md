@@ -47,3 +47,24 @@ Reference means a published Apple source baseline, without independent device ac
 | Commercial access | StoreKit review | StoreKit review | Google Play blocked | Review | Verify entitlement |
 
 Use [Android build 7 evidence](android-7.md) for the current comparison. For subsequent increments update this matrix and link a new record without changing existing release tags.
+
+## Coordinated broker recovery · pending physical acceptance
+
+The [shared broker contract](https://github.com/OtisyoungII/ChaseINGreenPY/blob/09da58de35d78f7daff6e3bb8709ef3a10a03c65/docs/COMMERCIAL_BROKER_CONTRACT.md) governs every client. See [private owner coordination](https://github.com/OtisyoungII/ChaseINGreenPY/issues/6) for the serving revision and release decision. The Android changes after build 7 are source only. Keep build 7 immutable. Allocate a new version before packaging this source.
+
+| Platform | Responsibility and next evidence |
+|---|---|
+| iPhone and iPad | MACBOOK compares exact selection, direct and persisted timestamps, Calendar day scope and fees after recovery. The iPhone parent check does not establish tablet acceptance. |
+| Android | RAZER implemented explicit sync, catalog, Kraken receipts and Calendar detail checks. Unit tests passed. Device retest held by release owner until compatible deployment. |
+| macOS | MACBOOK verifies the same wire data, UTC timestamps and account-scoped history under the protected execution release. |
+| Web | Surface and owner still require confirmation. Apply the same checks to any supported consumer. |
+| Shared backend | MACBOOK execution workspace exclusively controls the freeze, PostgreSQL verification, release and activation. RAZER observes only. |
+
+For authenticated retest after the owner confirms service compatibility, capture the exact task digest, SHA, build, UTC interval, safe request identifiers when present, response status and elapsed time. Never publish customer data or tokens.
+
+1. Compare the same authenticated subject, canonical UUID, connection UUID and native account on both devices privately. Verify filtered accounts, changing selection mid-request and returning to the original selection.
+2. Compare a passive Aqua read with explicit POST /match-trader/positions/sync. The latter includes bounded history. Reload the roster after persistence. Confirm the server observation advances and matches across devices. Check explicit empty and populated states. Use capacity only with matching observation, currency and valid rule and expiry.
+3. Verify POST /match-trader/instruments with identical binding. Confirm exact native symbols and 120-second maximum reuse. Check 409 revalidation and 429 Retry-After handling. Catalog membership never establishes an executable quote.
+4. Sync Kraken Personal and Business separately using POST /crypto-brokers/kraken/sync. Check ownership, connection and broker truth, snapshot readback, partial valuation, incomplete history, and no timestamp advancement after failure. Legacy captured_at is UTC even when the adapter omits the offset.
+5. Compare Calendar dates, timezone and account scope, then day details including individual executions, commission, fees, currency and confirmation. Do not infer closure or realized profit from a fill. Verify totals against the same server response and keep unknown amounts unknown.
+6. Independently verify the scheduled worker owner, successful research ingestion and remaining database errors. Keep automated execution disabled. Only the founder selects and submits live transactions. Do not time a simulated response as a real fill.

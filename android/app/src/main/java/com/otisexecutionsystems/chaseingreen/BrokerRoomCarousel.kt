@@ -280,10 +280,10 @@ internal fun BrokerRoomCarousel(model: ChaseModel, navigate: (ChaseDestination) 
                                 val active = resolveSelection(filterRoom(roster, RoomFilter.Active), account.key()) != null &&
                                     model.selectedBroker == account.key()
                                 if (room == RoomBroker.AQUA && active && account.sourceMode != "manual") {
-                                    LaunchedEffect(account.key(), account.status, account.participation, model.reading) {
+                                    LaunchedEffect(account.key(), account.status, account.participation, model.reading, model.busy) {
                                         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
                                             while (true) {
-                                                if (model.reading == null) model.readAqua(account)
+                                                if (!model.busy && model.reading == null) model.readAqua(account)
                                                 delay(30_000)
                                             }
                                         }
@@ -291,6 +291,12 @@ internal fun BrokerRoomCarousel(model: ChaseModel, navigate: (ChaseDestination) 
                                     AquaEvidence(model, account)
                                 } else {
                                     AccountRoomDetail(account, room, if (active) model.scopedTrades() else emptyList())
+                                    if (active && room == RoomBroker.KRAKEN && account.krakenEligible(model.customer?.userId)) {
+                                        TextButton(enabled = !model.busy && model.reading == null,
+                                            onClick = { model.syncKraken(account) }) {
+                                            Text("Sync selected Kraken connection", color = room.accent)
+                                        }
+                                    }
                                     Text("Pending orders · " + (account.pendingOrders?.toString() ?: "Unconfirmed"), color = room.accent)
                                 }
                                 if (active) Button(enabled = !model.busy, onClick = { navigate(ChaseDestination.NEW_TRADE) }) { Text("New Trade") }

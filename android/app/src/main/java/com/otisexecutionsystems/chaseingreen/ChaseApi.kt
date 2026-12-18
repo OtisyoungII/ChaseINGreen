@@ -11,7 +11,23 @@ import java.net.URL
 
 internal class Unauthorized : Exception()
 internal class AccessDenied : Exception()
-internal class ApiStatus(val code: Int) : IllegalStateException("ChaseINGreen API returned HTTP $code")
+// The Kraken adapter emits naive_utc_now() for captured_at. This rule is specific to that field.
+internal fun krakenCapture(value: String): java.time.Instant =
+    instantOf(value) ?: java.time.LocalDateTime.parse(value).toInstant(java.time.ZoneOffset.UTC)
+
+internal fun retryDelayMs(value: String?, now: java.time.Instant = java.time.Instant.now()): Long {
+    val raw = value?.trim() ?: return 0L
+    val seconds = raw.toLongOrNull()
+    if (seconds != null) return seconds.coerceIn(0, Long.MAX_VALUE / 2000) * 1000
+    return runCatching {
+        val deadline = java.time.ZonedDateTime.parse(raw, java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME)
+        java.time.Duration.between(now, deadline.toInstant()).toMillis().coerceAtLeast(0L)
+    }.getOrDefault(0L)
+}
+
+internal fun aquaPath(sync: Boolean) = if (sync) "/match-trader/positions/sync" else "/match-trader/positions"
+
+internal class ApiStatus(val code: Int, val retryMs: Long = 0L) : IllegalStateException("ChaseINGreen API returned HTTP $code")
 
 /** Decoded only for local consistency checks; the backend verifies the token signature. */
 internal fun tokenAudienceMatches(accessToken: String): Boolean = runCatching {
@@ -30,6 +46,16 @@ internal class ChaseApi {
     private suspend fun request(path: String, accessToken: String, method: String, body: String? = null): String = withContext(Dispatchers.IO) {
         require(path.startsWith("/") && !path.startsWith("//"))
         val connection = URL(BuildConfig.API_BASE + path).openConnection() as HttpURLConnection
+        val operation = if (!BuildConfig.DEBUG) null else when (path.substringBefore('?')) {
+            "/match-trader/positions" -> "aqua_snapshot"
+            "/match-trader/positions/sync" -> "aqua_sync"
+            "/match-trader/instruments" -> "aqua_instruments"
+            "/crypto-brokers/kraken/sync" -> "kraken_snapshot"
+            "/trading-calendar" -> "calendar"
+            else -> if (path.startsWith("/trading-calendar/day/")) "calendar_day" else null
+        }
+        val started = elapsed()
+        var status = 0
         try {
             connection.instanceFollowRedirects = false
             connection.requestMethod = method
@@ -44,13 +70,17 @@ internal class ChaseApi {
                 connection.setRequestProperty("Content-Type", "application/json")
                 connection.outputStream.bufferedWriter().use { it.write(body) }
             }
-            when (connection.responseCode) {
+            status = connection.responseCode
+            when (status) {
                 in 200..299 -> connection.inputStream.bufferedReader().use { it.readText() }
                 401 -> throw Unauthorized()
                 403 -> throw AccessDenied()
-                else -> throw ApiStatus(connection.responseCode)
+                else -> throw ApiStatus(status, retryDelayMs(connection.getHeaderField("Retry-After")))
             }
-        } finally { connection.disconnect() }
+        } finally {
+            connection.disconnect()
+            if (operation != null) metric("aws_${operation}_$status", started)
+        }
     }
 
     private suspend fun get(path: String, accessToken: String) = request(path, accessToken, "GET")
@@ -75,14 +105,18 @@ internal class ChaseApi {
     }
 
     suspend fun tradingCalendar(token: String, start: String?, end: String?, accountKey: String? = null): TradingCalendar {
+        val zone = java.time.ZoneId.systemDefault().id
         val query = buildList {
-            add("timezone=${Uri.encode(java.time.ZoneId.systemDefault().id)}")
+            add("timezone=${Uri.encode(zone)}")
             start?.let { add("start_date=$it") }
             end?.let { add("end_date=$it") }
             accountKey?.let { add("account_key=${Uri.encode(it)}") }
         }.joinToString("&")
         val json = JSONObject(get("/trading-calendar?$query", token))
-        val rows = json.optJSONArray("days") ?: JSONArray()
+        val scope = json.getJSONObject("scope")
+        require(json.get("success") == true && scope.text("account_key") == accountKey &&
+            scope.text("timezone") == zone && scope.text("start_date") == start && scope.text("end_date") == end)
+        val rows = json.getJSONArray("days")
         val summary = json.optJSONObject("summary")
         return TradingCalendar(summary?.optInt("total_days"),
             (0 until rows.length()).mapNotNull { index ->
@@ -104,18 +138,29 @@ internal class ChaseApi {
         val accountQuery = accountKey?.let { "&account_key=${Uri.encode(it)}" }.orEmpty()
         val json = JSONObject(get("/trading-calendar/day/$date?timezone=${Uri.encode(java.time.ZoneId.systemDefault().id)}$accountQuery", token))
         val day = json.optJSONObject("day")
-        val trades = json.optJSONArray("trades") ?: JSONArray()
-        val fills = json.optJSONArray("broker_executions") ?: JSONArray()
+        require(json.get("success") == true && (day == null || day.text("trade_date") == date))
+        val trades = json.getJSONArray("trades")
+        val fills = json.getJSONArray("broker_executions")
+        val page = json.getJSONObject("pagination")
+        require(!page.getBoolean("has_more") && page.getInt("total") == trades.length())
         return TradingCalendarDayDetail(date, day?.text("summary"), day?.optInt("total_trades"),
             day?.optDoubleOrNull("total_pnl"), day?.text("currency"),
             day?.optBoolean("monetary_totals_comparable", false) ?: false,
             day?.optDoubleOrNull("win_rate"),
-            (0 until minOf(trades.length(), 100)).mapNotNull { index ->
-                val item = trades.optJSONObject(index) ?: return@mapNotNull null
-                CalendarTrade(item.text("symbol") ?: "Unknown symbol", item.text("direction"),
-                    item.optDoubleOrNull("realized_pnl") ?: item.optDoubleOrNull("pnl"),
-                    item.text("currency"), item.text("status"))
-            }, fills.length())
+            List(trades.length()) { index ->
+                val item = trades.getJSONObject(index)
+                val closed = item.opt("is_open") == false && item.opt("exit_price_confirmed") == true
+                CalendarTrade(item.getString("symbol"), item.text("direction"),
+                    if (closed) item.decimalText("realized_pnl") else null, item.text("currency"),
+                    item.opt("broker_confirmed") == true, item.decimalText("fees_paid"))
+            }, List(fills.length()) { index ->
+                val fill = fills.getJSONObject(index)
+                require(fill.text("provenance") == "broker_execution" &&
+                    (accountKey == null || fill.text("canonical_account_id") == accountKey))
+                CalendarFill(fill.getString("symbol"), fill.getString("side"), fill.getString("executed_at"),
+                    fill.decimalText("quantity"), fill.decimalText("price"), fill.text("currency"),
+                    fill.decimalText("commission"), fill.decimalText("fees"))
+            })
     }
 
     suspend fun playAccountId(token: String): String =
@@ -158,13 +203,55 @@ internal class ChaseApi {
         }
     }
 
-    suspend fun readAqua(token: String, row: BrokerAccount, subject: String): AquaSnapshot {
+    suspend fun syncKraken(token: String, row: BrokerAccount, subject: String): KrakenReceipt {
+        val claims = JSONObject(String(Base64.decode(token.split(".")[1], Base64.URL_SAFE or Base64.NO_WRAP)))
+        require(tokenAudienceMatches(token) && claims.getString("sub") == subject && row.krakenEligible(subject))
+        val payload = JSONObject().put("connection_id", row.connectionId)
+        val result = JSONObject(request("/crypto-brokers/kraken/sync", token, "POST", payload.toString()))
+        val binding = result.getJSONObject("connection")
+        val summary = result.getJSONObject("account_summary")
+        val truth = result.getJSONObject("broker_truth")
+        val status = result.getString("sync_status")
+        val captured = krakenCapture(summary.getString("captured_at"))
+        val now = java.time.Instant.now()
+        require(result.get("success") == true && binding.getString("provider") == "kraken" &&
+            binding.get("is_active") == true && binding.getString("connection_id") == row.connectionId &&
+            binding.getString("ownership_type") == row.accountType && truth.getString("ownership_type") == row.accountType &&
+            truth.getString("source") == "broker_confirmed" && truth.get("complete") == true &&
+            truth.get("fresh") == true && truth.getString("sync_status") == status &&
+            status in setOf("SUCCESS_CURRENT", "HISTORY_INCOMPLETE") &&
+            java.time.Instant.parse(truth.getString("observed_at")) == captured &&
+            captured <= now && now < captured.plusSeconds(900))
+        return KrakenReceipt(captured, status == "SUCCESS_CURRENT", summary.get("valuation_complete") == true)
+    }
+
+    private fun aquaIdentity(token: String, row: BrokerAccount, subject: String): JSONObject {
         val claims = JSONObject(String(Base64.decode(token.split(".")[1], Base64.URL_SAFE or Base64.NO_WRAP)))
         require(tokenAudienceMatches(token) && claims.getString("sub") == subject && row.aquaEligible(subject))
-        val body = JSONObject().put("broker", "Aqua Funding").put("account_id", row.number)
+        return JSONObject().put("broker", "Aqua Funding").put("account_id", row.number)
             .put("canonical_account_id", row.id).put("connection_id", row.connectionId)
+    }
+
+    suspend fun aquaInstruments(token: String, row: BrokerAccount, subject: String): AquaCatalog {
+        val body = aquaIdentity(token, row, subject)
+        val data = JSONObject(request("/match-trader/instruments", token, "POST", body.toString()))
+        with(data) {
+            require(get("success") == true && get("execution_authorized") == false &&
+                getString("provider") == "match_trader" && getString("broker") == "aqua_funded" &&
+                getString("account_id") == row.number && getString("canonical_account_id").equals(row.id, true) &&
+                getString("connection_id").equals(row.connectionId, true))
+            val rows = getJSONArray("instruments")
+            require(getInt("count") == rows.length())
+            val names = List(rows.length()) { rows.getJSONObject(it).get("symbol") as String }
+            require(names.none { it.isBlank() } && names.toSet().size == names.size)
+            return AquaCatalog(row.key(), subject, java.time.Instant.parse(getString("observed_at")), names)
+        }
+    }
+
+    suspend fun readAqua(token: String, row: BrokerAccount, subject: String, sync: Boolean): AquaSnapshot {
+        val body = aquaIdentity(token, row, subject)
             .put("symbols", JSONArray()).put("include_empty_accounts", false)
-        return decodeAqua(JSONObject(request("/match-trader/positions", token, "POST", body.toString())), row, subject)
+        return decodeAqua(JSONObject(request(aquaPath(sync), token, "POST", body.toString())), row, subject)
     }
 
     suspend fun addManual(token: String, id: String, broker: String, label: String, balance: Double) {
@@ -487,6 +574,9 @@ private fun JSONObject.optDoubleOrNull(key: String): Double? =
     if (isNull(key) || !has(key)) null else optDouble(key).takeIf { it.isFinite() }
 private fun JSONArray.strings(): List<String> = (0 until length()).mapNotNull { optString(it).takeIf(String::isNotBlank) }
 
+private fun JSONObject.decimalText(key: String) =
+    text(key)?.toBigDecimalOrNull()?.toString()
+
 private fun JSONObject.text(key: String): String? =
     if (isNull(key)) null else optString(key).takeIf { it.isNotBlank() && it != "null" }
 
@@ -503,9 +593,13 @@ internal data class TradingDay(val date: String, val summary: String?, val tone:
     val trades: Int, val wins: Int, val losses: Int, val unconfirmed: Int, val comparable: Boolean)
 internal data class TradingCalendarDayDetail(val date: String, val summary: String?, val trades: Int?,
     val pnl: Double?, val currency: String?, val comparable: Boolean, val winRate: Double?,
-    val recordedTrades: List<CalendarTrade>, val brokerFillCount: Int)
-internal data class CalendarTrade(val symbol: String, val direction: String?, val realizedPnl: Double?,
-    val currency: String?, val status: String?)
+    val recordedTrades: List<CalendarTrade>, val fills: List<CalendarFill>)
+internal data class CalendarTrade(val symbol: String, val direction: String?, val realizedPnl: String?,
+    val currency: String?, val confirmed: Boolean, val fees: String?)
+internal data class CalendarFill(val symbol: String, val side: String, val executedAt: String,
+    val quantity: String?, val price: String?, val currency: String?, val commission: String?, val fees: String?)
+internal fun reportedAmount(value: String?, currency: String?) =
+    if (value == null || currency.isNullOrBlank()) "Unavailable" else "$value $currency"
 internal data class Account(val broker: String, val nativeId: String, val name: String?, val equity: Double?,
     val group: String, val stale: Boolean, val connected: Boolean, val riskTone: String,
     val availableFunds: Double?, val buyingPower: Double?)

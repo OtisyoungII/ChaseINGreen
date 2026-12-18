@@ -124,8 +124,10 @@ internal class ChaseModel(application: Application) : AndroidViewModel(applicati
         private set
     var selectedBroker by mutableStateOf<AccountKey?>(null)
         private set
+    private var selectionEpoch = 0L
     fun selectBroker(key: AccountKey) {
         if (resolveSelection(accountPages(brokers.orEmpty(), false), key) != null) {
+            if (selectedBroker != key) selectionEpoch++
             selectedBroker = key
             currentTradeAlert = null
         }
@@ -193,12 +195,19 @@ internal class ChaseModel(application: Application) : AndroidViewModel(applicati
         customer?.userId != null -> "Other Auth0 connection"
         else -> "Unknown"
     }
+    private var measuredEntry = 0L
+    fun measureHome() {
+        if (dashboardStart > 0 && dashboardStart != measuredEntry) {
+            measuredEntry = dashboardStart
+            metric("home_second_frame", dashboardStart)
+        }
+    }
     var dashboardStart = 0L
         private set
     private var verifiedAt = 0L
     private var accountsAt = 0L
     private var analysisAt = 0L
-    fun accountsDue() = brokers == null || elapsed() - accountsAt >= 30_000
+    fun accountsDue() = reading == null && (brokers == null || elapsed() - accountsAt >= 30_000)
     fun enterRuntime() {
         if (busy) return
         dashboardStart = elapsed()
@@ -322,6 +331,10 @@ internal class ChaseModel(application: Application) : AndroidViewModel(applicati
         autoTraderSnapshot = api.autoTraderSnapshot(credentials?.awaitCredentials()?.accessToken ?: throw Unauthorized())
     }
     fun updateBroker(change: suspend (ChaseApi, String) -> Unit) = run {
+        if (reading != null) {
+            message = "Wait for the current account refresh to finish."
+            return@run
+        }
         val token = credentials?.awaitCredentials()?.accessToken ?: throw Unauthorized()
         if (!tokenAudienceMatches(token) || customer?.isBanned != false) throw Unauthorized()
         change(api, token)
@@ -333,6 +346,89 @@ internal class ChaseModel(application: Application) : AndroidViewModel(applicati
 
     val aquaReads = mutableStateMapOf<AccountKey, AquaSnapshot>()
     val aquaMessages = mutableStateMapOf<AccountKey, String>()
+    var catalog by mutableStateOf<AquaCatalog?>(null)
+        private set
+    private val catalogRetry = mutableMapOf<AccountKey, Long>()
+
+    fun syncKraken(row: BrokerAccount) = run {
+        val key = row.key()
+        val owner = customer?.userId ?: throw Unauthorized()
+        val epoch = selectionEpoch
+        fun accepts() = epoch == selectionEpoch && selectedBroker == key && customer?.userId == owner &&
+            ChaseAccessPolicy.brokerRoom(customer) && resolveSelection(brokers.orEmpty(), key)?.let {
+                it.krakenEligible(owner) && it.accountType == row.accountType
+            } == true
+        if (!accepts() || reading != null) return@run
+        val wait = (brokerRetry[key] ?: 0L) - elapsed()
+        if (wait > 0) {
+            message = "Retry selected connection in " + (wait / 1000 + 1) + " seconds."
+            return@run
+        }
+        val token = credentials?.awaitCredentials()?.accessToken ?: throw Unauthorized()
+        if (!accepts()) return@run
+        val start = elapsed()
+        val receipt = try {
+            withContext(Dispatchers.IO) { api.syncKraken(token, row, owner) }
+        } catch (ex: ApiStatus) {
+            if (!accepts()) return@run
+            brokerRetry[key] = elapsed() + maxOf(ex.retryMs, 30_000L)
+            if (ex.code == 409) loadAccounts(token)
+            throw ex
+        }
+        if (!accepts()) return@run
+        metric("kraken_sync", start)
+        tradingCalendar = null
+        calendarDay = null
+        portfolio = null
+        openTrades = null
+        accountsAt = 0
+        load(3, token)
+        if (accepts()) message = "Kraken snapshot · " + receipt.captured +
+            (if (receipt.historyComplete) "" else " · History incomplete") +
+            (if (receipt.valued) "" else " · Valuation incomplete")
+    }
+
+    fun instruments(row: BrokerAccount) = run {
+        val key = row.key()
+        val owner = customer?.userId ?: throw Unauthorized()
+        val epoch = selectionEpoch
+        fun accepts() = epoch == selectionEpoch && selectedBroker == key && customer?.userId == owner &&
+            ChaseAccessPolicy.brokerRoom(customer) && resolveSelection(brokers.orEmpty(), key)?.aquaEligible(owner) == true
+        if (!accepts() || reading != null || key in recheckBinding) return@run
+        if (catalog?.current(row, owner, Instant.now()) == true) return@run
+        val wait = maxOf(catalogRetry[key] ?: 0L, brokerRetry[key] ?: 0L) - elapsed()
+        if (wait > 0) {
+            message = "Retry instruments in " + (wait / 1000 + 1) + " seconds."
+            return@run
+        }
+        val token = credentials?.awaitCredentials()?.accessToken ?: throw Unauthorized()
+        if (!accepts()) return@run
+        val start = elapsed()
+        try {
+            val result = withContext(Dispatchers.IO) { api.aquaInstruments(token, row, owner) }
+            if (!accepts()) return@run
+            require(result.current(row, owner, Instant.now()))
+            catalog = result
+            metric("aqua_catalog", start)
+        } catch (ex: ApiStatus) {
+            if (!accepts()) return@run
+            val deadline = elapsed() + maxOf(ex.retryMs, 30_000L)
+            catalogRetry[key] = deadline
+            if (ex.code == 429) brokerRetry[key] = deadline
+            if (ex.code == 409) {
+                recheckBinding.add(key)
+                accountsAt = 0
+                catalog = null
+                loadAccounts(token)
+            }
+            throw ex
+        }
+    }
+
+    private val brokerRetry = mutableMapOf<AccountKey, Long>()
+    private var rosterGeneration = 0L
+    private val recheckBinding = mutableSetOf<AccountKey>()
+    private val syncRetryAt = mutableMapOf<AccountKey, Long>()
     private val retryAt = mutableMapOf<AccountKey, Long>()
     var reading by mutableStateOf<AccountKey?>(null)
         private set
@@ -343,19 +439,44 @@ internal class ChaseModel(application: Application) : AndroidViewModel(applicati
         val owner = customer?.userId ?: return
         if (selectedBroker != key || !ChaseAccessPolicy.brokerRoom(customer) || !row.aquaEligible(owner) ||
             resolveSelection(brokers.orEmpty(), key) == null || reading != null) return
-        val wait = (retryAt[key] ?: 0) - elapsed()
+        if (busy && explicit) return
+        if (key in recheckBinding) {
+            if (explicit) refresh(3)
+            return
+        }
+        val epoch = selectionEpoch
+        fun stillSelected() = epoch == selectionEpoch && selectedBroker == key && customer?.userId == owner &&
+            ChaseAccessPolicy.brokerRoom(customer)
+        val wait = maxOf((if (explicit) syncRetryAt else retryAt)[key] ?: 0L, brokerRetry[key] ?: 0L) - elapsed()
         if (wait > 0) {
             if (explicit) aquaMessages[key] = "Next read available in " + (wait / 1000 + 1) + " seconds."
             return
         }
         reading = key
-        aquaMessages[key] = "Reading selected account…"
+        aquaMessages[key] = if (explicit) "Synchronizing selected account…" else "Reading selected account…"
         roomJob = viewModelScope.launch {
             val start = elapsed()
             var success = false
+            var retryMs = 0L
             try {
                 val token = credentials?.awaitCredentials()?.accessToken ?: throw Unauthorized()
-                val read = withContext(Dispatchers.IO) { api.readAqua(token, row, owner) }
+                if (!stillSelected() || resolveSelection(brokers.orEmpty(), key)?.aquaEligible(owner) != true) return@launch
+                val read = withContext(Dispatchers.IO) { api.readAqua(token, row, owner, explicit) }
+                if (!stillSelected()) return@launch
+                if (explicit) {
+                    // The sync includes bounded history. Never issue a second history sync.
+                    accountsAt = 0
+                    calendarEpoch++
+                    tradingCalendar = null
+                    calendarDay = null
+                    portfolio = null
+                    val generation = ++rosterGeneration
+                    val refreshed = api.brokerAccounts(token, includeInactive = true)
+                    if (!stillSelected() || generation != rosterGeneration) return@launch
+                    brokers = refreshed
+                    accountsAt = elapsed()
+                    aquaMessages[key] = "Account updated. Verify the current selection."
+                }
                 val current = resolveSelection(brokers.orEmpty(), key) ?: return@launch
                 if (customer?.userId != owner || !ChaseAccessPolicy.brokerRoom(customer) ||
                     !read.current(current, owner, Instant.now())) return@launch
@@ -364,11 +485,29 @@ internal class ChaseModel(application: Application) : AndroidViewModel(applicati
                 }
                 if (aquaReads.size >= 8) aquaReads.clear()
                 aquaReads[key] = read
-                aquaMessages[key] = "Read-only broker snapshot received."
+                aquaMessages[key] = if (explicit) "Account synchronized." else "Read-only broker snapshot received."
+                if (explicit) {
+                    val updated = optionalRead { api.portfolio(token) }
+                    if (stillSelected()) portfolio = updated
+                }
                 metric("aqua_verified", start)
                 success = true
             } catch (ex: CancellationException) { throw ex }
             catch (ex: Exception) {
+                if (!stillSelected()) return@launch
+                if (ex is ApiStatus) {
+                    retryMs = ex.retryMs
+                    if (ex.code == 409 || ex.code == 429) {
+                        aquaReads.remove(key)
+                        if (catalog?.key == key) catalog = null
+                        if (ex.code == 429) brokerRetry[key] = elapsed() + maxOf(120_000L, retryMs)
+                        if (ex.code == 409) {
+                            recheckBinding.add(key)
+                            accountsAt = 0
+                            if (!busy) refresh(3)
+                        }
+                    }
+                }
                 val reason = when (ex) {
                     is AquaReadRejected -> ex.reason
                     is ApiStatus -> "HTTP " + ex.code
@@ -377,10 +516,18 @@ internal class ChaseModel(application: Application) : AndroidViewModel(applicati
                     is IllegalArgumentException -> "identity or freshness mismatch"
                     else -> "read unavailable"
                 }
-                if (customer?.userId == owner) aquaMessages[key] = "Broker read failed · " + reason
+                aquaMessages[key] = when {
+                    ex is ApiStatus && ex.code == 409 -> "Account binding or refresh conflict. Check account status."
+                    ex is ApiStatus && ex.code == 429 -> "Broker rate limit reached. Retained observations are stale."
+                    explicit -> "Synchronization unconfirmed · " + reason
+                    else -> "Broker read failed · " + reason
+                }
             } finally {
                 if (customer?.userId == owner && reading == key) {
-                    retryAt[key] = elapsed() + if (success) 90_000 else 120_000
+                    val next = elapsed() + maxOf(retryMs, if (success) 90_000L else 120_000L)
+                    retryAt[key] = next
+                    if (explicit || !success) syncRetryAt[key] = next
+                    if (!stillSelected()) aquaMessages.remove(key)
                     reading = null
                 }
             }
@@ -446,24 +593,41 @@ internal class ChaseModel(application: Application) : AndroidViewModel(applicati
         catch (ex: Unauthorized) { throw ex }
         catch (_: Exception) { null }
     }
+    private var calendarEpoch = 0L
     fun loadCalendar(month: YearMonth = YearMonth.now(ZoneId.systemDefault())) = run {
+        val epoch = ++calendarEpoch
+        val scope = calendarAccountKey
+        val all = calendarAllHistory
+        calendarDay = null
+        tradingCalendar = null
         val now = LocalDate.now(ZoneId.systemDefault())
         val end = month.atEndOfMonth().coerceAtMost(now)
-        tradingCalendar = api.tradingCalendar(credentials?.awaitCredentials()?.accessToken ?: throw Unauthorized(),
-            if (calendarAllHistory) null else month.atDay(1).toString(),
-            if (calendarAllHistory) null else end.toString(), calendarAccountKey)
-        calendarDay = null
+        val token = credentials?.awaitCredentials()?.accessToken ?: throw Unauthorized()
+        val result = withContext(Dispatchers.Default) {
+            api.tradingCalendar(token, if (all) null else month.atDay(1).toString(),
+                if (all) null else end.toString(), scope)
+        }
+        if (calendarEpoch == epoch && calendarAccountKey == scope) tradingCalendar = result
     }
     fun loadCalendarDay(date: String) = run {
-        calendarDay = api.tradingCalendarDay(credentials?.awaitCredentials()?.accessToken ?: throw Unauthorized(), date, calendarAccountKey)
+        val scope = calendarAccountKey
+        val epoch = calendarEpoch
+        val token = credentials?.awaitCredentials()?.accessToken ?: throw Unauthorized()
+        val result = withContext(Dispatchers.Default) { api.tradingCalendarDay(token, date, scope) }
+        if (calendarEpoch == epoch && calendarAccountKey == scope) calendarDay = result
     }
     fun setCalendarScope(accountKey: String?, allHistory: Boolean = false,
                          month: YearMonth = YearMonth.now(ZoneId.systemDefault())) {
+        calendarEpoch++
         calendarAccountKey = accountKey
         calendarAllHistory = allHistory
         tradingCalendar = null
         calendarDay = null
-        loadCalendar(month)
+        val requested = calendarEpoch
+        viewModelScope.launch {
+            while (busy && calendarEpoch == requested) delay(100)
+            if (calendarEpoch == requested) loadCalendar(month)
+        }
     }
     fun clearCalendarDay() { calendarDay = null }
     fun analyzeSelectedSymbol() {
@@ -486,7 +650,7 @@ internal class ChaseModel(application: Application) : AndroidViewModel(applicati
                     ?: (trade.brokerAccountId == row.id || row.accountId != null && trade.brokerAccountId == row.accountId))
         }
     }
-    fun generalMarket() { selectedBroker = null; currentTradeAlert = null }
+    fun generalMarket() { selectionEpoch++; selectedBroker = null; currentTradeAlert = null }
     fun loadSelectedTradeAlert() {
         if (!ChaseAccessPolicy.paidAlerts(customer)) return
         val symbol = selectedHomeSymbol
@@ -629,7 +793,13 @@ internal class ChaseModel(application: Application) : AndroidViewModel(applicati
     private suspend fun loadAccounts(token: String) = coroutineScope {
         val started = elapsed()
         launch {
-            brokers = optionalRead { api.brokerAccounts(token, includeInactive = true) }
+            val generation = ++rosterGeneration
+            val rows = optionalRead { api.brokerAccounts(token, includeInactive = true) }
+            if (generation != rosterGeneration) return@launch
+            brokers = rows
+            if (rows != null) recheckBinding.removeAll { key ->
+                resolveSelection(rows, key)?.aquaEligible(customer?.userId) == true
+            }
             if (brokers != null) {
                 accountsAt = elapsed()
                 metric("accounts", started)
@@ -643,11 +813,19 @@ internal class ChaseModel(application: Application) : AndroidViewModel(applicati
     }
 
     private fun clear() {
+        selectionEpoch++
         roomJob?.cancel()
+        rosterGeneration++
+        recheckBinding.clear()
+        catalog = null
+        brokerRetry.clear()
+        catalogRetry.clear()
+        syncRetryAt.clear()
         reading = null
         retryAt.clear()
         aquaMessages.clear()
         aquaReads.clear()
+        calendarEpoch++
         calendarAllHistory = false
         scans = emptyList()
         recentPage = null
@@ -735,7 +913,7 @@ private fun ChaseScreen(context: Context, model: ChaseModel = viewModel()) {
                 ChaseDestination.AUTOMATION -> if (model.autoTraderSnapshot == null) model.loadAutoTrader()
                 ChaseDestination.RECENT -> model.loadRecent()
                 ChaseDestination.DISCOVER -> if (ChaseAccessPolicy.discovery(model.customer) && model.screener == null) model.loadScreener()
-                ChaseDestination.CALENDAR -> if (model.tradingCalendar == null) model.loadCalendar()
+                ChaseDestination.CALENDAR -> Unit // The initiating action supplies scope and month.
                 else -> Unit
             }
         }
@@ -987,7 +1165,7 @@ private fun TradeHome(model: ChaseModel, navigate: (ChaseDestination) -> Unit) {
         if (model.dashboardStart > 0) {
             withFrameNanos { }
             withFrameNanos { }
-            metric("home_second_frame", model.dashboardStart)
+            model.measureHome()
         }
     }
     var ticker by remember { mutableStateOf("") }
@@ -1455,15 +1633,27 @@ private fun CalendarScreen(model: ChaseModel) {
         AlertDialog(onDismissRequest = model::clearCalendarDay,
             title = { Text(detail.date, color = SoftGold) },
             text = {
-                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                    Text(detail.summary ?: "Day summary unavailable")
-                    Text("${detail.trades ?: "unknown"} trades • ${detail.brokerFillCount} broker fills")
-                    Text("P/L: ${if (detail.comparable && detail.pnl != null && detail.currency != null) money(detail.pnl) + " " + detail.currency else "Unavailable"}")
-                    Text("Win rate: ${detail.winRate?.let { "%.1f%%".format(it) } ?: "Unavailable"}")
-                    detail.recordedTrades.forEach { trade ->
+                LazyColumn(Modifier.heightIn(max = 440.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                    item {
+                        Text(detail.summary ?: "Day summary unavailable")
+                        Text("${detail.trades ?: "unknown"} trades • ${detail.fills.size} broker fills")
+                        Text("P/L: ${if (detail.comparable && detail.pnl != null && detail.currency != null) money(detail.pnl) + " " + detail.currency else "Unavailable"}")
+                        Text("Win rate: ${detail.winRate?.let { "%.1f%%".format(it) } ?: "Unavailable"}")
+                    }
+                    items(detail.recordedTrades) { trade ->
                         HorizontalDivider()
                         Text("${trade.symbol} • ${trade.direction ?: "direction unknown"}", color = SoftGold)
-                        Text("Realized P/L: ${if (trade.realizedPnl != null && trade.currency != null) money(trade.realizedPnl) + " " + trade.currency else "Unavailable"}")
+                        Text(if (trade.confirmed) "Broker confirmed" else "Broker confirmation unavailable")
+                        Text("Realized P/L · " + reportedAmount(trade.realizedPnl, trade.currency))
+                        Text("Reported fees · " + reportedAmount(trade.fees, trade.currency))
+                    }
+                    items(detail.fills) { fill ->
+                        HorizontalDivider()
+                        Text("Fill · ${fill.symbol} · ${fill.side}", color = SoftGold)
+                        Text(fill.executedAt)
+                        Text("${fill.quantity ?: "Unknown quantity"} × " + reportedAmount(fill.price, fill.currency))
+                        Text("Commission · " + reportedAmount(fill.commission, fill.currency))
+                        Text("Fees · " + reportedAmount(fill.fees, fill.currency))
                     }
                 }
             },
@@ -1620,7 +1810,7 @@ private fun NewTradeEntry(model: ChaseModel) {
         entryNumber != null && quantityNumber != null && (stop.isBlank() || stopNumber != null) &&
         (target.isBlank() || targetNumber != null)
     if (officialDraft && officialAccount != null) {
-        OfficialOrderDraftPane(officialAccount, symbol) { officialDraft = false }
+        OfficialOrderDraftPane(model, officialAccount, symbol) { officialDraft = false }
         return
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {

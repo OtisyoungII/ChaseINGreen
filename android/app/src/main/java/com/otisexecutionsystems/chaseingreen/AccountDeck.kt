@@ -30,6 +30,13 @@ internal fun BrokerAccount.inWorkspace(): Boolean = id.isNotBlank() && isActive 
         excluded.containsMatchIn(it.lowercase()) || it.lowercase().replace('_', ' ') == "not connected"
     }
 
+internal data class KrakenReceipt(val captured: java.time.Instant, val historyComplete: Boolean, val valued: Boolean)
+internal fun BrokerAccount.krakenEligible(subject: String?) =
+    !subject.isNullOrBlank() && owner == subject && broker == "kraken" && inWorkspace() &&
+        connectionMode == "api" && sourceMode != "manual" && validId(connectionId) &&
+        accountId == connectionId && validId(id) && canonicalId == id &&
+        accountType in setOf("personal", "business")
+
 internal fun accountPages(rows: List<BrokerAccount>, history: Boolean): List<BrokerAccount> {
     val counts = rows.groupingBy { it.id }.eachCount()
     return rows.filter { it.id.isNotBlank() && counts[it.id] == 1 && it.inWorkspace() != history }
