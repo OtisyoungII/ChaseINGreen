@@ -6,3 +6,10 @@ local.properties
 *.keystore
 *.aab
 *.apk
+
+.kotlin/
+*.p12
+*.dpapi
+*.pem
+*.key
+.env*

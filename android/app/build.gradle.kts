@@ -10,8 +10,8 @@ fun setting(name: String, fallback: String = "") =
 val authDomain = setting("CHASE_ANDROID_AUTH0_DOMAIN", "auth.otisexecutionsystems.com")
 val authClient = setting("CHASE_ANDROID_AUTH0_CLIENT_ID", "Ho10sEkRBLQ4pezBiOmM9dLzjWWKzNGT")
 val authAudience = setting("CHASE_ANDROID_AUTH0_AUDIENCE", "https://myapi.ChaseINGreen.com")
-val apiBase = setting("CHASE_ANDROID_API_BASE_URL", "https://chaseingreenpy.onrender.com")
-val goldProductId = setting("CHASE_ANDROID_GOLD_PRODUCT_ID")
+val apiBase = "https://api.otisexecutionsystems.com/chaseingreen"
+val goldProductId = "chaseingreen_gold"
 val purchasesEnabled = setting("CHASE_ANDROID_PLAY_PURCHASES_ENABLED", "false") == "true"
 val uploadKeystore = providers.environmentVariable("CHASE_PLAY_UPLOAD_KEYSTORE").orNull
 val uploadStorePassword = providers.environmentVariable("CHASE_PLAY_UPLOAD_STORE_PASSWORD").orNull
@@ -31,8 +31,8 @@ android {
         applicationId = "com.otisexecutionsystems.chaseingreen"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0-internal"
+        versionCode = 3
+        versionName = "0.3.0-internal"
         manifestPlaceholders["auth0Domain"] = authDomain
         manifestPlaceholders["auth0Scheme"] = applicationId!!
         mapOf("AUTH_DOMAIN" to authDomain, "AUTH_CLIENT" to authClient,

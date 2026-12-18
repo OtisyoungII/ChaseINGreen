@@ -7,7 +7,7 @@ Name `ChaseINGreen`; English (United States); App; Free with optional Gold subsc
 
 ## Artifact and signing
 
-Run `android/play/build-signed-internal.ps1` on the Razer. It loads the user-scoped DPAPI-encrypted password and PKCS12 upload key from `%USERPROFILE%\.chaseingreen\play-signing`, then creates `android/app/build/outputs/bundle/release/app-release.aab`. Both secret files stay outside the repositories. Back up the upload key and password securely; DPAPI ciphertext alone will not restore on another Windows profile. Use Google Play App Signing with this as the upload key. Compare Play's upload certificate fingerprint with the recorded local fingerprint before uploading. Build version code 1; increment it for later uploads.
+Run `android/play/build-signed-internal.ps1` on the Razer. It loads the user-scoped DPAPI-encrypted password and PKCS12 upload key from `%USERPROFILE%\.chaseingreen\play-signing`, then creates `android/app/build/outputs/bundle/release/app-release.aab`. Both secret files stay outside the repositories. Back up the upload key and password securely; DPAPI ciphertext alone will not restore on another Windows profile. Use Google Play App Signing with this as the upload key. Compare Play's upload certificate fingerprint with the recorded local fingerprint before uploading. Use the version code in app/build.gradle.kts and record the full Git commit and signed artifact SHA-256.
 
 Upload certificate SHA-256: `AB:DB:9B:8D:88:8A:63:59:FB:A0:38:9A:07:48:09:5A:B7:2D:B3:47:3C:AA:0C:81:25:64:10:3C:42:1D:CD:60`.
 
@@ -17,8 +17,8 @@ The Play subscription product ID is `chaseingreen_gold` with base plans `monthly
 
 ## Internal test checklist
 
-1. Owner creates the app using the values above, opts into Play App Signing, and reviews the app content and policy declarations.
-2. Resolve the Android Auth0 API access blocker documented in `android/README.md`; test sign-in and read-only API views on a physical Android device. Preserve existing Apple clients and Auth0 audience.
+1. Locate the existing app by package ID, opts into Play App Signing, and reviews the app content and policy declarations.
+2. Verify Auth0 and test sign-in and read-only API views on a physical Android device. Preserve existing Apple clients and Auth0 audience.
 3. Confirm the in-app privacy link and account deletion flow, and review whether the existing web privacy page is a sufficiently prominent external deletion request resource. Clarify Auth0 identity deletion and subscription cancellation after app account deletion.
 4. Finish Data safety inventory for Auth0, backend, Play Billing, financial account data, diagnostics, retention, and any SDK transmission. The production privacy page currently mentions Apple but not Google Play explicitly; update its disclosures before enabling Play subscriptions.
 5. Owner reviews the Financial features declaration, likely including stock trading and portfolio management for the current read-only portfolio views; confirm actual feature classification and any required documents. Review export compliance for TLS/authentication encryption.
@@ -39,4 +39,4 @@ Android manifest requests only `INTERNET`; app backup and cleartext traffic are 
 
 ## Current status
 
-Local signed AAB is prepared. No Console upload, legal declaration, public release, backend deployment, or purchase enablement has been performed. Existing Android Auth0 API access remains a test blocker.
+The owner-scoped API session was verified on a Motorola. The existing OES Console inventory did not show this package. Do not target another app. Purchases remain disabled until server verification, Play products and license tests pass.

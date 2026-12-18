@@ -17,7 +17,7 @@ internal class GoldBillingGateway(context: Context, private val onPurchaseToken:
     private val client = BillingClient.newBuilder(context.applicationContext)
         .setListener { result, purchases ->
             if (result.responseCode == BillingClient.BillingResponseCode.OK)
-                purchases.orEmpty().filter { it.purchaseState == Purchase.PurchaseState.PURCHASED }
+                purchases.orEmpty().filter { BuildConfig.PLAY_PURCHASES_ENABLED && BuildConfig.GOLD_PRODUCT_ID in it.products && it.purchaseState == Purchase.PurchaseState.PURCHASED }
                     .forEach { onPurchaseToken(it.purchaseToken) }
         }
         .enablePendingPurchases(PendingPurchasesParams.newBuilder().enableOneTimeProducts().build())
@@ -69,7 +69,7 @@ internal class GoldBillingGateway(context: Context, private val onPurchaseToken:
             val params = QueryPurchasesParams.newBuilder().setProductType(BillingClient.ProductType.SUBS).build()
             client.queryPurchasesAsync(params) { result, purchases ->
                 if (result.responseCode == BillingClient.BillingResponseCode.OK)
-                    purchases.filter { it.purchaseState == Purchase.PurchaseState.PURCHASED }
+                    purchases.filter { BuildConfig.PLAY_PURCHASES_ENABLED && BuildConfig.GOLD_PRODUCT_ID in it.products && it.purchaseState == Purchase.PurchaseState.PURCHASED }
                         .forEach { onPurchaseToken(it.purchaseToken) }
             }
         }, {})

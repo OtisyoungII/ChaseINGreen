@@ -31,7 +31,7 @@ import org.json.JSONObject
 
 private val roomGold = Color(0xFFDBA640)
 private val roomBlack = Color(0xFF080911)
-private fun accountMoney(value: Double?, currency: String?): String {
+internal fun accountMoney(value: Double?, currency: String?): String {
     if (value == null || currency == null) return "Unavailable"
     return runCatching {
         NumberFormat.getCurrencyInstance().apply { this.currency = Currency.getInstance(currency) }.format(value) + " $currency"

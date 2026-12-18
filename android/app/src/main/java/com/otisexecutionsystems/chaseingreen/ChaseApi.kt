@@ -24,15 +24,16 @@ internal fun tokenAudienceMatches(accessToken: String): Boolean = runCatching {
     }
 }.getOrDefault(false)
 
-/** Existing customer API only. This prototype makes no broker or execution mutation. */
+/** Owner-scoped AWS requests. Redirects are disabled for bearer-authenticated traffic. */
 internal class ChaseApi {
     private suspend fun request(path: String, accessToken: String, method: String, body: String? = null): String = withContext(Dispatchers.IO) {
         require(path.startsWith("/") && !path.startsWith("//"))
         val connection = URL(BuildConfig.API_BASE + path).openConnection() as HttpURLConnection
         try {
+            connection.instanceFollowRedirects = false
             connection.requestMethod = method
             connection.connectTimeout = 10_000
-            connection.readTimeout = 15_000
+            connection.readTimeout = if (path.startsWith("/opportunity-screener")) 45_000 else 25_000
             connection.setRequestProperty("Authorization", "Bearer $accessToken")
             connection.setRequestProperty("Accept", "application/json")
             if (path == "/pre-trade/context" || path == "/trade-opportunities/analyze")
@@ -43,7 +44,7 @@ internal class ChaseApi {
                 connection.outputStream.bufferedWriter().use { it.write(body) }
             }
             when (connection.responseCode) {
-                200 -> connection.inputStream.bufferedReader().use { it.readText() }
+                in 200..299 -> connection.inputStream.bufferedReader().use { it.readText() }
                 401 -> throw Unauthorized()
                 403 -> throw AccessDenied()
                 else -> throw IllegalStateException("ChaseINGreen API returned HTTP ${connection.responseCode}")
@@ -51,25 +52,7 @@ internal class ChaseApi {
         } finally { connection.disconnect() }
     }
 
-    private suspend fun get(path: String, accessToken: String): String = withContext(Dispatchers.IO) {
-        require(path.startsWith("/") && !path.startsWith("//"))
-        val connection = URL(BuildConfig.API_BASE + path).openConnection() as HttpURLConnection
-        try {
-            connection.requestMethod = "GET"
-            connection.connectTimeout = 10_000
-            connection.readTimeout = 15_000
-            connection.setRequestProperty("Authorization", "Bearer $accessToken")
-            connection.setRequestProperty("Accept", "application/json")
-            when (connection.responseCode) {
-                200 -> connection.inputStream.bufferedReader().use { it.readText() }
-                401 -> throw Unauthorized()
-                403 -> throw AccessDenied()
-                else -> throw IllegalStateException("ChaseINGreen API returned HTTP ${connection.responseCode}")
-            }
-        } finally {
-            connection.disconnect()
-        }
-    }
+    private suspend fun get(path: String, accessToken: String) = request(path, accessToken, "GET")
 
     suspend fun me(token: String): Customer {
         val json = JSONObject(get("/me", token))
@@ -174,24 +157,48 @@ internal class ChaseApi {
         }
     }
 
+    suspend fun addManual(token: String, id: String, broker: String, label: String, balance: Double) {
+        require(broker.isNotBlank() && label.isNotBlank() && balance.isFinite())
+        val body = JSONObject().put("creation_id", id).put("broker", broker.trim())
+            .put("account_name", label.trim()).put("balance", balance).put("currency", "USD")
+        val saved = JSONObject(request("/broker-accounts/manual-sync", token, "POST", body.toString()))
+        check(saved.text("id") == id)
+    }
+
+    suspend fun participation(token: String, id: String, state: String) {
+        require(java.util.UUID.fromString(id).toString() == id && state in listOf("active", "available", "ignored"))
+        request("/broker-accounts/$id/participation", token, "PATCH",
+            JSONObject().put("participation_state", state).toString())
+    }
+
     suspend fun brokerAccounts(token: String, includeInactive: Boolean = false): List<BrokerAccount> {
         val array = JSONArray(get("/broker-accounts?include_inactive=$includeInactive", token))
         return (0 until array.length()).map { index ->
             val item = array.getJSONObject(index)
+            val state = item.optJSONObject("broker_current_state")
+            val sync = item.text("last_successful_sync") ?: state?.text("snapshot_received_at")
+            val current = freshBrokerSnapshot(sync, state?.optDoubleOrNull("snapshot_max_age_seconds"),
+                state?.optBoolean("snapshot_fresh") == true, item.optBoolean("stale"))
+            val capacity = state?.optJSONObject("account_capacity")?.takeIf { current }
+            val count = state?.optDoubleOrNull("current_holding_count")?.takeIf {
+                current && state.optBoolean("membership_complete") && it >= 0 && it % 1 == 0.0
+            } ?: item.optDoubleOrNull("positions_count")?.takeIf { it >= 0 && it % 1 == 0.0 }
             BrokerAccount(item.optString("id"), item.optString("broker", "Broker"),
                 item.text("account_name") ?: item.text("account_number") ?: "Account",
                 item.text("connection_status") ?: "Unknown",
                 item.text("data_state") ?: "Unknown", item.text("canonical_account_id"),
-                item.optDoubleOrNull("equity") ?: item.optDoubleOrNull("balance"),
+                capacity?.optDoubleOrNull("equity") ?: item.optDoubleOrNull("equity"),
                 item.text("account_type") ?: item.text("broker_account_type"),
                 item.text("account_status"), item.optDoubleOrNull("daily_drawdown_limit"),
-                item.optDoubleOrNull("daily_drawdown_remaining"), item.text("last_successful_sync"),
+                item.optDoubleOrNull("daily_drawdown_remaining"), sync,
                 item.text("currency"), item.text("account_id"), item.text("display_name"),
                 item.text("provider_account_name"), item.optBoolean("is_active", true),
                 item.text("participation_state"), item.text("source_mode"), item.text("account_mode"),
-                item.text("ownership_type"), item.text("funding_type"), item.optBoolean("stale", false),
+                item.text("ownership_type"), item.text("funding_type"), item.optBoolean("stale") || (state != null && !current),
                 item.text("last_manual_update_at"), item.text("broker_connection_id"),
-                item.optInt("positions_count").takeIf { item.has("positions_count") }, item.text("connection_mode"))
+                count?.toInt(), item.text("connection_mode"),
+                capacity?.optDoubleOrNull("balance") ?: item.optDoubleOrNull("balance"),
+                item.optDoubleOrNull("cash_balance"), state?.optDoubleOrNull("current_account_value")?.takeIf { current })
         }
     }
 
@@ -229,6 +236,30 @@ internal class ChaseApi {
         return AutoTraderSnapshot(json.text("generated_at"), json.text("mode"),
             json.text("blocker"), json.optBoolean("trading_enabled"),
             json.text("risk_status"), json.text("recovery"))
+    }
+
+    suspend fun scan(token: String): List<ScanRow> {
+        val batch = JSONObject(get("/opportunity-screener/market", token))
+        val expiry = java.time.Instant.parse(batch.getString("expires_at"))
+        val rows = batch.getJSONArray("candidates")
+        require(rows.length() in 1..256)
+        val seen = mutableSetOf<String>()
+        return (0 until rows.length()).map { index ->
+            val row = rows.getJSONObject(index)
+            val i = row.getJSONObject("instrument")
+            val o = row.getJSONObject("observation")
+            val m = row.getJSONObject("market")
+            val symbol = i.getString("symbol")
+            val price = o.getDouble("price")
+            require(row.get("execution_authority") == false && i.text("provider") == "yahoo" &&
+                i.text("currency") == "USD" && i.text("canonical_id") == "yahoo:$symbol" &&
+                symbol.isNotBlank() && seen.add(symbol) && price.isFinite() && price > 0)
+            ScanRow(symbol, price, java.time.Instant.parse(o.getString("observed_at")),
+                minOf(expiry, m.text("stale_at")?.let(java.time.Instant::parse) ?: java.time.Instant.EPOCH),
+                row.text("freshness") == "fresh", o.getString("delivery"), m.text("phase"),
+                m.optInt("signal_rank").takeIf { it > 0 }, m.optDoubleOrNull("signal_at"),
+                m.optDoubleOrNull("signal_until"), m.optDoubleOrNull("rvol"), m.optDoubleOrNull("momentum_pct"))
+        }
     }
 
     suspend fun discoverOpportunities(token: String): ScreenerSnapshot {
@@ -417,7 +448,7 @@ internal data class BrokerAccount(val id: String, val broker: String, val name: 
     val participation: String? = null, val sourceMode: String? = null, val accountMode: String? = null,
     val ownershipType: String? = null, val fundingType: String? = null, val stale: Boolean = false,
     val lastManualUpdate: String? = null, val connectionId: String? = null, val positionsCount: Int? = null,
-    val connectionMode: String? = null)
+    val connectionMode: String? = null, val balance: Double? = null, val cash: Double? = null, val snapshotValue: Double? = null)
 internal data class OpenTrade(val id: String, val symbol: String, val direction: String, val quantity: Double?,
     val account: String?, val unrealizedPnl: Double?, val freshness: String?,
     val markedAt: String?, val brokerConfirmed: Boolean, val currency: String?, val provider: String,
@@ -462,7 +493,7 @@ internal data class TradeOpportunity(val symbol: String?, val bias: String?, val
     val authoritativeDirection: Boolean = false)
 internal data class MarketQuote(val symbol: String, val name: String?, val price: Double?,
     val percentChange: Double?, val currency: String?, val provider: String?,
-    val freshness: String?, val providerTime: String?, val dataStatus: String?)
+    val freshness: String?, val providerTime: String?, val dataStatus: String?, val receivedAt: Long = System.currentTimeMillis())
 internal data class MarketCandle(val timestamp: String?, val close: Double,
     val open: Double? = null, val high: Double? = null, val low: Double? = null,
     val provider: String? = null, val dataStatus: String? = null, val effectiveTimeframe: String? = null,

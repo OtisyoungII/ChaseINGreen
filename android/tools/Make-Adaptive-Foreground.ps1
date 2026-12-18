@@ -2,7 +2,7 @@
 # RGB values of retained artwork pixels are unchanged. The source is never modified.
 $ErrorActionPreference = 'Stop'
 $source = Join-Path $PSScriptRoot '..\app\src\main\res\drawable-nodpi\chase_launcher.png'
-$target = Join-Path $PSScriptRoot '..\app\src\main\res\drawable-nodpi\chase_adaptive_foreground.png'
+$target = Join-Path $PSScriptRoot '..\app\src\main\res\drawable-nodpi\chase_adaptive_art.png'
 Add-Type -ReferencedAssemblies @([System.Drawing.Bitmap].Assembly.Location, (Join-Path $PSHOME 'System.Private.Windows.GdiPlus.dll'), (Join-Path $PSHOME 'System.Private.Windows.Core.dll'), [System.Drawing.Rectangle].Assembly.Location, [System.Collections.Generic.Queue[int]].Assembly.Location) -TypeDefinition @'
 using System;
 using System.Drawing;
