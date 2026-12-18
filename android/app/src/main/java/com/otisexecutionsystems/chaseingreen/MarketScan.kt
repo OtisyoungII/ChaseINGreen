@@ -5,11 +5,14 @@ import java.time.Instant
 internal data class ScanRow(
     val symbol: String, val price: Double, val observed: Instant, val expires: Instant,
     val fresh: Boolean, val delivery: String, val phase: String?, val rank: Int?,
-    val signalAt: Double?, val until: Double?, val relativeVolume: Double?, val momentum: Double?
+    val signalAt: Double?, val until: Double?, val relativeVolume: Double?, val momentum: Double?,
+    val venue: String? = null, val evaluated: Instant = observed, val batchExpiry: Instant = expires,
+    val volume: Double? = null, val sessionVolume: Double? = null, val source: String? = null,
+    val premarket: Boolean = false
 ) {
     fun current(now: Instant) = fresh && delivery != "historical" && observed <= now &&
         now < expires && now < observed.plusSeconds(300)
-    fun recent(now: Instant) = current(now) && !phase.isNullOrBlank() && signalAt != null &&
+    fun recent(now: Instant) = current(now) && phase in setOf("WATCH","CONFIRMED") && signalAt != null &&
         until != null && signalAt <= now.epochSecond && now.epochSecond < until && until <= signalAt + 60
     fun label(now: Instant) = when {
         delivery == "historical" -> "Historical"
@@ -26,6 +29,23 @@ internal fun freshBrokerSnapshot(observed: String?, maxAge: Double?, providerFre
     val source = runCatching { Instant.parse(observed ?: return false) }.getOrNull() ?: return false
     val age = java.time.Duration.between(source, now)
     return !age.isNegative && age.seconds + age.nano / 1e9 <= maxAge
+}
+
+internal data class ObservationRecord(val row: ScanRow, val latest: Double, val at: Instant, val reason: String)
+internal data class ObservationPage(val items: List<ObservationRecord>, val before: Int?, val local: Boolean)
+
+internal fun sessionPage(scans: List<List<ScanRow>>): ObservationPage {
+    val latest = scans.firstOrNull().orEmpty().associateBy { it.symbol to it.venue }
+    val seen = HashSet<String>()
+    val items = scans.asReversed().asSequence().flatMap { batch ->
+        batch.filter { it.source != "Founder" && it.current(it.evaluated) }
+            .sortedWith(compareByDescending<ScanRow> { it.momentum }.thenBy { it.symbol }).asSequence()
+    }.filter { seen.add(it.symbol) }.take(400).map { row ->
+        val last = latest[row.symbol to row.venue]?.takeIf { it.observed >= row.observed }
+        ObservationRecord(row, last?.price ?: row.price, last?.observed ?: row.observed,
+            if (last == null) "Outside latest scan" else "Historical observation")
+    }.toList()
+    return ObservationPage(items, null, true)
 }
 
 internal data class RiskEstimate(val loss: Double, val reward: Double, val ratio: Double)

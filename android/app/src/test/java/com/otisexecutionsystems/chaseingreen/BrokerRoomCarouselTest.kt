@@ -29,4 +29,24 @@ class BrokerRoomCarouselTest {
         assertEquals("Owner · ••••1141", roomAccountLabel(first))
         assertEquals("Owner · ••••5747", roomAccountLabel(second))
     }
+
+    @Test fun separateHistoricalRecords() {
+        val row = account("live", "aqua")
+        val history = listOf(row.copy(id = "old", isActive = false), row.copy(id = "bad", status = "failed"),
+            row.copy(id = "off", status = "disconnected"), row.copy(id = "past", accountStatus = "historical"),
+            row.copy(id = "ignored", participation = "ignored"), row.copy(id = "inactive", accountStatus = "inactive"))
+        assertEquals(listOf(row), accountPages(history + row, false))
+        assertEquals(history, accountPages(history + row, true))
+    }
+
+    @Test fun neverSubstituteAccountsOnRefresh() {
+        val row = account("one", "aqua").copy(connectionId = "c", accountId = "n")
+        val other = row.copy(id = "two")
+        assertEquals(row, resolveSelection(listOf(other, row), row.key()))
+        assertEquals(null, resolveSelection(listOf(other), row.key()))
+        assertEquals(null, resolveSelection(listOf(row.copy(connectionId = "d")), row.key()))
+        assertEquals(null, resolveSelection(listOf(row.copy(accountId = "m")), row.key()))
+        assertEquals(null, resolveSelection(listOf(row), null))
+        assertEquals(emptyList<BrokerAccount>(), accountPages(listOf(row, row), false))
+    }
 }

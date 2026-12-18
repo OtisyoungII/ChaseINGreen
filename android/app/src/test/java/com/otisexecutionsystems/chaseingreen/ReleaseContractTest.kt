@@ -7,7 +7,7 @@ import org.junit.Test
 class ReleaseContractTest {
     private val now = Instant.ofEpochSecond(1000)
     private val row = ScanRow("A", 10.0, now.minusSeconds(4), now.plusSeconds(60), true,
-        "live", "setup", 1, 996.0, 1056.0, 1.2, null)
+        "live", "WATCH", 1, 996.0, 1056.0, 1.2, null)
 
     @Test fun productionIdentity() {
         assertEquals("com.otisexecutionsystems.chaseingreen", BuildConfig.APPLICATION_ID)
@@ -45,5 +45,32 @@ class ReleaseContractTest {
         assertNull(estimateRisk("short", 10.0, 2.0, 9.0, 8.0, 10.0))
         assertNull(estimateRisk("long", 10.0, Double.NaN, 9.0, 12.0, 1.0))
         assertNull(estimateRisk("long", 10.0, 2.0, 9.0, 12.0, 0.0))
+    }
+
+    @Test fun historyPreservesDetectionAndVenue() {
+        val first = row.copy(venue = "X")
+        val latest = first.copy(price = 12.0, observed = now)
+        val record = sessionPage(listOf(listOf(latest), listOf(first))).items.single()
+        assertEquals(first, record.row)
+        assertEquals(12.0, record.latest, 0.0)
+        val other = latest.copy(venue = "Y")
+        assertEquals(10.0, sessionPage(listOf(listOf(other), listOf(first))).items.single().latest, 0.0)
+    }
+
+    @Test fun historyExcludesExpiredAndFounder() {
+        assertTrue(sessionPage(listOf(listOf(row.copy(source = "Founder"), row.copy(fresh = false),
+            row.copy(delivery = "historical")))).items.isEmpty())
+    }
+
+    @Test fun historyHasBoundedMemory() {
+        val pages = (0..7).map { batch -> (0..200).map { row.copy(symbol = "$batch-$it") } }
+        assertEquals(400, sessionPage(pages).items.size)
+    }
+
+    @Test fun sizingRejectsInvalidStops() {
+        assertTrue(validPlan("buy", 10.0, 9.0))
+        assertTrue(validPlan("sell", 10.0, 11.0))
+        assertFalse(validPlan("buy", 10.0, 10.0))
+        assertFalse(validPlan("sell", 10.0, Double.POSITIVE_INFINITY))
     }
 }

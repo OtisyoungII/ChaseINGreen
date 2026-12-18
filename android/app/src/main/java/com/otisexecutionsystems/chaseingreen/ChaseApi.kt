@@ -11,6 +11,7 @@ import java.net.URL
 
 internal class Unauthorized : Exception()
 internal class AccessDenied : Exception()
+internal class ApiStatus(val code: Int) : IllegalStateException("ChaseINGreen API returned HTTP $code")
 
 /** Decoded only for local consistency checks; the backend verifies the token signature. */
 internal fun tokenAudienceMatches(accessToken: String): Boolean = runCatching {
@@ -47,7 +48,7 @@ internal class ChaseApi {
                 in 200..299 -> connection.inputStream.bufferedReader().use { it.readText() }
                 401 -> throw Unauthorized()
                 403 -> throw AccessDenied()
-                else -> throw IllegalStateException("ChaseINGreen API returned HTTP ${connection.responseCode}")
+                else -> throw ApiStatus(connection.responseCode)
             }
         } finally { connection.disconnect() }
     }
@@ -223,7 +224,7 @@ internal class ChaseApi {
                 item.text("open_state"), item.text("source_mode"), item.text("entry_source"),
                 item.text("external_position_id"), item.text("provider_pair"),
                 item.optDoubleOrNull("entry_price"), item.optDoubleOrNull("current_price"),
-                item.optDoubleOrNull("stop_loss"), item.optDoubleOrNull("take_profit"))
+                item.optDoubleOrNull("stop_loss"), item.optDoubleOrNull("take_profit"), item.optDoubleOrNull("available_quantity"))
         }
     }
 
@@ -262,8 +263,62 @@ internal class ChaseApi {
                 minOf(expiry, m.text("stale_at")?.let(java.time.Instant::parse) ?: java.time.Instant.EPOCH),
                 row.text("freshness") == "fresh", o.getString("delivery"), m.text("phase"),
                 m.optInt("signal_rank").takeIf { it > 0 }, m.optDoubleOrNull("signal_at"),
-                m.optDoubleOrNull("signal_until"), m.optDoubleOrNull("rvol"), m.optDoubleOrNull("momentum_pct"))
+                m.optDoubleOrNull("signal_until"), m.optDoubleOrNull("rvol"), m.optDoubleOrNull("momentum_pct"),
+                i.text("venue"), java.time.Instant.parse(batch.getString("evaluated_at")), expiry,
+                m.optDoubleOrNull("volume"), m.optDoubleOrNull("session_volume"), m.text("source"),
+                o.text("session") == "PRE")
         }
+    }
+
+    suspend fun recent(token: String, before: Int?): ObservationPage {
+        val json = JSONObject(get("/opportunity-screener/market/recent" + (before?.let { "?before=$it" } ?: ""), token))
+        val rows = json.getJSONArray("items")
+        require(rows.length() <= 50)
+        val ids = mutableSetOf<Int>()
+        val items = (0 until rows.length()).map { index ->
+            val item = rows.getJSONObject(index)
+            val evidence = item.getJSONObject("evidence")
+            val i = evidence.getJSONObject("instrument")
+            val symbol = i.getString("symbol")
+            val o = evidence.getJSONObject("observation")
+            val last = item.getJSONObject("latest")
+            val market = evidence.getJSONObject("market")
+            val price = o.getDouble("price")
+            val latest = last.getDouble("price")
+            require(ids.add(item.getInt("id")) && evidence.get("execution_authority") == false &&
+                i.text("provider") == "yahoo" && i.text("currency") == "USD" &&
+                symbol.isNotBlank() && i.text("canonical_id") == "yahoo:$symbol" &&
+                price.isFinite() && price > 0 && latest.isFinite() && latest > 0)
+            val row = ScanRow(symbol, price, java.time.Instant.parse(o.getString("observed_at")),
+                java.time.Instant.parse(item.getString("expires")), false, "historical", null, null, null, null,
+                market.optDoubleOrNull("rvol"), market.optDoubleOrNull("momentum_pct"), i.text("venue"),
+                java.time.Instant.parse(item.getString("detected")), volume = market.optDoubleOrNull("volume"),
+                sessionVolume = market.optDoubleOrNull("session_volume"))
+            ObservationRecord(row, latest, java.time.Instant.parse(last.getString("observed_at")),
+                item.text("reason") ?: "Observation expires " + row.expires)
+        }
+        return ObservationPage(items, if (json.isNull("before")) null else json.getInt("before"), false)
+    }
+
+    suspend fun sizing(token: String, key: AccountKey, symbol: String, side: String, entry: Double, stop: Double): String {
+        val row = resolveSelection(accountPages(brokerAccounts(token), false), key)
+        val equity = row?.reportedEquity
+        if (row == null || row.stale || equity == null || equity <= 0 || row.sourceMode == "manual")
+            return "Fresh broker equity unavailable for this account. No default balance was used."
+        require(validPlan(side, entry, stop))
+        val body = JSONObject().put("account_key", row.id).put("broker", row.broker).put("symbol", symbol)
+            .put("account_balance", row.balance).put("account_equity", equity).put("buying_power", row.buyingPower)
+            .put("side", side).put("entry_price", entry).put("stop_price", stop)
+            .put("pdt_sensitive", false).put("prop_firm", false)
+        val response = JSONObject(request("/position-size/recommend", token, "POST", body.toString()))
+        check(response.optBoolean("success"))
+        val result = response.getJSONObject("position_size")
+        require(result.text("account_key")?.let { it == row.id } != false &&
+            result.text("symbol")?.let { it == symbol } != false)
+        return listOfNotNull(result.text("summary"),
+            "Suggested quantity: " + (result.optDoubleOrNull("recommended_size") ?: "Unavailable"),
+            "Modeled risk: " + (result.optDoubleOrNull("dollar_risk") ?: "Unavailable") + " · account currency",
+            result.optJSONArray("warnings")?.strings()?.joinToString("\n")).joinToString("\n")
     }
 
     suspend fun discoverOpportunities(token: String): ScreenerSnapshot {
@@ -460,7 +515,7 @@ internal data class OpenTrade(val id: String, val symbol: String, val direction:
     val connectionId: String?, val canonicalAccountId: String?, val accountGroupKey: String?,
     val brokerAccountId: String?, val activitySubtype: String?, val activeEligible: Boolean, val openState: String?,
     val sourceMode: String?, val entrySource: String?, val externalPositionId: String?, val providerPair: String?,
-    val entryPrice: Double?, val currentPrice: Double?, val stopLoss: Double?, val takeProfit: Double?)
+    val entryPrice: Double?, val currentPrice: Double?, val stopLoss: Double?, val takeProfit: Double?, val availableQuantity: Double? = null)
 internal data class TradeAlert(val symbol: String?, val title: String?, val message: String?, val severity: String?,
     val decision: String?, val warnings: List<String>, val priceSource: String?, val alertType: String?,
     val reasons: List<String>, val actions: List<String>, val needsUserResponse: Boolean,

@@ -6,7 +6,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.input.pointer.pointerInput
@@ -35,7 +34,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.launch
 import java.util.Currency
 import java.text.NumberFormat
 import org.json.JSONObject
@@ -148,7 +146,7 @@ internal fun BrokerRoomCarousel(model: ChaseModel, navigate: (ChaseDestination) 
     var expanded by rememberSaveable(owner) { mutableStateOf(false) }
     val selected = Math.floorMod(turn, rooms.size)
     val broker = rooms[selected]
-    val color by animateColorAsState(broker.accent, tween(850, easing = roomCurve), label = "Room light")
+    val color = broker.accent
     val rotation = animateFloatAsState(turn.toFloat(), tween(850, easing = roomCurve), label = "Rotation")
     val depth = animateFloatAsState(if (expanded) 1f else 0f, tween(850, easing = roomCurve), label = "Enter room")
     BackHandler(enabled = expanded) { expanded = false }
@@ -277,10 +275,15 @@ internal fun BrokerRoomCarousel(model: ChaseModel, navigate: (ChaseDestination) 
                     fun buttonStyle() = Modifier.size(44.dp).background(Color.White.copy(.07f), CircleShape)
                         .border(1.dp, Color.White.copy(.25f), CircleShape)
                     IconButton(onClick = { turn-- }, modifier = buttonStyle().semantics { contentDescription = "Previous broker" }) { Text("←", fontSize = 22.sp) }
-                    Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                    Canvas(Modifier.size(58.dp, 5.dp)) {
+                        var left = 0f
                         rooms.indices.forEach { i ->
-                            val width by animateDpAsState(if (i == selected) 22.dp else 5.dp, tween(850, easing = roomCurve), label = "Seat")
-                            Box(Modifier.size(width, 5.dp).background(if (i == selected) color else Color.White.copy(.3f), CircleShape))
+                            val step = abs(((i - rotation.value + 2f) % 4f + 4f) % 4f - 2f)
+                            val weight = (1f - step).coerceIn(0f, 1f)
+                            val width = (5 + 17 * weight).dp.toPx()
+                            drawRoundRect(lerp(Color.White.copy(.3f), color, weight), Offset(left, 0f),
+                                Size(width, 5.dp.toPx()), CornerRadius(3.dp.toPx()))
+                            left += width + 7.dp.toPx()
                         }
                     }
                     IconButton(onClick = { turn++ }, modifier = buttonStyle().semantics { contentDescription = "Next broker" }) { Text("→", fontSize = 22.sp) }
@@ -313,6 +316,15 @@ private fun AccountRoomDetail(account: BrokerAccount, room: RoomBroker, trades: 
         }
         if (account.participation == "ignored" || !account.isActive)
             Text("Historical / inactive record", color = Color(0xFFFFB067), fontSize = 12.sp)
+        if (room == RoomBroker.KRAKEN && account.sourceMode != "manual") {
+            Text("Spot capital · " + roomAccountLabel(account), color = room.accent)
+            Text("Last reported units by asset. Confirm spending limits separately.")
+            val balances = positions.filter { it.activitySubtype == "spotHolding" }
+            if (balances.isEmpty()) Text("Currency balances unavailable")
+            balances.forEach { Text(it.symbol + " · " + (it.availableQuantity ?: "Unavailable")) }
+            if (account.stale || balances.any { it.freshness != "fresh" })
+                Text("Retained evidence · sizing blocked", color = Color(0xFFFF9E38))
+        }
         if (room == RoomBroker.ROBINHOOD)
             Text("Crypto scope only. Empty crypto holdings do not describe the full Robinhood portfolio.", color = Color.LightGray, fontSize = 12.sp)
     }

@@ -95,7 +95,7 @@ internal enum class ChaseDestination(val title: String, val mark: String) {
     HOME("Trade Home", "⌂"), WATCHLISTS("Full Watchlist", "☆"),
     BATCAVE("Broker Room", "◈"), BROKERS("Broker Room", "▣"), GOLD("Gold", "♛"),
     ACCOUNT("Account & Settings", "◉"), ADMIN("Admin Panel", "✦"), AUTOMATION("Auto Trader", "◎"),
-    DISCOVER("Discover opportunities", "⌕"), NEW_TRADE("New Trade", "+"), TRADER_OS("Trader OS", "◈"), ABOUT("About", "ⓘ"),
+    RECENT("Recent opportunities", "◷"), DISCOVER("Discover", "⌕"), NEW_TRADE("New Trade", "+"), TRADER_OS("Trader OS", "◈"), ABOUT("About", "ⓘ"),
     CALENDAR("Trading Calendar", "▦")
 }
 
@@ -193,12 +193,15 @@ internal class ChaseModel(application: Application) : AndroidViewModel(applicati
         customer?.userId != null -> "Other Auth0 connection"
         else -> "Unknown"
     }
+    var dashboardStart = 0L
+        private set
     private var verifiedAt = 0L
     private var accountsAt = 0L
     private var analysisAt = 0L
     fun accountsDue() = brokers == null || portfolio == null || elapsed() - accountsAt >= 15_000
     fun enterRuntime() {
         if (busy) return
+        dashboardStart = elapsed()
         runtimeEntered = true
         refresh(0)
     }
@@ -328,6 +331,40 @@ internal class ChaseModel(application: Application) : AndroidViewModel(applicati
         portfolio = api.portfolio(token)
     }
 
+    private var scans = emptyList<List<ScanRow>>()
+    var recentPage by mutableStateOf<ObservationPage?>(null)
+        private set
+    var cursors by mutableStateOf(emptyList<Int>())
+        private set
+
+    fun loadRecent(stack: List<Int> = emptyList()) = run {
+        if (!ChaseAccessPolicy.discovery(customer)) throw AccessDenied()
+        val token = credentials?.awaitCredentials()?.accessToken ?: throw Unauthorized()
+        recentPage = null
+        if (scans.isEmpty()) optionalRead { api.scan(token) }?.let { rememberScan(it) }
+        val page = try { withContext(Dispatchers.Default) { api.recent(token, stack.lastOrNull()) } }
+        catch (error: ApiStatus) {
+            if (error.code !in setOf(404, 503) || scans.isEmpty()) throw error
+            sessionPage(scans)
+        }
+        recentPage = page
+        cursors = if (page.local) emptyList() else stack
+    }
+
+    private fun rememberScan(rows: List<ScanRow>) {
+        marketScan = rows
+        if (scans.firstOrNull()?.firstOrNull()?.evaluated != rows.firstOrNull()?.evaluated)
+            scans = listOf(rows) + scans.take(7)
+    }
+
+    fun requestSize(key: AccountKey, symbol: String, side: String, entry: Double, stop: Double,
+                    complete: (String) -> Unit) = run {
+        if (!ChaseAccessPolicy.chartTools(customer) || selectedBroker != key || marketSymbol != symbol) throw AccessDenied()
+        val token = credentials?.awaitCredentials()?.accessToken ?: throw Unauthorized()
+        val result = withContext(Dispatchers.Default) { api.sizing(token, key, symbol, side, entry, stop) }
+        if (marketSymbol == symbol && selectedBroker == key) complete(result)
+    }
+
     fun loadScreener() = run {
         if (!ChaseAccessPolicy.discovery(customer)) throw AccessDenied()
         val token = credentials?.awaitCredentials()?.accessToken ?: throw Unauthorized()
@@ -336,7 +373,7 @@ internal class ChaseModel(application: Application) : AndroidViewModel(applicati
         val started = elapsed()
         coroutineScope {
             launch {
-                marketScan = optionalRead { api.scan(token) }
+                optionalRead { api.scan(token) }?.let(::rememberScan)
                 if (marketScan != null) metric("scanner", started)
             }
             launch {
@@ -501,6 +538,9 @@ internal class ChaseModel(application: Application) : AndroidViewModel(applicati
             verifiedAt = elapsed()
             customer = synced
             if (!ChaseAccessPolicy.discovery(synced)) {
+                scans = emptyList()
+                recentPage = null
+                cursors = emptyList()
                 marketScan = null
                 screener = null
             }
@@ -544,6 +584,9 @@ internal class ChaseModel(application: Application) : AndroidViewModel(applicati
 
     private fun clear() {
         calendarAllHistory = false
+        scans = emptyList()
+        recentPage = null
+        cursors = emptyList()
         verifiedAt = 0
         accountsAt = 0
         analysisAt = 0
@@ -606,7 +649,7 @@ internal class ChaseModel(application: Application) : AndroidViewModel(applicati
 @Composable
 private fun ChaseScreen(context: Context, model: ChaseModel = viewModel()) {
     var destination by androidx.compose.runtime.saveable.rememberSaveable(model.customer?.userId) { mutableStateOf(ChaseDestination.HOME) }
-    var tradeSheet by remember { mutableStateOf(false) }
+    var tradeSheet by remember(model.customer?.userId) { mutableStateOf(false) }
     val billing = remember { GoldBillingGateway(context) { purchaseToken -> model.syncPlayPurchase(purchaseToken) } }
     DisposableEffect(billing) { onDispose { billing.close() } }
     fun navigate(to: ChaseDestination) {
@@ -624,6 +667,7 @@ private fun ChaseScreen(context: Context, model: ChaseModel = viewModel()) {
                 ChaseDestination.BATCAVE -> if (model.portfolio == null) model.refresh(3)
                 ChaseDestination.ADMIN -> if (model.adminSummary == null) model.loadAdmin()
                 ChaseDestination.AUTOMATION -> if (model.autoTraderSnapshot == null) model.loadAutoTrader()
+                ChaseDestination.RECENT -> model.loadRecent()
                 ChaseDestination.DISCOVER -> if (ChaseAccessPolicy.discovery(model.customer) && model.screener == null) model.loadScreener()
                 ChaseDestination.CALENDAR -> if (model.tradingCalendar == null) model.loadCalendar()
                 else -> Unit
@@ -699,7 +743,7 @@ private fun ChaseScreen(context: Context, model: ChaseModel = viewModel()) {
                 Column(Modifier.fillMaxSize().then(if (destination == ChaseDestination.BATCAVE)
                     Modifier else Modifier.padding(horizontal = 14.dp, vertical = 6.dp))) {
                 model.message?.let { Text(it, color = SoftGold) }
-                if (model.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                if (model.busy && destination != ChaseDestination.BATCAVE) LinearProgressIndicator(Modifier.fillMaxWidth())
                 val screen = model.marketSymbol ?: destination.name
                 LaunchedEffect(screen) {
                     val started = elapsed()
@@ -722,7 +766,8 @@ private fun ChaseScreen(context: Context, model: ChaseModel = viewModel()) {
                     ChaseDestination.ACCOUNT -> AccountScreen(model, context)
                     ChaseDestination.ADMIN -> AdminPanel(model, ::navigate)
                     ChaseDestination.AUTOMATION -> AutoTraderMonitor(model)
-                    ChaseDestination.DISCOVER -> DiscoverOpportunities(model)
+                    ChaseDestination.RECENT -> RecentObservations(model)
+                    ChaseDestination.DISCOVER -> DiscoverOpportunities(model, ::navigate)
                     ChaseDestination.NEW_TRADE -> NewTradeEntry(model)
                     ChaseDestination.TRADER_OS -> TraderOS(model, ::navigate)
                     ChaseDestination.ABOUT -> AboutChase()
@@ -872,6 +917,13 @@ private fun ChaseCard(content: @Composable ColumnScope.() -> Unit) {
 
 @Composable
 private fun TradeHome(model: ChaseModel, navigate: (ChaseDestination) -> Unit) {
+    LaunchedEffect(model.dashboardStart) {
+        if (model.dashboardStart > 0) {
+            withFrameNanos { }
+            withFrameNanos { }
+            metric("home_second_frame", model.dashboardStart)
+        }
+    }
     var ticker by remember { mutableStateOf("") }
     var chosenList by remember { mutableIntStateOf(0) }
     var listMenu by remember { mutableStateOf(false) }
@@ -923,14 +975,14 @@ private fun TradeHome(model: ChaseModel, navigate: (ChaseDestination) -> Unit) {
                         HomeLink("Auto Trader · monitoring", "pulse") { navigate(ChaseDestination.AUTOMATION) }
                 } else HomePrimaryAction("Quick Log Trade", "") { navigate(ChaseDestination.NEW_TRADE) }
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    ChaseMiniStat("Open Trades", groups.values.sumOf { it.size }.toString(), Modifier.weight(1f))
+                    ChaseMiniStat("Open Trades", if (model.openTrades == null) "—" else groups.values.sumOf { it.size }.toString(), Modifier.weight(1f))
                     ChaseMiniStat("Watching", selected, Modifier.weight(1f))
                 }
                 HomeLink("Broker Accounts", "broker") { navigate(ChaseDestination.BROKERS) }
                 PortfolioTotals(model.portfolio)
                 if (model.brokers != null) AccountDeck(accountPages(model.brokers.orEmpty(), false), model.selectedBroker, model::selectBroker)
                 else Text(if (model.busy) "Loading accounts…" else "Broker accounts unavailable", color = Color.LightGray)
-                if (internalAccess) HomeLink("Recent Opportunities", "discover") { navigate(ChaseDestination.DISCOVER) }
+                if (internalAccess) HomeLink("Recent Opportunities", "discover") { navigate(ChaseDestination.RECENT) }
                 HomeLink("Live Market", "chart") { model.openMarket(selected) }
             }
         }
@@ -985,7 +1037,8 @@ private fun TradeHome(model: ChaseModel, navigate: (ChaseDestination) -> Unit) {
                 else {
                     Text(quote.name ?: selected, fontWeight = FontWeight.Bold)
                     Text(quote.price?.let(::money) ?: "Price unavailable", color = SoftGold, fontSize = 27.sp, fontWeight = FontWeight.Black)
-                    Text("${quote.provider ?: "Source unknown"} • ${quote.freshness ?: "freshness unknown"}", color = Color.LightGray)
+                    Text((quote.provider ?: "Source unknown") + " · " +
+                        (if (observationFresh(quote)) "Fresh observation" else "Last known · " + (quote.freshness?.takeUnless { it == "fresh" } ?: "refresh needed")), color = Color.LightGray)
                     quote.providerTime?.let { Text("Provider: $it", color = Color.LightGray, fontSize = 12.sp) }
                     Text("Open instrument details and chart ›", Modifier.fillMaxWidth().clickable { model.openMarket(selected) },
                         color = SoftGold, fontWeight = FontWeight.Bold)
@@ -1367,7 +1420,18 @@ private fun ScanCard(model: ChaseModel, row: ScanRow, now: Instant) {
 }
 
 @Composable
-private fun DiscoverOpportunities(model: ChaseModel) {
+private fun DiscoverOpportunities(model: ChaseModel, navigate: (ChaseDestination) -> Unit) {
+    if (!ChaseAccessPolicy.discovery(model.customer)) return
+    val lifecycle = (androidx.compose.ui.platform.LocalContext.current as ComponentActivity).lifecycle
+    LaunchedEffect(lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (true) {
+                delay(15_000)
+                if (!model.busy && model.marketScan?.firstOrNull()?.batchExpiry?.isBefore(Instant.now()) == true)
+                    model.loadScreener()
+            }
+        }
+    }
     val snapshot = model.screener
     var asset by remember { mutableStateOf("ALL") }
     var direction by remember { mutableStateOf("BOTH") }
@@ -1377,7 +1441,9 @@ private fun DiscoverOpportunities(model: ChaseModel) {
     var query by remember { mutableStateOf("") }
     var history by remember { mutableStateOf(false) }
     val scan = model.marketScan.orEmpty().filter { it.symbol.contains(query.trim(), true) }
-    val recent = scan.filter { it.recent(now) }.sortedBy { it.rank ?: Int.MAX_VALUE }
+    val recent = scan.filter { it.source != "Founder" && it.current(now) }
+        .sortedWith(compareByDescending<ScanRow> { it.momentum }.thenBy { it.symbol })
+    var rankedView by remember { mutableStateOf(false) }
     val expired = snapshot?.expiresAt?.let { runCatching { !Instant.parse(it).isAfter(now) }.getOrDefault(true) } ?: true
     val filtered = snapshot?.candidates.orEmpty().filter {
         (asset == "ALL" || it.assetClass == asset) && (direction == "BOTH" || it.direction == direction)
@@ -1386,20 +1452,26 @@ private fun DiscoverOpportunities(model: ChaseModel) {
     val diagnostics = filtered - ranked.toSet()
     LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
-            Text("Discover opportunities", color = SoftGold, fontSize = 26.sp, fontWeight = FontWeight.Black)
-            Text("Market scanner · research only", color = Color.LightGray)
+            Text("Market movers", color = Gold, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            Text("${scan.size} instruments · ${scan.count { it.premarket }} premarket")
+            Text("Prices are observations only. Regular volume can be from the previous session.", color = Color.LightGray)
+            val account = resolveSelection(accountPages(model.brokers.orEmpty(), false), model.selectedBroker)
+            TextButton(onClick = { navigate(ChaseDestination.BROKERS) }) { Text(account?.let(::roomAccountLabel) ?: "Select account · market only") }
+            Text("Buying capacity unverified · market data only", color = Color.LightGray)
+            HomeLink("Recent opportunities", "discover") { navigate(ChaseDestination.RECENT) }
             OutlinedTextField(query, { query = it.take(24) }, label = { Text("Filter symbols") }, singleLine = true)
-            TextButton(onClick = { model.loadScreener() }, enabled = !model.busy) { Text("Refresh markets") }
-            Text("Recent Opportunities", color = SoftGold, fontWeight = FontWeight.Bold)
-            if (recent.isEmpty()) Text(if (model.marketScan == null) "No snapshot available" else "No current setups for this filter")
-        }
-        items(recent) { row -> ScanCard(model, row, now) }
-        item {
-            TextButton(onClick = { history = !history }) {
-                Text(if (history) "Hide all observations" else "Show all observations (" + scan.size + ")")
+            Row {
+                TextButton(onClick = { model.loadScreener() }, enabled = !model.busy) { Text("Refresh markets") }
+                TextButton(onClick = { rankedView = !rankedView }) { Text(if (rankedView) "Market movers" else "Ranked setups") }
             }
         }
-        if (history) items(scan.filterNot { it in recent }.sortedByDescending { it.observed }) { ScanCard(model, it, now) }
+        if (!rankedView) {
+            if (recent.isEmpty()) item { Text(if (model.busy) "Loading…" else "No current observations") }
+            items(recent, key = { it.symbol }) { row -> ScanCard(model, row, now) }
+            item { TextButton(onClick = { history = !history }) { Text("Historical & stale · " + (scan.size - recent.size)) } }
+            if (history) items(scan.filterNot { it in recent }) { ScanCard(model, it, now) }
+            return@LazyColumn
+        }
         item {
             Text("Research ranking", color = SoftGold)
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1633,6 +1705,16 @@ private fun AutoTraderMonitor(model: ChaseModel) {
 }
 
 @Composable
+private fun observationFresh(quote: MarketQuote): Boolean {
+    var current by remember(quote) { mutableStateOf(System.currentTimeMillis() - quote.receivedAt in 0..59_999) }
+    LaunchedEffect(quote) {
+        delay((60_000L - (System.currentTimeMillis() - quote.receivedAt)).coerceIn(0L, 60_000L))
+        current = false
+    }
+    return current && quote.freshness.equals("fresh", true)
+}
+
+@Composable
 private fun MarketDetail(model: ChaseModel) {
     val quote = model.marketQuote
     val candles = model.marketCandles
@@ -1654,12 +1736,12 @@ private fun MarketDetail(model: ChaseModel) {
             ChaseCard {
                 if (quote == null) Text(if (model.busy) "Loading market evidence…" else "Quote unavailable")
                 else {
-                    val quoteFresh = quote.freshness.equals("fresh", true)
+                    val quoteFresh = observationFresh(quote)
                     Text(quote.name ?: quote.symbol, fontWeight = FontWeight.Bold)
                     Text((if (quoteFresh) "" else "Last-known · ") + (quote.price?.let { money(it) } ?: "Price unavailable"), color = SoftGold,
                         fontSize = 28.sp, fontWeight = FontWeight.Black)
                     quote.percentChange?.let { Text("${"%.2f".format(it)}%", color = if (!quoteFresh) Warning else if (it >= 0) Success else Color(0xFFFF8585)) }
-                    Text("Source: ${quote.provider ?: "unknown"}  •  ${quote.freshness ?: "freshness unknown"}")
+                    Text("Source: " + (quote.provider ?: "unknown") + if (quoteFresh) " · Fresh observation" else " · Last known")
                     quote.providerTime?.let { Text("Provider time: $it", color = Color.White.copy(alpha = 0.72f)) }
                     quote.dataStatus?.let { Text("Data status: $it", color = Color.White.copy(alpha = 0.72f)) }
                 }
@@ -1805,6 +1887,7 @@ private fun MarketDetail(model: ChaseModel) {
             }
             model.marketGap?.let { Text(it, color = Color(0xFFFF9E38)) }
         }
+        if (ChaseAccessPolicy.chartTools(model.customer)) item { SizingPanel(model) }
         item { Text("Order entry and automated execution are unavailable in this Android build.", color = Color.White.copy(alpha = 0.58f), fontSize = 12.sp) }
     }
 }
