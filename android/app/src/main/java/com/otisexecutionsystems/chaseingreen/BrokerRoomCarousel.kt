@@ -30,6 +30,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -176,6 +177,16 @@ internal fun BrokerRoomCarousel(model: ChaseModel, navigate: (ChaseDestination) 
     }
     val selected = Math.floorMod(turn, rooms.size)
     val broker = rooms[selected]
+    // Prepare only the centered Kraken workspace after rotation settles. Clear the
+    // preparation flag on entry so leaving always disposes forms and dialogs.
+    var prepared by remember(turn) { mutableStateOf(false) }
+    LaunchedEffect(turn, expanded) {
+        prepared = false
+        if (!expanded && broker == RoomBroker.KRAKEN) {
+            delay(900)
+            prepared = true
+        }
+    }
     val color = broker.accent
     val rotation = animateFloatAsState(turn.toFloat(), tween(850, easing = roomCurve), label = "Rotation")
     val depth = animateFloatAsState(if (expanded) 1f else 0f, tween(850, easing = roomCurve), label = "Enter room")
@@ -185,7 +196,8 @@ internal fun BrokerRoomCarousel(model: ChaseModel, navigate: (ChaseDestination) 
         val w = maxWidth
         val h = maxHeight
         val cardHeight = maxOf(380.dp, h - 240.dp)
-        val stageHeight = if (expanded) maxOf(300.dp, h - 12.dp) else cardHeight
+        val workspaceHeight = maxOf(300.dp, h - 12.dp)
+        val stageHeight = if (expanded) workspaceHeight else cardHeight
         val cardWidth = minOf(280.dp, w * .72f)
         val heading = rememberScrollState()
         LaunchedEffect(expanded) { heading.scrollTo(0) }
@@ -211,7 +223,7 @@ internal fun BrokerRoomCarousel(model: ChaseModel, navigate: (ChaseDestination) 
                 rooms.forEachIndexed { index, room ->
                     val front = selected == index
                     val offset = Math.floorMod(index - selected + 2, 4) - 2
-                    val inside = expanded && front
+                    val entered = expanded && front
                     val cardShape = remember { RoundedCornerShape(25.dp) }
                     var filter by remember { mutableStateOf(RoomFilter.Active) }
                     var reviewKey by remember { mutableStateOf(entering?.takeIf { room.matches(it.broker) }) }
@@ -221,6 +233,9 @@ internal fun BrokerRoomCarousel(model: ChaseModel, navigate: (ChaseDestination) 
                         } != null) reviewKey = null
                     }
                     val roster = remember(model.brokers, room) { model.brokers.orEmpty().filter { room.matches(it.broker) } }
+                    val prepare = prepared && front && !entered && reviewKey == null
+                    val faces = if (prepare) listOf(false, true) else listOf(entered)
+                    faces.forEach { inside -> key(inside) {
                     val entries = remember(roster, inside, filter) { filterRoom(roster, if (inside) filter else RoomFilter.Active) }
                     val scroll = rememberScrollState()
                     val density = androidx.compose.ui.platform.LocalDensity.current
@@ -233,9 +248,16 @@ internal fun BrokerRoomCarousel(model: ChaseModel, navigate: (ChaseDestination) 
                         }
                     }
                     Column(Modifier.zIndex(if (front) 5f else 1f)
+                        .layout { measurable, constraints ->
+                            val hidden = inside && !entered
+                            val size = if (inside) constraints.copy(maxHeight = workspaceHeight.roundToPx()) else constraints
+                            val child = measurable.measure(size)
+                            // No placement, drawing, focus or input for the prepared face.
+                            if (hidden) layout(0, 0) {} else layout(child.width, child.height) { child.place(0, 0) }
+                        }
                         // Fading neighbors keep their measured size and cached surface during entry.
                         .width(if (inside) w - 24.dp else cardWidth)
-                        .height(if (inside) stageHeight else cardHeight)
+                        .height(if (inside) workspaceHeight else cardHeight)
                         .graphicsLayer {
                             // Cache the visible card during both rotation and entry, including its gradients.
                             compositingStrategy = CompositingStrategy.Offscreen
@@ -388,6 +410,7 @@ internal fun BrokerRoomCarousel(model: ChaseModel, navigate: (ChaseDestination) 
                             TextButton(enabled = !model.busy, onClick = { model.refresh(3) }) { Text("Refresh accounts") }
                         }
                     }
+                    } }
                 }
             }
             if (!expanded) {
