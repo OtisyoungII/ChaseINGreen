@@ -20,10 +20,13 @@ internal fun brokerAccountGroupIdentity(trade: OpenTrade): String {
 }
 
 internal fun matchedBrokerAccount(trade: OpenTrade, accounts: List<BrokerAccount>): BrokerAccount? =
-    accounts.firstOrNull { account ->
-        account.id.equals(trade.canonicalAccountId, true) ||
-            account.canonicalId?.equals(trade.canonicalAccountId, true) == true ||
-            account.id.equals(trade.brokerAccountId, true)
+    accounts.singleOrNull { account ->
+        (trade.connectionId == null || account.connectionId == trade.connectionId) &&
+            (trade.canonicalAccountId?.let { id ->
+                account.id.equals(id, true) || account.canonicalId?.equals(id, true) == true
+            } ?: (account.id.equals(trade.brokerAccountId, true) ||
+                account.accountId != null && account.accountId == trade.brokerAccountId &&
+                trade.connectionId != null))
     }
 
 /** Mirrors the Apple position-snapshot display gate; stale data remains displayable, not executable. */

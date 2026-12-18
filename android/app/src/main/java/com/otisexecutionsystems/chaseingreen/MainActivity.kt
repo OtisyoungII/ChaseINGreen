@@ -96,7 +96,7 @@ private val Warning = Color(0xFFFF9E38)
 
 internal enum class ChaseDestination(val title: String, val mark: String) {
     HOME("Trade Home", "⌂"), WATCHLISTS("Full Watchlist", "☆"),
-    BATCAVE("Broker Room", "◈"), BROKERS("Broker Room", "▣"), GOLD("Gold", "♛"),
+    BATCAVE("Broker Room", "◈"), GOLD("Gold", "♛"),
     ACCOUNT("Account & Settings", "◉"), ADMIN("Admin Panel", "✦"), AUTOMATION("Auto Trader", "◎"),
     RECENT("Recent opportunities", "◷"), DISCOVER("Discover", "⌕"), NEW_TRADE("New Trade", "+"), TRADER_OS("Trader OS", "◈"), ABOUT("About", "ⓘ"),
     CALENDAR("Trading Calendar", "▦")
@@ -121,16 +121,18 @@ internal class ChaseModel(application: Application) : AndroidViewModel(applicati
     private var actionGeneration = 0
     var customer by mutableStateOf<Customer?>(null)
         private set
-    var portfolio by mutableStateOf<Portfolio?>(null)
-        private set
     var watchlists by mutableStateOf<List<Watchlist>?>(null)
         private set
     var selectedBroker by mutableStateOf<AccountKey?>(null)
         private set
+    var enterAccount: AccountKey? = null
     private var selectionEpoch = 0L
     fun selectBroker(key: AccountKey) {
         if (resolveSelection(accountPages(brokers.orEmpty(), false), key) != null) {
-            if (selectedBroker != key) selectionEpoch++
+            if (selectedBroker != key) {
+                selectionEpoch++
+                stopPassiveRead()
+            }
             selectedBroker = key
             currentTradeAlert = null
         }
@@ -524,6 +526,32 @@ internal class ChaseModel(application: Application) : AndroidViewModel(applicati
         if (customer?.isAdmin != true) throw Unauthorized()
         autoTraderSnapshot = api.autoTraderSnapshot(credentials?.awaitCredentials()?.accessToken ?: throw Unauthorized())
     }
+    suspend fun connectionStatus(room: RoomBroker, owner: String): List<String> {
+        val token = credentials?.awaitCredentials()?.accessToken ?: throw Unauthorized()
+        require(customer?.userId == owner && ChaseAccessPolicy.brokerRoom(customer) && tokenAudienceMatches(token))
+        return api.connectionStatus(token, room).also {
+            require(customer?.userId == owner && ChaseAccessPolicy.brokerRoom(customer))
+        }
+    }
+
+    val connectionResults = mutableStateMapOf<RoomBroker, String>()
+    fun connectBroker(room: RoomBroker, owner: String, body: org.json.JSONObject) = run {
+        val token = credentials?.awaitCredentials()?.accessToken ?: throw Unauthorized()
+        fun allowed() = customer?.userId == owner && ChaseAccessPolicy.brokerRoom(customer) && tokenAudienceMatches(token)
+        require(allowed())
+        connectionResults[room] = "Awaiting broker confirmation…"
+        try {
+            val result = api.connectBroker(token, room, body, ::allowed)
+            if (allowed()) {
+                connectionResults[room] = result
+                loadAccounts(token)
+            }
+        } catch (cancel: CancellationException) { throw cancel }
+        catch (_: Exception) {
+            if (allowed()) connectionResults[room] = "Connection unconfirmed. Refresh saved status before retrying."
+        }
+    }
+
     fun updateBroker(change: suspend (ChaseApi, String) -> Unit) = run {
         if (reading != null) {
             message = "Wait for the current account refresh to finish."
@@ -532,10 +560,8 @@ internal class ChaseModel(application: Application) : AndroidViewModel(applicati
         val token = credentials?.awaitCredentials()?.accessToken ?: throw Unauthorized()
         if (!tokenAudienceMatches(token) || customer?.isBanned != false) throw Unauthorized()
         change(api, token)
-        portfolio = null
         brokers = api.brokerAccounts(token, includeInactive = true)
         message = "Broker accounts updated."
-        portfolio = api.portfolio(token)
     }
 
     val aquaReads = mutableStateMapOf<AccountKey, AquaSnapshot>()
@@ -573,7 +599,6 @@ internal class ChaseModel(application: Application) : AndroidViewModel(applicati
         metric("kraken_sync", start)
         tradingCalendar = null
         calendarDay = null
-        portfolio = null
         openTrades = null
         accountsAt = 0
         load(3, token)
@@ -627,6 +652,14 @@ internal class ChaseModel(application: Application) : AndroidViewModel(applicati
     var reading by mutableStateOf<AccountKey?>(null)
         private set
     private var roomJob: Job? = null
+    private var passiveRead = false
+    fun stopPassiveRead() {
+        val key = reading ?: return
+        if (!passiveRead) return
+        roomJob?.cancel()
+        reading = null
+        aquaMessages.remove(key)
+    }
 
     fun readAqua(row: BrokerAccount, explicit: Boolean = false) {
         val key = row.key()
@@ -646,9 +679,10 @@ internal class ChaseModel(application: Application) : AndroidViewModel(applicati
             if (explicit) aquaMessages[key] = "Next read available in " + (wait / 1000 + 1) + " seconds."
             return
         }
+        passiveRead = !explicit
         reading = key
         aquaMessages[key] = if (explicit) "Synchronizing selected account…" else "Reading selected account…"
-        roomJob = viewModelScope.launch {
+        roomJob = viewModelScope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
             val start = elapsed()
             var success = false
             var retryMs = 0L
@@ -663,7 +697,6 @@ internal class ChaseModel(application: Application) : AndroidViewModel(applicati
                     calendarEpoch++
                     tradingCalendar = null
                     calendarDay = null
-                    portfolio = null
                     val generation = ++rosterGeneration
                     val refreshed = api.brokerAccounts(token, includeInactive = true)
                     if (!stillSelected() || generation != rosterGeneration) return@launch
@@ -680,10 +713,6 @@ internal class ChaseModel(application: Application) : AndroidViewModel(applicati
                 if (aquaReads.size >= 8) aquaReads.clear()
                 aquaReads[key] = read
                 aquaMessages[key] = if (explicit) "Account synchronized." else "Read-only broker snapshot received."
-                if (explicit) {
-                    val updated = optionalRead { api.portfolio(token) }
-                    if (stillSelected()) portfolio = updated
-                }
                 metric("aqua_verified", start)
                 success = true
             } catch (ex: CancellationException) { throw ex }
@@ -717,7 +746,7 @@ internal class ChaseModel(application: Application) : AndroidViewModel(applicati
                     else -> "Broker read failed · " + reason
                 }
             } finally {
-                if (customer?.userId == owner && reading == key) {
+                if (customer?.userId == owner && reading == key && roomJob == coroutineContext[Job]) {
                     val next = elapsed() + maxOf(retryMs, if (success) 90_000L else 120_000L)
                     retryAt[key] = next
                     if (explicit || !success) syncRetryAt[key] = next
@@ -726,6 +755,7 @@ internal class ChaseModel(application: Application) : AndroidViewModel(applicati
                 }
             }
         }
+        roomJob?.start()
     }
 
     private var scans = emptyList<List<ScanRow>>()
@@ -838,11 +868,7 @@ internal class ChaseModel(application: Application) : AndroidViewModel(applicati
     fun scopedTrades(): List<OpenTrade> {
         val key = selectedBroker ?: return openTrades.orEmpty()
         val row = resolveSelection(accountPages(brokers.orEmpty(), false), key) ?: return emptyList()
-        return openTrades.orEmpty().filter { trade ->
-            (trade.connectionId == null || trade.connectionId == row.connectionId) &&
-                (trade.canonicalAccountId?.let { it == row.id || it == row.canonicalId }
-                    ?: (trade.brokerAccountId == row.id || row.accountId != null && trade.brokerAccountId == row.accountId))
-        }
+        return openTrades.orEmpty().filter { matchedBrokerAccount(it, brokers.orEmpty()) == row }
     }
     fun generalMarket() { selectionEpoch++; selectedBroker = null; currentTradeAlert = null }
     fun loadSelectedTradeAlert() {
@@ -1039,10 +1065,6 @@ internal class ChaseModel(application: Application) : AndroidViewModel(applicati
                 metric("accounts", started)
             } else message = "Broker accounts unavailable. Refresh to retry."
         }
-        launch {
-            portfolio = optionalRead { api.portfolio(token) }
-            if (portfolio != null) metric("portfolio", started)
-        }
         Unit
     }
 
@@ -1059,6 +1081,7 @@ internal class ChaseModel(application: Application) : AndroidViewModel(applicati
         roomJob?.cancel()
         rosterGeneration++
         recheckBinding.clear()
+        connectionResults.clear()
         catalog = null
         brokerRetry.clear()
         catalogRetry.clear()
@@ -1079,9 +1102,9 @@ internal class ChaseModel(application: Application) : AndroidViewModel(applicati
         calendarAccountKey = null
         runtimeEntered = false
         customer = null
-        portfolio = null
         watchlists = null
         selectedBroker = null
+        enterAccount = null
         brokers = null
         openTrades = null
         tradeStats = null
@@ -1140,10 +1163,12 @@ private fun ChaseScreen(context: Context, model: ChaseModel = viewModel()) {
     var destination by androidx.compose.runtime.saveable.rememberSaveable(model.customer?.userId) { mutableStateOf(ChaseDestination.HOME) }
     var fromEntrance by androidx.compose.runtime.saveable.rememberSaveable(model.customer?.userId) { mutableStateOf(false) }
     var fromSettings by androidx.compose.runtime.saveable.rememberSaveable(model.customer?.userId) { mutableStateOf(false) }
+    var calendarFromRoom by remember(model.customer?.userId) { mutableStateOf(false) }
     var tradeSheet by remember(model.customer?.userId) { mutableStateOf(false) }
 
     fun navigate(to: ChaseDestination) {
         if (to == ChaseDestination.NEW_TRADE) { tradeSheet = true; return }
+        calendarFromRoom = destination == ChaseDestination.BATCAVE && to == ChaseDestination.CALENDAR
         fromSettings = destination == ChaseDestination.ACCOUNT && to == ChaseDestination.GOLD
         if (destination != to) model.beginNavigation()
         destination = to
@@ -1152,6 +1177,10 @@ private fun ChaseScreen(context: Context, model: ChaseModel = viewModel()) {
     fun back() {
         when {
             model.marketSymbol != null -> model.closeMarket()
+            destination == ChaseDestination.CALENDAR && calendarFromRoom -> {
+                model.enterAccount = model.selectedBroker?.takeIf { it.id == model.calendarAccountKey }
+                navigate(ChaseDestination.BATCAVE)
+            }
             destination == ChaseDestination.GOLD && fromSettings -> navigate(ChaseDestination.ACCOUNT)
             fromEntrance || destination == ChaseDestination.HOME -> {
                 fromEntrance = false
@@ -1167,7 +1196,6 @@ private fun ChaseScreen(context: Context, model: ChaseModel = viewModel()) {
             when (destination) {
                 ChaseDestination.HOME -> model.ensureDashboard()
                 ChaseDestination.WATCHLISTS -> if (!model.dashboardLoading && model.watchlists == null) model.refresh(1)
-                ChaseDestination.BROKERS -> if (model.accountsDue()) model.refresh(3)
                 ChaseDestination.BATCAVE -> if (model.accountsDue()) model.refresh(3)
                 ChaseDestination.ADMIN -> if (model.adminSummary == null) model.loadAdmin()
                 ChaseDestination.AUTOMATION -> if (model.autoTraderSnapshot == null) model.loadAutoTrader()
@@ -1255,7 +1283,7 @@ private fun ChaseScreen(context: Context, model: ChaseModel = viewModel()) {
                 model.message?.let { Text(it, color = SoftGold) }
                 Box(Modifier.fillMaxWidth().height(4.dp)) {
                     if (model.busy || model.chartLoading || (model.dashboardLoading && model.marketSymbol == null &&
-                        destination in listOf(ChaseDestination.HOME, ChaseDestination.BROKERS, ChaseDestination.BATCAVE, ChaseDestination.WATCHLISTS)))
+                        destination in listOf(ChaseDestination.HOME, ChaseDestination.BATCAVE, ChaseDestination.WATCHLISTS)))
                         LinearProgressIndicator(Modifier.fillMaxWidth())
                 }
                 val screen = model.marketSymbol ?: destination.name
@@ -1276,7 +1304,6 @@ private fun ChaseScreen(context: Context, model: ChaseModel = viewModel()) {
                     ChaseDestination.HOME -> TradeHome(model, ::navigate)
                     ChaseDestination.WATCHLISTS -> Watchlists(model)
                     ChaseDestination.BATCAVE -> BatCave(model, ::navigate)
-                    ChaseDestination.BROKERS -> BrokerRoom(model)
                     ChaseDestination.GOLD -> GoldAccess(context as Activity, model)
                     ChaseDestination.ACCOUNT -> AccountScreen(model, context) { navigate(ChaseDestination.GOLD) }
                     ChaseDestination.ADMIN -> AdminPanel(model, ::navigate)
@@ -1461,7 +1488,7 @@ private fun TradeHome(model: ChaseModel, navigate: (ChaseDestination) -> Unit) {
     var showPerformance by remember { mutableStateOf(false) }
     val currentTrades = matchingTrades.filter { it.brokerConfirmed && it.freshness.equals("fresh", true) }
     val comparableCurrency = currentTrades.mapNotNull { it.currency }.distinct().singleOrNull()
-    val knownPnl = if (currentTrades.isNotEmpty() && currentTrades.all { it.unrealizedPnl != null } &&
+    val knownPnl = if (resolveSelection(model.brokers.orEmpty(), model.selectedBroker)?.stale == false && currentTrades.size == matchingTrades.size && currentTrades.isNotEmpty() && currentTrades.all { it.unrealizedPnl != null } &&
         currentTrades.all { it.currency == comparableCurrency } && comparableCurrency != null)
         currentTrades.mapNotNull { it.unrealizedPnl } else emptyList()
     val internalAccess = ChaseAccessPolicy.internal(model.customer)
@@ -1504,11 +1531,22 @@ private fun TradeHome(model: ChaseModel, navigate: (ChaseDestination) -> Unit) {
         }
         item {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                HomeLink("Broker Accounts", "broker") { navigate(ChaseDestination.BROKERS) }
-                PortfolioTotals(model.portfolio)
-                if (model.brokers != null) AccountDeck(remember(model.brokers) { accountPages(model.brokers.orEmpty(), false) }, model.selectedBroker, model, model::selectBroker)
-                else if (model.dashboardLoading || model.busy) Text("Loading accounts…", color = Color.LightGray)
-                else TextButton(onClick = { model.refresh(3) }) { Text("Retry loading accounts") }
+                if (canBrokerRoom) {
+                    val active = remember(model.brokers) {
+                        filterRoom(model.brokers.orEmpty(), RoomFilter.Active).filter { row ->
+                            RoomBroker.entries.count { it.matches(row.broker) } == 1
+                        }
+                    }
+                    if (active.isNotEmpty()) AccountDeck(active, model.selectedBroker, model) { key ->
+                        model.selectBroker(key)
+                        if (model.selectedBroker == key) {
+                            model.enterAccount = key
+                            navigate(ChaseDestination.BATCAVE)
+                        }
+                    } else if (model.brokers == null && (model.dashboardLoading || model.busy))
+                        Text("Loading accounts…", color = Color.LightGray)
+                    else if (model.brokers == null) TextButton(onClick = { model.refresh(3) }) { Text("Retry loading accounts") }
+                }
                 if (internalAccess) HomeLink("Recent Opportunities", "discover") { navigate(ChaseDestination.RECENT) }
                 HomeLink("Live Market", "chart") { model.openMarket(selected) }
             }
@@ -1580,7 +1618,7 @@ private fun TradeHome(model: ChaseModel, navigate: (ChaseDestination) -> Unit) {
             if (model.selectedBroker != null) TextButton(onClick = model::generalMarket) { Text("Clear account filter") }
             Text("Selected Symbol P/L", color = SoftGold, fontSize = 21.sp, fontWeight = FontWeight.Bold)
             ChaseCard {
-                Text("Open P/L: ${if (knownPnl.isEmpty()) "Unavailable" else money(knownPnl.sum()) + " " + comparableCurrency}")
+                Text("Open P/L: ${if (knownPnl.isEmpty()) "Unavailable" else accountMoney(knownPnl.sum(), comparableCurrency)}")
                 if (matchingTrades.size != currentTrades.size) Text("Some position marks are stale or unconfirmed.", color = Warning, fontSize = 12.sp)
                 Text("Account impact: unavailable without comparable account evidence", color = Color.LightGray, fontSize = 12.sp)
             }
@@ -1765,7 +1803,10 @@ private fun AccountGroupCard(key: String, trades: List<OpenTrade>, accounts: Lis
     }
     val currencies = trades.mapNotNull { it.currency }.distinct()
     val comparable = currencies.size == 1 && trades.all { it.currency == currencies.first() }
-    val pnl = available.sum().takeIf { available.isNotEmpty() && comparable }
+    val pnl = available.sum().takeIf {
+        account != null && account.inWorkspace() && !account.stale && available.size == trades.size &&
+            comparable && trades.all { matchedBrokerAccount(it, accounts) == account }
+    }
     ChaseCard {
         Row(Modifier.fillMaxWidth().clickable(onClick = onToggle), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -1773,7 +1814,7 @@ private fun AccountGroupCard(key: String, trades: List<OpenTrade>, accounts: Lis
                 Text("${trades.size} ${if (trades.all { it.activitySubtype == "spotHolding" }) "spot holdings" else "open trades"}",
                     color = Color.LightGray, fontSize = 12.sp)
             }
-            Text(pnl?.let(::money) ?: "P/L unavailable", color = if (pnl == null) Warning else if (pnl >= 0) Success else Warning,
+            Text(if (pnl != null) accountMoney(pnl, currencies.single()) else "P/L unavailable", color = if (pnl == null) Warning else if (pnl >= 0) Success else Warning,
                 fontWeight = FontWeight.Bold, fontSize = 13.sp)
             Text(if (expanded) "⌃" else "⌄", color = SoftGold, modifier = Modifier.padding(start = 6.dp))
         }
@@ -1781,13 +1822,13 @@ private fun AccountGroupCard(key: String, trades: List<OpenTrade>, accounts: Lis
         Text(freshness, color = if (freshness.startsWith("Fresh")) Color.LightGray else Warning, fontSize = 12.sp)
         if (available.size < trades.size) Text("Partial P/L • ${trades.size - available.size} position(s) unavailable", color = Warning, fontSize = 12.sp)
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("${if (account?.stale == true) "Last-known equity" else "Equity"} ${moneyOrUnknown(account?.equity)}", color = Color.LightGray, fontSize = 11.sp)
+            Text("Last reported equity  " + accountMoney(account?.equity, account?.currency), color = Color.LightGray, fontSize = 11.sp)
             Text("Model ${account?.accountType ?: "unknown"}", color = Color.LightGray, fontSize = 11.sp)
         }
         Text("Status: ${account?.accountStatus ?: account?.status ?: "unknown"}", color = Color.LightGray, fontSize = 11.sp)
-        val remaining = account?.dailyDrawdownRemaining
+        val remaining = account?.dailyDrawdownRemaining?.takeIf { account.inWorkspace() && !account.stale }
         val limit = account?.dailyDrawdownLimit
-        Text(if (remaining != null && limit != null) "Daily drawdown remaining: ${money(remaining)} of ${money(limit)}"
+        Text(if (remaining != null && limit != null) "Last reported daily drawdown remaining: ${money(remaining)} of ${money(limit)}"
             else "Daily drawdown: unavailable from broker account data", color = Color.LightGray, fontSize = 11.sp)
         account?.lastSync?.let { Text("Account observation: $it", color = Color.LightGray, fontSize = 11.sp) }
         if (expanded && showPositions) trades.forEach { trade ->
@@ -1999,7 +2040,7 @@ private fun DiscoverOpportunities(model: ChaseModel, navigate: (ChaseDestination
             Text("${scan.size} instruments · ${scan.count { it.premarket }} premarket")
             Text("Prices are observations only. Regular volume can be from the previous session.", color = Color.LightGray)
             val account = resolveSelection(accountPages(model.brokers.orEmpty(), false), model.selectedBroker)
-            TextButton(onClick = { navigate(ChaseDestination.BROKERS) }) { Text(account?.let(::roomAccountLabel) ?: "Select account · market only") }
+            if (ChaseAccessPolicy.brokerRoom(model.customer)) TextButton(onClick = { navigate(ChaseDestination.BATCAVE) }) { Text(account?.let(::roomAccountLabel) ?: "Select account · market only") }
             Text("Buying capacity unverified · market data only", color = Color.LightGray)
             HomeLink("Recent opportunities", "discover") { navigate(ChaseDestination.RECENT) }
             OutlinedTextField(query, { query = it.take(24) }, label = { Text("Filter symbols") }, singleLine = true)
@@ -2448,9 +2489,8 @@ private fun MarketDetail(model: ChaseModel) {
 }
 
 @Composable
-private fun ManualAccountForm(model: ChaseModel) {
+internal fun ManualAccountForm(model: ChaseModel, broker: String) {
     var expanded by remember { mutableStateOf(false) }
-    var broker by remember { mutableStateOf("") }
     var label by remember { mutableStateOf("") }
     var amount by remember { mutableStateOf("") }
     val id = remember(broker, label) { java.util.UUID.randomUUID().toString() }
@@ -2458,7 +2498,7 @@ private fun ManualAccountForm(model: ChaseModel) {
     OutlinedButton(onClick = { expanded = !expanded }) { Text(if (expanded) "Close form" else "Add manual account") }
     if (expanded) ChaseCard {
         Text("Manual tracking only. Use a nickname and leave out account numbers and credentials.")
-        OutlinedTextField(broker, { broker = it.take(48) }, label = { Text("Broker") }, singleLine = true)
+        Text(broker)
         OutlinedTextField(label, { label = it.take(48) }, label = { Text("Nickname") }, singleLine = true)
         OutlinedTextField(amount, { amount = it.take(20) }, label = { Text("Balance (USD)") }, singleLine = true)
         val balance = amount.toDoubleOrNull()?.takeIf { it.isFinite() }
@@ -2468,66 +2508,6 @@ private fun ManualAccountForm(model: ChaseModel) {
                 val firm = broker
                 if (balance != null) model.updateBroker { api, token -> api.addManual(token, id, firm, name, balance) }
             }) { Text(if (saved) "Saved" else "Save manual account") }
-    }
-}
-
-@Composable
-private fun PortfolioTotals(snapshot: Portfolio?) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-        listOf("Total equity" to snapshot?.equity, "Cash" to snapshot?.cash, "Today" to snapshot?.dailyPnl).forEach { (name, value) ->
-            Column(Modifier.weight(1f)) {
-                Text(name, color = Color.LightGray, fontSize = 12.sp)
-                Text(moneyOrUnknown(value), color = SoftGold, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-            }
-        }
-    }
-    if (snapshot?.accounts?.any { it.stale } == true) Text("Includes last-known values", color = Warning, fontSize = 12.sp)
-}
-
-@Composable
-private fun BrokerRoom(model: ChaseModel) {
-    var history by remember { mutableStateOf(false) }
-    var other by remember { mutableStateOf<AccountKey?>(null) }
-    val rows = remember(model.brokers, history) { accountPages(model.brokers.orEmpty(), history) }
-    val selected = if (history) other else model.selectedBroker
-    val account = resolveSelection(rows, selected)
-    LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        item {
-            PortfolioTotals(model.portfolio)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                FilterChip(selected = !history, onClick = { history = false }, label = { Text("Active") })
-                FilterChip(selected = history, onClick = { history = true }, label = { Text("Other & history") })
-                TextButton(onClick = { model.refresh(3) }, enabled = !model.busy) { Text("Refresh") }
-            }
-            if (model.brokers == null) Text(if (model.dashboardLoading || model.busy) "Loading accounts…" else "Accounts unavailable. Tap Refresh.")
-            if (model.brokers != null) key(history) {
-                AccountDeck(rows, selected, model) { if (history) other = it else model.selectBroker(it) }
-            }
-        }
-        item { ManualAccountForm(model) }
-        if (account != null) item(key = account.id) {
-            ChaseCard {
-                Text(roomAccountLabel(account), color = SoftGold, fontWeight = FontWeight.Bold)
-                Text("Connection: ${account.status}", color = Color.LightGray)
-                Text(if (account.stale) "Last known · refresh before use" else "Observed: " +
-                    (account.lastSync ?: account.lastManualUpdate ?: "time unavailable"), color = Warning)
-                account.snapshotValue?.let { Text("Snapshot value  " + accountMoney(it, account.currency)) }
-                Text("Balance  " + accountMoney(account.balance, account.currency))
-                Text("Equity  " + accountMoney(account.equity, account.currency))
-                Text("Cash  " + accountMoney(account.cash, account.currency))
-                Text("Positions  ${account.positionsCount ?: "unknown"}")
-                Text("Participation  ${account.participation ?: "unknown"}", color = SoftGold)
-                if (account.isActive) Row(Modifier.horizontalScroll(rememberScrollState())) {
-                    listOf("active", "available", "ignored").forEach { state ->
-                        TextButton(enabled = !model.busy && state != account.participation,
-                            onClick = { model.updateBroker { api, token -> api.participation(token, account.id, state) } }) {
-                            Text(state.replaceFirstChar { it.uppercase() })
-                        }
-                    }
-                }
-                Text("Data: ${account.dataState}", color = if (account.dataState.contains("stale", true)) Warning else Color.LightGray)
-            }
-        }
     }
 }
 

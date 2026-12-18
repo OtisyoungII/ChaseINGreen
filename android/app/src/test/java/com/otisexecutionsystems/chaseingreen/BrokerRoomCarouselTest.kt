@@ -30,6 +30,30 @@ class BrokerRoomCarouselTest {
         assertEquals("Owner · ••••5747", roomAccountLabel(second))
     }
 
+    @Test fun noFundedOrAmbiguousCash() {
+        val personal = account("p", "kraken").copy(accountType = "personal", cash = 50.0, buyingPower = 200.0)
+        assertEquals(50.0, personal.personalCash())
+        assertEquals(null, personal.copy(broker = "Aqua Funding").personalCash())
+        assertEquals("Funded balance", personal.copy(broker = "Aqua Funding").balanceLabel())
+        assertEquals(null, personal.copy(fundingType = "prop_firm").personalCash())
+        assertEquals(null, personal.copy(ownershipType = "business").personalCash())
+        assertEquals(null, personal.copy(cash = null).personalCash())
+        assertEquals(null, personal.copy(cash = Double.NaN).personalCash())
+        assertEquals("Unavailable", accountMoney(null, "USD"))
+        assertEquals("Unavailable", accountMoney(20.0, null))
+    }
+
+    @Test fun preserveArchivedRecordSharingVerifiedIdentity() {
+        val row = account("new", "kraken").copy(connectionId = "connection", verifiedKey = "same")
+        val old = row.copy(id = "old", participation = "ignored")
+        val failed = row.copy(id = "failed", status = "failed")
+        val rows = listOf(old, failed, row)
+        assertEquals(listOf(row), filterRoom(rows, RoomFilter.Active))
+        assertEquals(listOf(old), filterRoom(rows, RoomFilter.Archived))
+        assertEquals(rows, filterRoom(rows, RoomFilter.All))
+        assertEquals(emptyList<BrokerAccount>(), filterRoom(listOf(row, row), RoomFilter.Active))
+    }
+
     @Test fun separateHistoricalRecords() {
         val row = account("live", "aqua")
         val history = listOf(row.copy(id = "old", isActive = false), row.copy(id = "bad", status = "failed"),

@@ -25,7 +25,7 @@ internal fun BrokerAccount.key() = AccountKey(id, broker, connectionId, canonica
 
 private val excluded = Regex("(^|[^a-z])(inactive|failed|failure|disconnected|historical|archived|deleted|revoked|closed|expired|disabled|ignored|suspended|blocked|terminated|breached|unlinked|deactivated|offline|error|unavailable)([^a-z]|$)")
 internal fun BrokerAccount.inWorkspace(): Boolean = id.isNotBlank() && isActive &&
-    participation?.lowercase() != "ignored" &&
+    participation?.lowercase() != "ignored" && workspace?.uppercase() !in setOf("UNRESOLVED", "UNAVAILABLE") &&
     listOfNotNull(accountStatus, status, dataState).none {
         excluded.containsMatchIn(it.lowercase()) || it.lowercase().replace('_', ' ') == "not connected"
     }
@@ -45,13 +45,14 @@ internal fun accountPages(rows: List<BrokerAccount>, history: Boolean): List<Bro
 internal enum class RoomFilter { Active, Archived, All }
 
 internal fun filterRoom(rows: List<BrokerAccount>, filter: RoomFilter): List<BrokerAccount> {
-    val unique = rows.filter { it.id.isNotBlank() }.distinctBy { it.verifiedKey?.let { key -> "verified:$key" } ?: "id:" + it.id }
-    return unique.filter { row ->
+    val counts = rows.groupingBy { it.id }.eachCount()
+    return rows.filter { row ->
+        if (row.id.isBlank() || counts[row.id] != 1) return@filter false
         val archived = !row.isActive || row.participation == "ignored" ||
             row.accountStatus?.lowercase() in setOf("archived","closed","expired","deleted","revoked","disabled",
                 "failed","terminated","inactive","historical","breached")
-        val connected = row.workspace !in setOf("UNRESOLVED","UNAVAILABLE") &&
-            (row.connectionId != null || row.workspace == "BOUND")
+        val connected = row.workspace?.uppercase() !in setOf("UNRESOLVED","UNAVAILABLE") &&
+            (!row.connectionId.isNullOrBlank() || row.workspace == "BOUND")
         when (filter) {
             RoomFilter.Active -> !archived && row.inWorkspace() &&
                 (connected || row.sourceMode == "manual" || (row.sourceMode == null && row.lastManualUpdate != null))
@@ -64,11 +65,28 @@ internal fun filterRoom(rows: List<BrokerAccount>, filter: RoomFilter): List<Bro
 internal fun resolveSelection(rows: List<BrokerAccount>, key: AccountKey?) =
     key?.let { chosen -> rows.singleOrNull { it.key() == chosen } }
 
+internal fun BrokerAccount.isFunded() = broker.contains("aqua", true) ||
+    accountType.equals("prop_firm", true) || broker.contains("trade the pool", true) ||
+    fundingType?.lowercase() in setOf("funded", "prop", "prop_firm", "funded_account")
+
+internal fun BrokerAccount.balanceLabel(): String = when {
+    isFunded() -> "Funded balance"
+    else -> "Balance"
+}
+
+internal fun BrokerAccount.personalCash(): Double? {
+    if (isFunded() || RoomBroker.AQUA.matches(broker) || sourceMode == "manual") return null
+    val ownership = listOfNotNull(ownershipType, accountType).map { it.lowercase() }
+    if ("personal" !in ownership || ownership.any { it !in setOf("personal", "individual", "cash", "spot") }) return null
+    if (fundingType != null && fundingType.lowercase() !in setOf("personal", "self_funded", "own_funds")) return null
+    return cash?.takeIf { it.isFinite() }
+}
+
 private val accent = Color(0xFFFFD77A)
 
 @Composable
 internal fun AccountDeck(rows: List<BrokerAccount>, selected: AccountKey?, model: ChaseModel,
-                         onPick: (AccountKey) -> Unit) {
+                         onBrowse: () -> Unit = {}, onPick: (AccountKey) -> Unit) {
     if (rows.isEmpty()) {
         Text(if (selected != null) "Selected account unavailable" else "No accounts in this view", color = Color.LightGray)
         return
@@ -81,12 +99,13 @@ internal fun AccountDeck(rows: List<BrokerAccount>, selected: AccountKey?, model
         val pager = rememberPagerState(initialPage = start, pageCount = { rows.size })
         val scope = rememberCoroutineScope()
         val pick by rememberUpdatedState(onPick)
+        val browse by rememberUpdatedState(onBrowse)
         var previous by remember { mutableIntStateOf(start) }
         LaunchedEffect(pager) {
             snapshotFlow { pager.settledPage }.collect { page ->
                 if (page != previous) {
                     previous = page
-                    pick(keys[page])
+                    browse()
                 }
             }
         }
@@ -94,7 +113,7 @@ internal fun AccountDeck(rows: List<BrokerAccount>, selected: AccountKey?, model
             contentPadding = PaddingValues(horizontal = 13.dp), key = { rows[it].id }) { page ->
             val a = rows[page]
             val chosen = a.key() == selected
-            val result = model.aquaReads[a.key()]
+            val result = model.aquaReads[a.key()]?.takeIf { a.inWorkspace() }
             var now by remember(result) { mutableStateOf(java.time.Instant.now()) }
             LaunchedEffect(result) {
                 if (result != null) {
@@ -121,8 +140,12 @@ internal fun AccountDeck(rows: List<BrokerAccount>, selected: AccountKey?, model
                     Text(if (suffix != null) "••••" + suffix.takeLast(4) else "Ref · " + a.id.takeLast(6),
                         color = Color.LightGray, fontSize = 12.sp)
                 }
+                val observation = if (direct != null) "Broker read · " + direct.observed
+                    else (if (!a.inWorkspace()) "Historical" else if (a.stale) "Stale" else "Last reported") +
+                        " · " + (a.snapshotAt ?: a.lastSync ?: a.lastManualUpdate ?: "Time unknown")
+                Text(observation, color = Color.LightGray, fontSize = 11.sp)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("Balance" to (direct?.balance ?: a.balance), "Equity" to (direct?.equity ?: a.equity)).forEach { (label, amount) ->
+                    listOf(a.balanceLabel() to (direct?.balance ?: a.balance), "Equity" to (direct?.equity ?: a.equity)).forEach { (label, amount) ->
                         Column(Modifier.weight(1f)) {
                             Text(label, color = Color.LightGray, fontSize = 12.sp)
                             Text(accountMoney(amount, a.currency), color = accent, fontWeight = FontWeight.Bold,
@@ -130,7 +153,7 @@ internal fun AccountDeck(rows: List<BrokerAccount>, selected: AccountKey?, model
                         }
                     }
                 }
-                Text(a.status + " · " + (if (direct != null) "Broker read" else if (a.stale) "Last known" else a.dataState) + " · " +
+                Text(a.status + " · " +
                     (a.accountStatus ?: a.sourceMode ?: "Status unknown"), color = Color.LightGray,
                     fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }

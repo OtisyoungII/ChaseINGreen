@@ -48,7 +48,7 @@ private val formatters = ThreadLocal.withInitial {
 }
 
 internal fun accountMoney(value: Double?, currency: String?): String {
-    if (value == null || currency == null) return "Unavailable"
+    if (value == null || !value.isFinite() || currency == null) return "Unavailable"
     return runCatching {
         val locale = java.util.Locale.getDefault(java.util.Locale.Category.FORMAT)
         formatters.get()!!.getOrPut(locale to currency) {
@@ -156,10 +156,12 @@ internal fun BrokerRoomCarousel(model: ChaseModel, navigate: (ChaseDestination) 
         }
         if (saved != null) { groups.putAll(saved); groupsLoaded = true }
     }
+    val entering = remember(owner) { model.enterAccount }
+    LaunchedEffect(owner) { model.enterAccount = null }
     var turn by rememberSaveable(owner) { mutableIntStateOf(rooms.indexOfFirst {
         it.matches(model.selectedBroker?.broker.orEmpty())
     }.coerceAtLeast(0)) }
-    var expanded by rememberSaveable(owner) { mutableStateOf(false) }
+    var expanded by rememberSaveable(owner) { mutableStateOf(entering != null) }
     val lifecycle = (context as androidx.activity.ComponentActivity).lifecycle
     LaunchedEffect(owner, lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
@@ -209,7 +211,12 @@ internal fun BrokerRoomCarousel(model: ChaseModel, navigate: (ChaseDestination) 
                     val inside = expanded && front
                     val shape = RoundedCornerShape(25.dp)
                     var filter by remember { mutableStateOf(RoomFilter.Active) }
-                    var reviewKey by remember { mutableStateOf<AccountKey?>(null) }
+                    var reviewKey by remember { mutableStateOf(entering?.takeIf { room.matches(it.broker) }) }
+                    LaunchedEffect(model.selectedBroker) {
+                        if (reviewKey != model.selectedBroker && reviewKey?.let { key ->
+                            resolveSelection(filterRoom(model.brokers.orEmpty(), RoomFilter.Active), key)
+                        } != null) reviewKey = null
+                    }
                     val roster = remember(model.brokers, room) { model.brokers.orEmpty().filter { room.matches(it.broker) } }
                     val entries = remember(roster, inside, filter) { filterRoom(roster, if (inside) filter else RoomFilter.Active) }
                     val scroll = rememberScrollState()
@@ -268,7 +275,7 @@ internal fun BrokerRoomCarousel(model: ChaseModel, navigate: (ChaseDestination) 
                             }
                         } else {
                             TextButton(onClick = { expanded = false }) { Text("‹ Back to room", color = room.accent) }
-                            TextButton(onClick = { navigate(ChaseDestination.BROKERS) }) { Text("Broker Accounts ›", color = room.accent) }
+                            BrokerConnections(model, room)
                             var selectedGroup by remember { mutableStateOf("All groups") }
                             val visible = groupRoomAccounts(entries, groups, selectedGroup)
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -276,24 +283,28 @@ internal fun BrokerRoomCarousel(model: ChaseModel, navigate: (ChaseDestination) 
                                     FilterChip(filter == value, { filter = value; reviewKey = null }, { Text(value.name) })
                                 }
                             }
-                            val chosen = reviewKey ?: model.selectedBroker?.takeIf { room.matches(it.broker) }
+                            val chosen = reviewKey
                             val account = resolveSelection(visible, chosen)
                             if (groups.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState())) {
                                 (listOf("All groups") + groups.values.distinct().sorted()).forEach { name ->
-                                    FilterChip(selectedGroup == name, { selectedGroup = name }, { Text(name) })
+                                    FilterChip(selectedGroup == name, { selectedGroup = name; reviewKey = null }, { Text(name) })
                                 }
                             }
                             if (model.brokers == null) {
                                 Text(if (model.dashboardLoading || model.busy) "Loading accounts…" else "Accounts unavailable. Refresh to retry.")
-                            } else AccountDeck(visible, chosen, model) { choice ->
+                            } else AccountDeck(visible, chosen ?: model.selectedBroker?.takeIf { key -> visible.any { it.key() == key } },
+                                model, onBrowse = { reviewKey = null }) { choice ->
                                 val active = resolveSelection(filterRoom(roster, RoomFilter.Active), choice)
-                                if (active != null) { reviewKey = null; model.selectBroker(choice) }
-                                else reviewKey = choice
+                                if (active != null) model.selectBroker(choice)
+                                reviewKey = choice
                             }
                             if (account != null) {
                                 val active = resolveSelection(filterRoom(roster, RoomFilter.Active), account.key()) != null &&
                                     model.selectedBroker == account.key()
                                 if (room == RoomBroker.AQUA && active && account.sourceMode != "manual") {
+                                    androidx.compose.runtime.DisposableEffect(account.key()) {
+                                        onDispose { if (model.reading == account.key()) model.stopPassiveRead() }
+                                    }
                                     LaunchedEffect(account.key(), account.status, account.participation, model.reading, model.busy) {
                                         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
                                             while (true) {
@@ -311,13 +322,29 @@ internal fun BrokerRoomCarousel(model: ChaseModel, navigate: (ChaseDestination) 
                                             Text("Sync selected Kraken connection", color = room.accent)
                                         }
                                     }
-                                    Text("Pending orders · " + (account.pendingOrders?.toString() ?: "Unconfirmed"), color = room.accent)
+                                    Text("Reported pending orders · " + (account.pendingOrders?.toString() ?: "Unconfirmed"), color = room.accent)
                                 }
-                                if (active) Button(enabled = !model.busy, onClick = { navigate(ChaseDestination.NEW_TRADE) }) { Text("New Trade") }
+                                if (active) Button(onClick = { navigate(ChaseDestination.NEW_TRADE) }) { Text("New Trade") }
                                 TextButton(enabled = !model.busy, onClick = {
                                     model.setCalendarScope(account.id)
                                     navigate(ChaseDestination.CALENDAR)
                                 }) { Text("History · Trading Calendar", color = room.accent) }
+                            }
+                            var records by remember(account?.key()) { mutableStateOf(false) }
+                            TextButton(onClick = { records = !records }) {
+                                Text("Account records & settings", color = room.accent)
+                            }
+                            if (records) ManualAccountForm(model, room.title)
+                            if (records && account == null) Text("Tap an account to manage its record.")
+                            if (records && account != null) {
+                                Text(roomAccountLabel(account), color = room.accent)
+                                Text("Participation · " + (account.participation ?: "Unknown"))
+                                if (account.isActive && account.participation in listOf("active", "available")) {
+                                    val next = if (account.participation == "active") "available" else "active"
+                                    TextButton(enabled = !model.busy, onClick = {
+                                        model.updateBroker { api, token -> api.participation(token, account.id, next) }
+                                    }) { Text("Mark " + next) }
+                                }
                                 var confirmArchive by remember(account.key()) { mutableStateOf(false) }
                                 val restore = account.participation == "ignored"
                                 val action = if (restore) "Restore to workspace" else "Archive from workspace"
@@ -374,10 +401,14 @@ private fun AccountRoomDetail(account: BrokerAccount, room: RoomBroker, trades: 
         Text("${account.accountMode ?: account.sourceMode ?: "Account mode unknown"} · ${account.accountType ?: "type unknown"}", color = Color.LightGray)
         Text("${account.accountStatus ?: account.status} · ${account.dataState}",
             color = if (account.stale || account.dataState.contains("stale", true)) Color(0xFFFFB067) else Color.White)
-        Text(if (account.stale) "Last-known equity: ${accountMoney(account.equity, account.currency)}"
-            else "Equity: ${accountMoney(account.equity, account.currency)}")
-        Text("Positions: ${account.positionsCount ?: "unknown"}", color = Color.LightGray)
-        Text("Observed: ${account.lastSync ?: account.lastManualUpdate ?: "time unavailable"}", color = Color.LightGray, fontSize = 12.sp)
+        Text((if (account.stale) "Stale observation" else "Last reported") + " · " +
+            (account.snapshotAt ?: account.lastSync ?: account.lastManualUpdate ?: "Time unknown"),
+            color = Color.LightGray, fontSize = 12.sp)
+        Text(account.balanceLabel() + "  " + accountMoney(account.balance, account.currency))
+        Text("Account equity  " + accountMoney(account.equity, account.currency))
+        account.personalCash()?.let { Text("Personal cash  " + accountMoney(it, account.currency)) }
+        account.buyingPower?.let { Text("Buying power  " + accountMoney(it, account.currency)) }
+        Text("Reported positions · " + (account.positionsCount ?: "Unknown"), color = Color.LightGray)
         if (positions.isNotEmpty()) {
             HorizontalDivider(color = room.accent.copy(alpha = 0.35f))
             positions.forEach { position ->

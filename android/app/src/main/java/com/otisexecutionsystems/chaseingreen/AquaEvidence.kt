@@ -141,7 +141,7 @@ internal fun AquaEvidence(model: ChaseModel, account: BrokerAccount) {
         if (direct != null) {
             Text("Broker read · " + dateFormat.format(direct.observed), color = accent)
             (account.snapshotAt ?: account.lastSync)?.let { Text("Roster observation · " + it, color = Color.LightGray) }
-            Text("Balance  " + accountMoney(direct.balance, currency))
+            Text(account.balanceLabel() + "  " + accountMoney(direct.balance, currency))
             Text("Equity  " + accountMoney(direct.equity, currency))
             listOf("Open positions" to direct.positions, "Pending orders" to direct.orders).forEach { (title, rows) ->
                 Text(title + " · " + rows.size, color = accent)

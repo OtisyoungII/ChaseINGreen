@@ -64,7 +64,11 @@ internal class ChaseApi {
             connection.instanceFollowRedirects = false
             connection.requestMethod = method
             connection.connectTimeout = 10_000
-            connection.readTimeout = if (path.startsWith("/opportunity-screener")) 45_000 else 25_000
+            connection.readTimeout = when {
+                path.startsWith("/match-trader/readonly/intakes/") -> 90_000
+                path.startsWith("/opportunity-screener") -> 45_000
+                else -> 25_000
+            }
             connection.setRequestProperty("Authorization", "Bearer $accessToken")
             connection.setRequestProperty("Accept", "application/json")
             if (path == "/pre-trade/context" || path == "/trade-opportunities/analyze")
@@ -180,21 +184,46 @@ internal class ChaseApi {
     suspend fun deleteAccount(token: String): Boolean =
         JSONObject(request("/me", token, "DELETE")).optBoolean("account_deleted", false)
 
-    suspend fun portfolio(token: String): Portfolio {
-        val json = JSONObject(get("/portfolio", token))
-        val accounts = json.optJSONArray("accounts") ?: JSONArray()
-        return Portfolio(json.optDoubleOrNull("total_equity"), json.optDoubleOrNull("total_cash"),
-            json.optDoubleOrNull("total_daily_pnl"), json.optString("summary", ""),
-            (0 until accounts.length()).map { index ->
-                val item = accounts.getJSONObject(index)
-                Account(item.optString("broker", "Broker"), item.optString("account_id", ""),
-                    item.text("account_name"), item.optDoubleOrNull("equity"),
-                    item.optString("account_group", ""), item.optBoolean("stale"),
-                    item.optBoolean("connected"), item.optString("risk_tone", "unknown"),
-                    item.optDoubleOrNull("available_funds"), item.optDoubleOrNull("buying_power"))
-            }, json.optString("portfolio_tone", "unknown"),
-            json.optJSONArray("warnings")?.strings() ?: emptyList(),
-            json.optJSONArray("actions")?.strings() ?: emptyList())
+    suspend fun connectionStatus(token: String, room: RoomBroker): List<String> {
+        val response = JSONObject(get(room.inventoryPath, token))
+        if (room == RoomBroker.KRAKEN) require(response.getBoolean("success"))
+        val items = response.getJSONArray(if (room == RoomBroker.AQUA) "intakes" else "connections")
+        return List(items.length()) { index ->
+            val item = items.getJSONObject(index)
+            when (room) {
+                RoomBroker.AQUA -> "••••" + item.getString("intake_id").takeLast(6) + " · " + item.getString("state")
+                RoomBroker.KRAKEN -> safeAccountLabel(item.getString("connection_name")) + " · " +
+                    (item.text("ownership_type") ?: "Unknown ownership") + " · " + item.getString("status")
+                RoomBroker.IBKR -> safeAccountLabel(item.getString("label")) +
+                    if (item.getBoolean("active")) " · Active" else " · Inactive"
+                RoomBroker.ROBINHOOD -> safeAccountLabel(item.getString("name")) + " · " + item.getString("status")
+            }
+        }
+    }
+
+    suspend fun connectBroker(token: String, room: RoomBroker, body: JSONObject, allowed: () -> Boolean): String {
+        require(allowed())
+        return when (room) {
+            RoomBroker.AQUA -> {
+                val id = java.util.UUID.fromString(body.getString("intake_id"))
+                var receipt = JSONObject(request("/match-trader/readonly/connect", token, "POST", body.toString()))
+                require(java.util.UUID.fromString(receipt.getString("intake_id")) == id)
+                if (receipt.getString("state") == "RECEIVED" && receipt.getBoolean("credential_retained")) {
+                    require(allowed())
+                    receipt = JSONObject(request("/match-trader/readonly/intakes/$id/validate", token, "POST"))
+                    require(java.util.UUID.fromString(receipt.getString("intake_id")) == id)
+                }
+                "Aqua verification · " + receipt.getString("state")
+            }
+            RoomBroker.KRAKEN -> {
+                val receipt = JSONObject(request(room.inventoryPath, token, "POST", body.toString()))
+                val connection = receipt.getJSONObject("connection")
+                require(receipt.getBoolean("success") && connection.getString("connection_id").isNotBlank() &&
+                    connection.getString("ownership_type") == body.getString("ownership_type"))
+                "Kraken · " + connection.getString("status")
+            }
+            else -> error("Dedicated enrollment required")
+        }
     }
 
     suspend fun watchlists(token: String): List<Watchlist> {
@@ -296,7 +325,7 @@ internal class ChaseApi {
                 item.text("account_status"), item.optDoubleOrNull("daily_drawdown_limit"),
                 item.optDoubleOrNull("daily_drawdown_remaining"), sync,
                 item.text("currency"), item.text("account_id"), item.text("display_name"),
-                item.text("provider_account_name"), item.optBoolean("is_active", true),
+                item.text("provider_account_name"), item.optBoolean("is_active", false),
                 item.text("participation_state"), item.text("source_mode"), item.text("account_mode"),
                 item.text("ownership_type"), item.text("funding_type"), item.optBoolean("stale") || (state != null && !current),
                 item.text("last_manual_update_at"), item.text("broker_connection_id"),
@@ -414,7 +443,7 @@ internal class ChaseApi {
         val body = JSONObject().put("account_key", row.id).put("broker", row.broker).put("symbol", symbol)
             .put("account_balance", row.balance).put("account_equity", equity).put("buying_power", row.buyingPower)
             .put("side", side).put("entry_price", entry).put("stop_price", stop)
-            .put("pdt_sensitive", false).put("prop_firm", false)
+            .put("pdt_sensitive", false).put("prop_firm", row.isFunded())
         val response = JSONObject(request("/position-size/recommend", token, "POST", body.toString()))
         check(response.optBoolean("success"))
         val result = response.getJSONObject("position_size")
@@ -604,12 +633,6 @@ internal data class CalendarFill(val symbol: String, val side: String, val execu
     val quantity: String?, val price: String?, val currency: String?, val commission: String?, val fees: String?)
 internal fun reportedAmount(value: String?, currency: String?) =
     if (value == null || currency.isNullOrBlank()) "Unavailable" else "$value $currency"
-internal data class Account(val broker: String, val nativeId: String, val name: String?, val equity: Double?,
-    val group: String, val stale: Boolean, val connected: Boolean, val riskTone: String,
-    val availableFunds: Double?, val buyingPower: Double?)
-internal data class Portfolio(val equity: Double?, val cash: Double?, val dailyPnl: Double?,
-    val summary: String, val accounts: List<Account>, val tone: String,
-    val warnings: List<String>, val actions: List<String>)
 internal data class Watchlist(val id: String, val title: String, val symbols: List<String>)
 internal data class BrokerAccount(val id: String, val broker: String, val name: String, val status: String,
     val dataState: String, val canonicalId: String?, val equity: Double?, val accountType: String?,
