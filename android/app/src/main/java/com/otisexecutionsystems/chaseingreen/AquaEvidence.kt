@@ -1,0 +1,154 @@
+package com.otisexecutionsystems.chaseingreen
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import java.time.Instant
+import java.time.Duration
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.UUID
+import kotlinx.coroutines.delay
+import org.json.JSONObject
+
+internal fun instantOf(value: String?) = value?.let { runCatching { Instant.parse(it) }.getOrNull() }
+private fun validId(value: String?) = value != null && runCatching {
+    UUID.fromString(value).toString().equals(value, true)
+}.getOrDefault(false)
+
+internal fun BrokerAccount.aquaEligible(subject: String?) =
+    !subject.isNullOrBlank() && owner == subject && RoomBroker.AQUA.matches(broker) &&
+    isActive && accountStatus == "active" && status == "connected" && sourceMode == "broker_confirmed" &&
+    connectionMode == "official_trader_api" && (participation ?: "active") == "active" &&
+    validId(id) && id.equals(canonicalId, true) && validId(connectionId) && !number.isNullOrBlank() &&
+    !currency.isNullOrBlank()
+
+internal data class AquaItem(val id: String, val title: String, val volume: Double?, val stop: Double?, val target: Double?)
+internal data class Limits(val at: Instant, val expiry: Instant, val reset: Instant?, val currency: String,
+    val rule: String, val total: Double, val allowance: Double?, val exempt: Boolean,
+    val daily: Double?, val dailyAllowance: Double?, val nearest: Double?, val target: Double?, val initial: Double?) {
+    fun current(snapshot: Instant, code: String?, now: Instant) = at == snapshot && currency == code &&
+        at <= now && now < expiry && rule in listOf("STATIC","TRAILING") &&
+        now < at.plusSeconds(if (rule == "TRAILING") 20 else 120) && total.isFinite() &&
+        (if (exempt) daily == null && reset == null else daily?.isFinite() == true && reset != null && now < reset)
+}
+
+internal data class AquaSnapshot(val key: AccountKey, val observed: Instant, val currency: String,
+    val balance: Double, val equity: Double, val positions: List<AquaItem>, val orders: List<AquaItem>,
+    val limits: Limits?) {
+    fun current(row: BrokerAccount, owner: String?, now: Instant): Boolean =
+        row.aquaEligible(owner) && key == row.key() && row.currency == currency &&
+        observed <= now && now < observed.plusSeconds(120) &&
+        (instantOf(row.snapshotAt)?.let { observed >= it } ?: true)
+}
+
+private fun JSONObject.amount(key: String) = optDouble(key).takeIf { it.isFinite() }
+internal fun JSONObject.limits(): Limits? {
+    val cap = optJSONObject("account_capacity") ?: return null
+    return with(cap) {
+        val reset = if (isNull("reset_at")) null else instantOf(optString("reset_at")) ?: return null
+        if (optBoolean("daily_exempt") && !isNull("daily_left")) return null
+        Limits(instantOf(optString("observed_at")) ?: return null, instantOf(optString("expires_at")) ?: return null,
+            reset, optString("currency"), optString("rule"), amount("total_left") ?: return null,
+            amount("total_allowance"), optBoolean("daily_exempt"), amount("daily_left"),
+            amount("daily_allowance"), amount("nearest_floor_distance"), amount("target_balance"), amount("initial_balance"))
+    }
+}
+
+internal fun completeItems(ids: List<String>, state: String) = ids.size <= 750 &&
+    state == (if (ids.isEmpty()) "CONFIRMED_EMPTY" else "CURRENT") &&
+    ids.none { it.isBlank() } && ids.distinct().size == ids.size
+
+private fun JSONObject.items(name: String): List<AquaItem> {
+    val array = getJSONArray(name)
+    require(array.length() <= 750)
+    val result = List(array.length()) { index ->
+        val item = array.getJSONObject(index)
+        val label = listOf("symbol","side","type").mapNotNull { item.opt(it) as? String }.joinToString(" · ")
+        AquaItem(item.get("id") as String, label.ifBlank { "Instrument unverified" }, item.amount("volume"),
+            item.amount("slPrice"), item.amount("tpPrice"))
+    }
+    require(completeItems(result.map { it.id }, getString(name + "_state")))
+    return result
+}
+
+internal fun decodeAqua(json: JSONObject, row: BrokerAccount, subject: String): AquaSnapshot = with(json) {
+    require(row.aquaEligible(subject) && get("success") == true && get("execution_authorized") == false)
+    require(getString("provider") == "match_trader" && getString("broker") == "aqua_funded")
+    require(getString("account_id") == row.number && getString("canonical_account_id").equals(row.id, true) &&
+        getString("connection_id").equals(row.connectionId, true))
+    val bindings = getJSONArray("accounts")
+    require(bindings.length() == 1)
+    val binding = bindings.getJSONObject(0)
+    val positions = items("positions")
+    require(binding.getString("account_uuid").equals(row.id, true) && binding.getString("account_id") == row.number &&
+        binding.get("available") == true && binding.getInt("count") == positions.size)
+    val read = AquaSnapshot(row.key(), Instant.parse(getString("observed_at")), getString("currency"),
+        getDouble("balance"), getDouble("equity"), positions, items("pending_orders"), limits())
+    require(read.balance.isFinite() && read.equity.isFinite() && read.current(row, subject, Instant.now()))
+    read
+}
+
+private val dateFormat = DateTimeFormatter.ofPattern("MMM d, yyyy · HH:mm:ss z").withZone(ZoneId.systemDefault())
+
+@Composable
+internal fun AquaEvidence(model: ChaseModel, account: BrokerAccount) {
+    val key = account.key()
+    var now by remember(key) { mutableStateOf(Instant.now()) }
+    LaunchedEffect(key) {
+        while (true) { now = Instant.now(); delay(1000) }
+    }
+    val direct = model.aquaReads[key]?.takeIf { it.current(account, model.customer?.userId, now) }
+    val accent = RoomBroker.AQUA.accent
+    val currency = account.currency
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(roomAccountLabel(account), color = accent)
+        Text(model.aquaMessages[key] ?: "Select an eligible connected account for a broker read.")
+        TextButton(enabled = model.reading == null && account.aquaEligible(model.customer?.userId),
+            onClick = { model.readAqua(account, true) }) { Text("Refresh selected account", color = accent) }
+        if (direct != null) {
+            Text("Broker read · " + dateFormat.format(direct.observed), color = accent)
+            Text("Balance  " + accountMoney(direct.balance, currency))
+            Text("Equity  " + accountMoney(direct.equity, currency))
+            listOf("Open positions" to direct.positions, "Pending orders" to direct.orders).forEach { (title, rows) ->
+                Text(title + " · " + rows.size, color = accent)
+                rows.forEach { item ->
+                    Text(item.title)
+                    item.volume?.let { Text("Volume  $it") }
+                    Text("Stop price  " + (item.stop?.takeIf { it > 0 } ?: "Unconfirmed"))
+                    Text("Take profit  " + (item.target?.takeIf { it > 0 } ?: "Unconfirmed"))
+                }
+            }
+            Text("Reported stop prices alone cannot confirm protection.")
+        } else {
+            Text("No current direct broker read", color = Color(0xFFFF9E38))
+            Text("Roster observation · " + (account.snapshotAt ?: account.lastSync ?: "Unavailable"))
+            Text("Retained positions · " + (account.positionsCount ?: "Unconfirmed"))
+            Text("Retained pending orders · " + (account.pendingOrders ?: "Unconfirmed"))
+        }
+        val observed = direct?.observed ?: instantOf(account.snapshotAt)
+        val limits = if (direct != null) direct.limits else account.limits?.takeIf { !account.stale }
+        if (observed != null && limits?.current(observed, currency, now) == true) {
+            Text("Account capacity · " + limits.rule, color = accent)
+            listOf(Triple("Total", limits.total, limits.allowance), Triple("Daily", limits.daily, limits.dailyAllowance))
+                .forEach { (label, left, allowance) ->
+                    if (left != null) {
+                        Text("$label remaining  " + accountMoney(left, currency))
+                        if (allowance != null && allowance > 0 && (left / allowance).isFinite()) {
+                            val used = (1 - left / allowance).coerceAtLeast(0.0)
+                            LinearProgressIndicator(progress = { used.coerceAtMost(1.0).toFloat() }, modifier = Modifier.fillMaxWidth(), color = accent)
+                            Text("%.1f%% utilized".format(used * 100))
+                        }
+                    }
+                }
+            if (limits.exempt) Text("Daily limit exempt")
+            limits.initial?.let { Text("Initial balance  " + accountMoney(it, currency)) }
+            limits.target?.let { Text("Target balance  " + accountMoney(it, currency)) }
+            limits.nearest?.let { Text("Nearest floor  " + accountMoney(it, currency)) }
+            limits.reset?.let { Text("Reset  " + dateFormat.format(it)) }
+        } else Text("Current account capacity unavailable", color = Color(0xFFFF9E38))
+    }
+}

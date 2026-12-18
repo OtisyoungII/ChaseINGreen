@@ -158,6 +158,15 @@ internal class ChaseApi {
         }
     }
 
+    suspend fun readAqua(token: String, row: BrokerAccount, subject: String): AquaSnapshot {
+        val claims = JSONObject(String(Base64.decode(token.split(".")[1], Base64.URL_SAFE or Base64.NO_WRAP)))
+        require(tokenAudienceMatches(token) && claims.getString("sub") == subject && row.aquaEligible(subject))
+        val body = JSONObject().put("broker", "Aqua Funding").put("account_id", row.number)
+            .put("canonical_account_id", row.id).put("connection_id", row.connectionId)
+            .put("symbols", JSONArray()).put("include_empty_accounts", false)
+        return decodeAqua(JSONObject(request("/match-trader/positions", token, "POST", body.toString())), row, subject)
+    }
+
     suspend fun addManual(token: String, id: String, broker: String, label: String, balance: Double) {
         require(broker.isNotBlank() && label.isNotBlank() && balance.isFinite())
         val body = JSONObject().put("creation_id", id).put("broker", broker.trim())
@@ -180,7 +189,10 @@ internal class ChaseApi {
             val sync = item.text("last_successful_sync") ?: state?.text("snapshot_received_at")
             val current = freshBrokerSnapshot(sync, state?.optDoubleOrNull("snapshot_max_age_seconds"),
                 state?.optBoolean("snapshot_fresh") == true, item.optBoolean("stale"))
-            val capacity = state?.optJSONObject("account_capacity")?.takeIf { current }
+            val capacity = state?.optJSONObject("account_capacity")?.takeIf {
+                val stamp = instantOf(state.text("snapshot_received_at"))
+                current && stamp != null && state.limits()?.current(stamp, item.text("currency"), java.time.Instant.now()) == true
+            }
             val count = state?.optDoubleOrNull("current_holding_count")?.takeIf {
                 current && state.optBoolean("membership_complete") && it >= 0 && it % 1 == 0.0
             } ?: item.optDoubleOrNull("positions_count")?.takeIf { it >= 0 && it % 1 == 0.0 }
@@ -203,7 +215,9 @@ internal class ChaseApi {
                 state?.optDoubleOrNull("pending_orders_count")?.takeIf {
                     current && state.optBoolean("pending_orders_complete") && it >= 0 && it % 1 == 0.0
                 }?.toInt(), item.optDoubleOrNull("broker_reported_equity")?.takeIf { current },
-                item.optDoubleOrNull("buying_power"))
+                item.optDoubleOrNull("buying_power"), item.text("user_id"), item.text("account_number"),
+                state?.text("snapshot_received_at"), state?.limits(), item.text("workspace_state"),
+                item.text("verified_identity_key"))
         }
     }
 
@@ -508,7 +522,9 @@ internal data class BrokerAccount(val id: String, val broker: String, val name: 
     val ownershipType: String? = null, val fundingType: String? = null, val stale: Boolean = false,
     val lastManualUpdate: String? = null, val connectionId: String? = null, val positionsCount: Int? = null,
     val connectionMode: String? = null, val balance: Double? = null, val cash: Double? = null, val snapshotValue: Double? = null, val pendingOrders: Int? = null,
-    val reportedEquity: Double? = null, val buyingPower: Double? = null)
+    val reportedEquity: Double? = null, val buyingPower: Double? = null,
+    val owner: String? = null, val number: String? = null, val snapshotAt: String? = null,
+    val limits: Limits? = null, val workspace: String? = null, val verifiedKey: String? = null)
 internal data class OpenTrade(val id: String, val symbol: String, val direction: String, val quantity: Double?,
     val account: String?, val unrealizedPnl: Double?, val freshness: String?,
     val markedAt: String?, val brokerConfirmed: Boolean, val currency: String?, val provider: String,

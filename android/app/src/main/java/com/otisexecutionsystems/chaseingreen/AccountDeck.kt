@@ -20,12 +20,12 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 
 internal data class AccountKey(val id: String, val broker: String, val connection: String?,
-                               val canonical: String?, val native: String?)
-internal fun BrokerAccount.key() = AccountKey(id, broker, connectionId, canonicalId, accountId)
+                               val canonical: String?, val native: String?, val number: String? = null)
+internal fun BrokerAccount.key() = AccountKey(id, broker, connectionId, canonicalId, accountId, number)
 
 private val excluded = Regex("(^|[^a-z])(inactive|failed|failure|disconnected|historical|archived|deleted|revoked|closed|expired|disabled|ignored|suspended|blocked|terminated|breached|unlinked|deactivated|offline|error|unavailable)([^a-z]|$)")
 internal fun BrokerAccount.inWorkspace(): Boolean = id.isNotBlank() && isActive &&
-    participation?.lowercase() !in setOf("ignored", "available") &&
+    participation?.lowercase() != "ignored" &&
     listOfNotNull(accountStatus, status, dataState).none {
         excluded.containsMatchIn(it.lowercase()) || it.lowercase().replace('_', ' ') == "not connected"
     }
@@ -33,6 +33,25 @@ internal fun BrokerAccount.inWorkspace(): Boolean = id.isNotBlank() && isActive 
 internal fun accountPages(rows: List<BrokerAccount>, history: Boolean): List<BrokerAccount> {
     val counts = rows.groupingBy { it.id }.eachCount()
     return rows.filter { it.id.isNotBlank() && counts[it.id] == 1 && it.inWorkspace() != history }
+}
+
+internal enum class RoomFilter { Active, Archived, All }
+
+internal fun filterRoom(rows: List<BrokerAccount>, filter: RoomFilter): List<BrokerAccount> {
+    val unique = rows.filter { it.id.isNotBlank() }.distinctBy { it.verifiedKey?.let { key -> "verified:$key" } ?: "id:" + it.id }
+    return unique.filter { row ->
+        val archived = !row.isActive || row.participation == "ignored" ||
+            row.accountStatus?.lowercase() in setOf("archived","closed","expired","deleted","revoked","disabled",
+                "failed","terminated","inactive","historical","breached")
+        val connected = row.workspace !in setOf("UNRESOLVED","UNAVAILABLE") &&
+            (row.connectionId != null || row.workspace == "BOUND")
+        when (filter) {
+            RoomFilter.Active -> !archived && row.inWorkspace() &&
+                (connected || row.sourceMode == "manual" || (row.sourceMode == null && row.lastManualUpdate != null))
+            RoomFilter.Archived -> archived
+            RoomFilter.All -> true
+        }
+    }
 }
 
 internal fun resolveSelection(rows: List<BrokerAccount>, key: AccountKey?) =
@@ -81,7 +100,7 @@ internal fun AccountDeck(rows: List<BrokerAccount>, selected: AccountKey?, onPic
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(safeAccountLabel(a.displayName ?: a.name), Modifier.weight(1f), fontWeight = FontWeight.Bold,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    val suffix = a.accountId?.takeUnless { it.startsWith("manual:") }?.takeIf { it.length > 4 }
+                    val suffix = (a.number ?: a.accountId)?.takeUnless { it.startsWith("manual:") }?.takeIf { it.length > 4 }
                     Text(if (suffix != null) "••••" + suffix.takeLast(4) else "Ref · " + a.id.takeLast(6),
                         color = Color.LightGray, fontSize = 12.sp)
                 }

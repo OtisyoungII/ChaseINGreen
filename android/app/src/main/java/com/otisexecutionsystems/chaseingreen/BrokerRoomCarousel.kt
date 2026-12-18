@@ -18,6 +18,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.semantics.*
 import androidx.activity.compose.BackHandler
 import kotlin.math.abs
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -144,6 +147,15 @@ internal fun BrokerRoomCarousel(model: ChaseModel, navigate: (ChaseDestination) 
         it.matches(model.selectedBroker?.broker.orEmpty())
     }.coerceAtLeast(0)) }
     var expanded by rememberSaveable(owner) { mutableStateOf(false) }
+    val lifecycle = (context as androidx.activity.ComponentActivity).lifecycle
+    LaunchedEffect(owner, lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (true) {
+                delay(30_000)
+                if (!model.busy && model.accountsDue()) model.refresh(3)
+            }
+        }
+    }
     val selected = Math.floorMod(turn, rooms.size)
     val broker = rooms[selected]
     val color = broker.accent
@@ -183,7 +195,10 @@ internal fun BrokerRoomCarousel(model: ChaseModel, navigate: (ChaseDestination) 
                     val offset = Math.floorMod(index - selected + 2, 4) - 2
                     val inside = expanded && front
                     val shape = RoundedCornerShape(25.dp)
-                    val entries = roomAccounts(model.brokers.orEmpty(), room, false)
+                    var filter by remember { mutableStateOf(RoomFilter.Active) }
+                    var reviewKey by remember { mutableStateOf<AccountKey?>(null) }
+                    val roster = model.brokers.orEmpty().filter { room.matches(it.broker) }
+                    val entries = filterRoom(roster, if (inside) filter else RoomFilter.Active)
                     val scroll = rememberScrollState()
                     LaunchedEffect(inside) { scroll.scrollTo(0) }
                     Column(Modifier.zIndex(if (front) 5f else 1f)
@@ -243,21 +258,56 @@ internal fun BrokerRoomCarousel(model: ChaseModel, navigate: (ChaseDestination) 
                             TextButton(onClick = { navigate(ChaseDestination.BROKERS) }) { Text("Broker Accounts ›", color = room.accent) }
                             var selectedGroup by remember { mutableStateOf("All groups") }
                             val visible = groupRoomAccounts(entries, groups, selectedGroup)
-                            val account = resolveSelection(visible, model.selectedBroker)
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                RoomFilter.entries.forEach { value ->
+                                    FilterChip(filter == value, { filter = value; reviewKey = null }, { Text(value.name) })
+                                }
+                            }
+                            val chosen = reviewKey ?: model.selectedBroker?.takeIf { room.matches(it.broker) }
+                            val account = resolveSelection(visible, chosen)
                             if (groups.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState())) {
                                 (listOf("All groups") + groups.values.distinct().sorted()).forEach { name ->
                                     FilterChip(selectedGroup == name, { selectedGroup = name }, { Text(name) })
                                 }
                             }
-                            AccountDeck(visible, model.selectedBroker?.takeIf { room.matches(it.broker) }, model::selectBroker)
+                            AccountDeck(visible, chosen) { choice ->
+                                val active = resolveSelection(filterRoom(roster, RoomFilter.Active), choice)
+                                if (active != null) { reviewKey = null; model.selectBroker(choice) }
+                                else reviewKey = choice
+                            }
                             if (account != null) {
-                                AccountRoomDetail(account, room, model.scopedTrades())
-                                Text("Pending orders · " + (account.pendingOrders?.toString() ?: "Unconfirmed"), color = room.accent)
-                                Button(enabled = !model.busy, onClick = { navigate(ChaseDestination.NEW_TRADE) }) { Text("New Trade") }
+                                val active = resolveSelection(filterRoom(roster, RoomFilter.Active), account.key()) != null &&
+                                    model.selectedBroker == account.key()
+                                if (room == RoomBroker.AQUA && active && account.sourceMode != "manual") {
+                                    LaunchedEffect(account.key(), account.status, account.participation, model.reading) {
+                                        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                                            while (true) {
+                                                if (model.reading == null) model.readAqua(account)
+                                                delay(30_000)
+                                            }
+                                        }
+                                    }
+                                    AquaEvidence(model, account)
+                                } else {
+                                    AccountRoomDetail(account, room, if (active) model.scopedTrades() else emptyList())
+                                    Text("Pending orders · " + (account.pendingOrders?.toString() ?: "Unconfirmed"), color = room.accent)
+                                }
+                                if (active) Button(enabled = !model.busy, onClick = { navigate(ChaseDestination.NEW_TRADE) }) { Text("New Trade") }
                                 TextButton(enabled = !model.busy, onClick = {
                                     model.setCalendarScope(account.id)
                                     navigate(ChaseDestination.CALENDAR)
                                 }) { Text("History · Trading Calendar", color = room.accent) }
+                                var confirmArchive by remember(account.key()) { mutableStateOf(false) }
+                                val restore = account.participation == "ignored"
+                                val action = if (restore) "Restore to workspace" else "Archive from workspace"
+                                TextButton(onClick = { confirmArchive = true }, enabled = !model.busy) { Text(action) }
+                                if (confirmArchive) AlertDialog(onDismissRequest = { confirmArchive = false },
+                                    title = { Text(action) }, text = { Text(roomAccountLabel(account)) },
+                                    dismissButton = { TextButton(onClick = { confirmArchive = false }) { Text("Cancel") } },
+                                    confirmButton = { TextButton(onClick = {
+                                        confirmArchive = false
+                                        model.updateBroker { api, token -> api.participation(token, account.id, if (restore) "available" else "ignored") }
+                                    }) { Text(action) } })
                                 var draft by remember(account.id) { mutableStateOf(groups[account.id].orEmpty()) }
                                 OutlinedTextField(draft, { draft = it.take(80) }, label = { Text("Workspace group") })
                                 TextButton(onClick = {

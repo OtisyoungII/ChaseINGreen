@@ -331,6 +331,61 @@ internal class ChaseModel(application: Application) : AndroidViewModel(applicati
         portfolio = api.portfolio(token)
     }
 
+    val aquaReads = mutableStateMapOf<AccountKey, AquaSnapshot>()
+    val aquaMessages = mutableStateMapOf<AccountKey, String>()
+    private val retryAt = mutableMapOf<AccountKey, Long>()
+    var reading by mutableStateOf<AccountKey?>(null)
+        private set
+    private var roomJob: Job? = null
+
+    fun readAqua(row: BrokerAccount, explicit: Boolean = false) {
+        val key = row.key()
+        val owner = customer?.userId ?: return
+        if (selectedBroker != key || !ChaseAccessPolicy.brokerRoom(customer) || !row.aquaEligible(owner) ||
+            resolveSelection(brokers.orEmpty(), key) == null || reading != null) return
+        val wait = (retryAt[key] ?: 0) - elapsed()
+        if (wait > 0) {
+            if (explicit) aquaMessages[key] = "Next read available in " + (wait / 1000 + 1) + " seconds."
+            return
+        }
+        reading = key
+        aquaMessages[key] = "Reading selected account…"
+        roomJob = viewModelScope.launch {
+            val start = elapsed()
+            var success = false
+            try {
+                val token = credentials?.awaitCredentials()?.accessToken ?: throw Unauthorized()
+                val read = withContext(Dispatchers.IO) { api.readAqua(token, row, owner) }
+                val current = resolveSelection(brokers.orEmpty(), key) ?: return@launch
+                if (customer?.userId != owner || !ChaseAccessPolicy.brokerRoom(customer) ||
+                    !read.current(current, owner, Instant.now())) return@launch
+                aquaReads.keys.toList().forEach { old ->
+                    if (aquaReads[old]?.observed?.plusSeconds(120)?.isAfter(Instant.now()) != true) aquaReads.remove(old)
+                }
+                if (aquaReads.size >= 8) aquaReads.clear()
+                aquaReads[key] = read
+                aquaMessages[key] = "Read-only broker snapshot received."
+                metric("aqua_verified", start)
+                success = true
+            } catch (ex: CancellationException) { throw ex }
+            catch (ex: Exception) {
+                val reason = when (ex) {
+                    is ApiStatus -> "HTTP " + ex.code
+                    is AccessDenied -> "access denied"
+                    is Unauthorized -> "session expired"
+                    is IllegalArgumentException -> "identity or freshness mismatch"
+                    else -> "read unavailable"
+                }
+                if (customer?.userId == owner) aquaMessages[key] = "Broker read failed · " + reason
+            } finally {
+                if (customer?.userId == owner && reading == key) {
+                    retryAt[key] = elapsed() + if (success) 90_000 else 120_000
+                    reading = null
+                }
+            }
+        }
+    }
+
     private var scans = emptyList<List<ScanRow>>()
     var recentPage by mutableStateOf<ObservationPage?>(null)
         private set
@@ -583,6 +638,11 @@ internal class ChaseModel(application: Application) : AndroidViewModel(applicati
     }
 
     private fun clear() {
+        roomJob?.cancel()
+        reading = null
+        retryAt.clear()
+        aquaMessages.clear()
+        aquaReads.clear()
         calendarAllHistory = false
         scans = emptyList()
         recentPage = null
