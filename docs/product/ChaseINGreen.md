@@ -67,6 +67,12 @@ Never add account balances across funding types. Keep reported equity, buying po
 - Build 12 at 02feb520055debbad8be8424462066a0cb52db65 decoded rosters and positions off the UI thread. Debug cold 3429 ms, warm 429 ms, restored session 1456 ms, home second frame 1293 ms, account response 8934 ms and complete dashboard 9765 ms. A separate local release APK signed for the existing test installation measured 1020 ms cold and 223 ms warm. The device had previously undergone an ART compilation experiment. These measurements are single runs.
 - Build 12 verified Trade Home to the selected funded Aqua record, two distinct timestamps, order information and account controls. Capacity unavailable. Kraken Personal and Business returned error and stayed out of Active. IBKR had stale data. Robinhood Crypto lacked a known observation time. Rotation had 4 janky frames in 53 on the first release sample. Kraken entry had 18 in 35. No customer record, connection, order or subscription was changed.
 
+### Android 0.13.0-internal (13)
+
+Source 955df12ef17b4b3943a74a360e1b2cd521d2c749. Motorola local release APK SHA-256 C91C47F3E75D2EA30632BFA633BA8C0A1EC1C6B67384EC8E4F10513661B10C4F. Signed with the existing local debug certificate for in-place testing only. Assembly, release lint and 51 unit tests passed separately from device testing.
+
+The Moto G Play retained its privileged session. Cold launch took 1199 ms and warm recreation took 208 ms. A rotation had 2 janky frames of 52. Kraken entry had 10 of 32. Historical review opened one record, then collapsed on swipe. The Aqua card changed from a stale December 13 roster observation to the selected account's verified December 18 22:09:48 UTC read. Capacity remained unavailable. No simultaneous iPhone observation was available. Retest entry smoothness and all ordinary customer journeys before distribution.
+
 Distribution remains on hold. Confirm ordinary customer access and store entitlement, new connection workflows, Apple comparisons, data freshness, trading and founder acceptance. Android can inspect saved connections for each broker. New IBKR bridge approval and Robinhood key pairing remain incomplete on Android. Aqua and Kraken form submissions require authorized test credentials and have not been exercised.
 
 ## Coordinated broker recovery · pending physical acceptance
