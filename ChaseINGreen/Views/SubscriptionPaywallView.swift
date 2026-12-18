@@ -30,11 +30,21 @@ struct SubscriptionPaywallView: View {
         return AuthSessionCoordinator.shared.sessionGeneration
     }
 
-    private var mayPurchase: Bool {
-        verifiedAccountGeneration == AuthSessionCoordinator.shared.sessionGeneration
-            && !subscriptions.awaitingDelivery && !subscriptions.purchasePending && !subscriptions.hasConflictingPurchaseEvidence
-            && account.mayPurchase(contextReady: subscriptions.purchaseContextReady, localGold: subscriptions.hasGold)
+    private var purchaseBlocker: String? {
+        account.purchaseBlocker(
+            signedIn: accessToken?.isEmpty == false,
+            currentSession: verifiedAccountGeneration == AuthSessionCoordinator.shared.sessionGeneration,
+            checking: isCheckingAccount,
+            purchasing: processingProductID != nil || subscriptions.isPurchasing,
+            restoring: subscriptions.isRestoring,
+            pending: subscriptions.purchasePending,
+            awaitingDelivery: subscriptions.awaitingDelivery,
+            conflictingEvidence: subscriptions.hasConflictingPurchaseEvidence,
+            contextReady: subscriptions.purchaseContextReady,
+            localGold: subscriptions.hasGold) ?? subscriptions.enrollmentNotice
     }
+
+    private var mayPurchase: Bool { purchaseBlocker == nil }
 
     var body: some View {
         NavigationStack {
@@ -116,7 +126,7 @@ struct SubscriptionPaywallView: View {
                 .foregroundStyle(AppTheme.secondaryText)
                 .multilineTextAlignment(.center)
 
-            if !account.current || !subscriptions.purchaseContextReady || subscriptions.awaitingDelivery
+            if !account.current || !subscriptions.purchaseContextReady || subscriptions.enrollmentNotice != nil || subscriptions.awaitingDelivery
                 || subscriptions.canRetryEntitlementVerification {
                 Button(subscriptions.awaitingDelivery || subscriptions.canRetryEntitlementVerification
                        ? "Retry Verification" : "Retry Account Verification") {
@@ -304,7 +314,14 @@ struct SubscriptionPaywallView: View {
             .buttonStyle(.plain)
             .background(mayPurchase || processingProductID == product.id ? AppTheme.gold : AppTheme.softGold)
             .clipShape(RoundedRectangle(cornerRadius: 14))
-            .disabled(!mayPurchase || isCheckingAccount || processingProductID != nil || subscriptions.isPurchasing || subscriptions.isRestoring)
+            .disabled(!mayPurchase)
+            if let purchaseBlocker {
+                Text(purchaseBlocker)
+                    .font(.caption)
+                    .foregroundStyle(AppTheme.secondaryText)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityLabel("Purchase unavailable: " + purchaseBlocker)
+            }
         }
         .padding()
         .background(AppTheme.cardBlack)
@@ -356,7 +373,7 @@ struct SubscriptionPaywallView: View {
         isCheckingAccount = true
         defer { isCheckingAccount = false }
         let generation = AuthSessionCoordinator.shared.sessionGeneration
-        await subscriptions.syncEntitlementsWithServer(accessToken: accessToken, readinessOnly: readinessOnly)
+        await subscriptions.syncEntitlementsWithServer(accessToken: accessToken, readinessOnly: readinessOnly, explicitRetry: !readinessOnly)
         guard !Task.isCancelled, AuthSessionCoordinator.shared.isCurrentSession(generation) else { return }
         await loadServerPlan()
     }

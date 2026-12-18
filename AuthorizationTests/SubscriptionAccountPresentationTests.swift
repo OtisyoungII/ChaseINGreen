@@ -2,6 +2,31 @@ import XCTest
 @testable import ChaseINGreenAuthorization
 
 final class SubscriptionAccountPresentationTests: XCTestCase {
+    func testEveryPurchaseGateExplainsWhyWithoutEnablingPurchase() throws {
+        var p = SubscriptionAccountPresentation()
+        try p.accept(plan: "free", gold: false, admin: false, secret: false, banned: false)
+        func reason(_ blocked: String? = nil) -> String? {
+            p.purchaseBlocker(signedIn: blocked != "signedIn", currentSession: blocked != "session",
+                checking: blocked == "checking", purchasing: blocked == "purchasing",
+                restoring: blocked == "restoring", pending: blocked == "pending",
+                awaitingDelivery: blocked == "delivery", conflictingEvidence: blocked == "conflict",
+                contextReady: blocked != "context", localGold: blocked == "localGold")
+        }
+        // Both products use the identical ordinary Free policy, with no Admin/test allowlist.
+        for _ in AppleSubscriptionContract.productIDs { XCTAssertNil(reason()) }
+        for gate in ["signedIn", "session", "checking", "purchasing", "restoring", "pending", "delivery", "conflict", "context", "localGold"] {
+            XCTAssertFalse(try XCTUnwrap(reason(gate)).isEmpty, gate)
+        }
+        p.fail()
+        XCTAssertNotNil(reason())
+        try p.accept(plan: "gold", gold: true, admin: false, secret: false, banned: false)
+        XCTAssertTrue(try XCTUnwrap(reason()).contains("already active"))
+        try p.accept(plan: "free", gold: false, admin: false, secret: false, banned: true)
+        XCTAssertTrue(try XCTUnwrap(reason()).contains("restricted"))
+        try p.accept(plan: "admin", gold: true, admin: true, secret: true, banned: false)
+        XCTAssertTrue(try XCTUnwrap(reason()).contains("Internal"))
+    }
+
     func testLoadingAndFailureNeverManufactureFree() {
         var p = SubscriptionAccountPresentation()
         XCTAssertEqual(p.title, "Current Plan: Checking…")

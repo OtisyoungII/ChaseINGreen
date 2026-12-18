@@ -2,6 +2,35 @@ import XCTest
 @testable import ChaseINGreenAuthorization
 
 final class AppleEntitlementPolicyTests: XCTestCase {
+    func testRejectedTransactionDoesNotLoopOrInviteDuplicatePurchase() {
+        var backoff = SubscriptionReconciliationBackoff()
+        let now = Date(timeIntervalSince1970: 1000)
+        let key = "owner-generation:Sandbox:transaction"
+        backoff.rejected(key: key, now: now)
+        for seconds in [0.0, 3, 15, 60, 899] {
+            XCTAssertFalse(backoff.shouldAttempt(key: key, explicitRetry: false, now: now.addingTimeInterval(seconds)))
+        }
+        XCTAssertTrue(backoff.shouldAttempt(key: key, explicitRetry: false, now: now.addingTimeInterval(900)))
+        XCTAssertTrue(backoff.shouldAttempt(key: key, explicitRetry: true, now: now))
+        XCTAssertTrue(backoff.shouldAttempt(key: "new-owner:Sandbox:transaction", explicitRetry: false, now: now))
+        XCTAssertTrue(backoff.shouldAttempt(key: "owner-generation:Production:new-transaction", explicitRetry: false, now: now))
+        backoff.clear()
+        XCTAssertTrue(backoff.shouldAttempt(key: key, explicitRetry: false, now: now))
+    }
+
+    func testSandboxEnrollmentIsAdvisoryAndNeverRestrictsProduction() throws {
+        let token = UUID()
+        for enrollment in [nil, true, false] as [Bool?] {
+            var json: [String: Any] = ["app_account_token": token.uuidString]
+            if let enrollment { json["sandbox_enrolled"] = enrollment }
+            let data = try JSONSerialization.data(withJSONObject: json)
+            let context = try JSONDecoder().decode(AppleSubscriptionContract.ContextResponse.self, from: data)
+            XCTAssertEqual(context.app_account_token, token)
+            XCTAssertNil(context.enrollmentNotice(verifiedSandbox: false))
+            XCTAssertEqual(context.enrollmentNotice(verifiedSandbox: true) != nil, enrollment == false)
+        }
+    }
+
     func testSandboxPolicyFailureIsVisibleAndDoesNotTriggerFastRetryOrDelivery() throws {
         let data = Data(#"{"success":false,"is_gold":false,"subscription":{"status":"rejected","environment":null,"reason_code":"sandbox_not_authorized"}}"#.utf8)
         let response = try JSONDecoder().decode(AppleSubscriptionContract.SyncResponse.self, from: data)
