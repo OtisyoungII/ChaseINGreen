@@ -33,3 +33,16 @@ final class SafeServerErrorResponseTests: XCTestCase {
         XCTAssertNil(response.upstreamStatus)
     }
 }
+
+extension SafeServerErrorResponseTests {
+    func testKrakenProviderStageUsesOnlyAllowlistedValues() throws {
+        for operation in ["BalanceEx", "private-input"] {
+            let raw = #"{"detail":{"sync_status":"PROVIDER_ERROR","message":"private-input","upstream":{"provider":"kraken","operation":"\#(operation)","status_code":429,"error_codes":["private-input"]}}}"#
+            let response = try JSONDecoder().decode(SafeServerErrorResponse.self, from: Data(raw.utf8))
+            XCTAssertEqual(response.reason, operation == "BalanceEx" ? operation : "unknown stage")
+            XCTAssertEqual(response.upstreamStatus, 429)
+            XCTAssertFalse((response.readableMessage ?? "").contains("private"))
+            XCTAssertFalse(response.diagnostic(httpStatus: 502).contains("private"))
+        }
+    }
+}

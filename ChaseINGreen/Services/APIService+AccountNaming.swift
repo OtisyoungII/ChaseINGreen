@@ -2,9 +2,10 @@ import Foundation
 
 extension APIService {
     func accountNamingAvailable(accessToken: String) async -> Bool {
-        guard let data = try? await sendRequest(path: "/openapi.json", method: "GET",
+        guard let data = try? await sendRequest(path: "/broker-accounts/naming/capability", method: "GET",
             accessToken: accessToken, label: "accountNamingCapability", timeoutInterval: 10) else { return false }
-        return AccountNamingCapability.supports(data)
+        struct Capability: Decodable { let enabled: Bool }
+        return (try? JSONDecoder().decode(Capability.self, from: data))?.enabled == true
     }
 
     func renameBrokerAccount(accountId: UUID, displayName: String, accessToken: String) async throws -> BrokerAccountResponse {

@@ -2,11 +2,11 @@ import XCTest
 @testable import ChaseINGreenAuthorization
 
 final class ManualPositionManagementTests: XCTestCase {
-    func testOnlyNonBannedAdmin() {
+    func testManualTicketUsesBrokerRoomAccess() {
         for role in ["free", "gold", "secret", "admin"] {
             for banned in [true, false] {
                 let profile = SessionCapabilityProfile(plan: role, isGold: role == "gold", isSecret: role == "secret", isAdmin: role == "admin", isBanned: banned)
-                XCTAssertEqual(ManualPositionManagementPolicy.permits(profile), role == "admin" && !banned)
+                XCTAssertEqual(ManualPositionManagementPolicy.permits(profile), role != "free" && !banned)
             }
         }
         XCTAssertFalse(ManualPositionManagementPolicy.permits(nil))

@@ -5,6 +5,7 @@
 //
 
 import Foundation
+import OSLog
 
 final class APIService {
     static let shared = APIService()
@@ -1301,6 +1302,12 @@ final class APIService {
 
         try checkExpectedSession()
         let url = try makeURL(path: path)
+        let mutation = method == "POST" && (
+            path == "/ibkr/manual/submit" || path == "/crypto-brokers/kraken/manual/confirm" ||
+            (path.hasPrefix("/crypto-brokers/robinhood/trade-proposals/") && path.hasSuffix("/confirm")) ||
+            (path.hasPrefix("/match-trader/manual-management/") && path.hasSuffix("/confirm")
+                && !path.contains("/authorization/")))
+        let span = mutation ? ExecutionRequestClock() : nil
         let registryRead = path.hasPrefix("/admin/auto-trader/account-registry")
             || path.hasPrefix("/admin/auto-trader/ross-picks")
             || path.hasPrefix("/opportunity-screener/market")
@@ -1319,10 +1326,14 @@ final class APIService {
         if path == "/pre-trade/context" || path == "/trade-opportunities/analyze" {
             request.setValue("2", forHTTPHeaderField: "X-CIG-Market-Evidence")
         }
-        let clientMetadata = await MainActor.run { ProductAnalytics.metadata() }
-        if let data = try? JSONSerialization.data(withJSONObject: clientMetadata),
-           let header = String(data: data, encoding: .utf8) {
-            request.setValue(header, forHTTPHeaderField: "X-CIG-Client")
+        if let span {
+            request.setValue(span.header, forHTTPHeaderField: "X-CIG-Execution")
+        } else {
+            let clientMetadata = await MainActor.run { ProductAnalytics.metadata() }
+            if let data = try? JSONSerialization.data(withJSONObject: clientMetadata),
+               let header = String(data: data, encoding: .utf8) {
+                request.setValue(header, forHTTPHeaderField: "X-CIG-Client")
+            }
         }
         request.timeoutInterval = timeoutInterval
         request.setValue("application/json", forHTTPHeaderField: "Accept")
@@ -1350,7 +1361,8 @@ final class APIService {
         do {
             try checkExpectedSession()
             var (data, response) = try await URLSession.shared.data(for: request)
-            if allowsAuthRefresh, let httpResponse = response as? HTTPURLResponse,
+            span?.received(response)
+            if !mutation, allowsAuthRefresh, let httpResponse = response as? HTTPURLResponse,
                AuthRequestRecoveryPolicy.shouldRetry(
                    statusCode: httpResponse.statusCode,
                    hasAuthenticatedRequest: requestToken != nil,
@@ -1698,5 +1710,22 @@ private struct TradeReviewAnalyzeRequest: Codable {
 private extension String {
     var urlEncoded: String {
         addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? self
+    }
+}
+
+
+/// Network receipt only. HTTP success does not imply a fill or a refreshed position.
+private struct ExecutionRequestClock {
+    let id = UUID().uuidString.lowercased()
+    let start = DispatchTime.now().uptimeNanoseconds
+    let utc = Int64(Date().timeIntervalSince1970 * 1000)
+    var header: String { "\(id),\(utc)" }
+
+    func received(_ response: URLResponse) {
+        let elapsed = DispatchTime.now().uptimeNanoseconds - start
+        let end = Int64(Date().timeIntervalSince1970 * 1000)
+        let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+        let logger = Logger(subsystem: "com.APLDEVO.ChaseINGreen", category: "Execution")
+        logger.info("request=\(id, privacy: .public) startUTCms=\(utc) receiptUTCms=\(end) elapsedNs=\(elapsed) http=\(code)")
     }
 }

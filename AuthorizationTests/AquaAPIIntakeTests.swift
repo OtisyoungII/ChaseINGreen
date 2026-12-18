@@ -41,3 +41,69 @@ final class AquaAPIIntakeTests: XCTestCase {
         }
     }
 }
+
+extension AquaAPIIntakeTests {
+    func testExplicitRetryRequiresRetainedCredential() throws {
+        for state in ["PROVIDER_AUTH_FAILED", "PERMISSION_FAILED"] {
+            XCTAssertTrue(try status(state).canRetry)
+            XCTAssertFalse(try status(state, retained: false).canRetry)
+        }
+        for state in ["VALIDATING", "DISCONNECTED", "EXPIRED", "IDENTITY_FAILED"] {
+            XCTAssertFalse(try status(state).canRetry)
+        }
+        XCTAssertFalse(try status("BOUND").verified)
+    }
+}
+
+extension AquaAPIIntakeTests {
+    func testLegacyFailureIsNeverSuccessful() {
+        XCTAssertTrue(AquaAPIIntake.failedStatus("HTTP 409: Official Aqua accounts require the account-specific Trader API read path; legacy reconnect is not applicable"))
+        XCTAssertTrue(AquaAPIIntake.failedStatus("Operation not confirmed"))
+        XCTAssertFalse(AquaAPIIntake.failedStatus("Kraken synchronized 409 holdings."))
+    }
+
+    func testProviderReceiptTimeAndCooldownWithoutInventingSuccess() throws {
+        let row = try JSONDecoder().decode(AquaAPIIntake.self, from: Data("""
+        {"intake_id":"00000000-0000-0000-0000-000000000002","state":"PROVIDER_AUTH_FAILED","updated_at":"2026-12-16T14:00:00Z","credential_retained":true,"observation_active":false,"trade_authorized":false,"capabilities":{"validation_diagnostic":{"timestamp":"2026-12-15T15:00:00Z","stage":"PROVIDER_READ","http_status":401},"retry_after_at":"2099-01-01T00:00:00Z"}}
+        """.utf8))
+        XCTAssertEqual(row.lastAttempt, "2026-12-15T15:00:00Z")
+        XCTAssertNil(row.lastSuccess)
+        XCTAssertTrue(row.retryBlocked)
+        XCTAssertTrue(row.verificationMessage.contains("401"))
+        XCTAssertNil(try status("PROVIDER_AUTH_FAILED").lastAttempt)
+    }
+}
+
+extension AquaAPIIntakeTests {
+    func testOnlyExactRetainedIntakeConfirmsPersistence() throws {
+        let row = try status("RECEIVED")
+        XCTAssertEqual(AquaAPIIntake.receipt(UUID(), rows: [row]), .absent)
+        XCTAssertEqual(AquaAPIIntake.receipt(row.id, rows: [row]), .saved)
+        XCTAssertEqual(AquaAPIIntake.receipt(row.id, rows: [row,row]), .conflict)
+        XCTAssertEqual(AquaAPIIntake.receipt(row.id, rows: [try status("BOUND")]), .conflict)
+        XCTAssertEqual(AquaAPIIntake.receipt(row.id, rows: [try status("DISCONNECTED")]), .inactive)
+        XCTAssertEqual(AquaAPIIntake.receipt(row.id, rows: [try status("RECEIVED", retained: false)]), .inactive)
+    }
+}
+
+extension AquaAPIIntakeTests {
+    func testOnlyConfirmedAccountReadDenialShowsDiscoveryGuidance() throws {
+        for (stage, resource, code, expected) in [
+            ("PROVIDER_READ", "account", 401, true),
+            ("PROVIDER_READ", "positions", 401, false),
+            ("LOCAL_CREDENTIAL", "account", 401, false),
+            ("PROVIDER_READ", "account", 403, false)
+        ] {
+            let data = Data("""
+            {"intake_id":"00000000-0000-0000-0000-000000000003","state":"PROVIDER_AUTH_FAILED",
+             "updated_at":"2026-12-17T17:40:18Z","credential_retained":true,"observation_active":false,
+             "trade_authorized":false,"capabilities":{"validation_diagnostic":{
+             "stage":"\(stage)","resource":"\(resource)","http_status":\(code)}}}
+            """.utf8)
+            let row = try JSONDecoder().decode(AquaAPIIntake.self, from: data)
+            XCTAssertEqual(row.verificationMessage.contains("before account discovery"), expected)
+            XCTAssertEqual(row.verificationMessage.contains("No account number"), expected)
+            XCTAssertFalse(row.verified)
+        }
+    }
+}

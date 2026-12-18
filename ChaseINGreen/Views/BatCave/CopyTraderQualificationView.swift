@@ -62,7 +62,7 @@ struct CopyTraderQualificationView: View {
     }
     var body: some View {
         Group {
-            if ManualPositionManagementPolicy.permits(session.capabilityProfile) {
+            if session.capabilityProfile?.canReviewCopyQualification == true {
                 Form {
                     Section("Copy Trader · local qualification") {
                         LabeledContent("Configuration", value: lifecycle)
@@ -222,7 +222,7 @@ struct CopyTraderQualificationView: View {
     }
     private func beginPreview(includeTicket: Bool) {
         invalidate()
-        guard rosterError == nil, ManualPositionManagementPolicy.permits(session.capabilityProfile), let master,
+        guard rosterError == nil, session.capabilityProfile?.canReviewCopyQualification == true, let master,
               !followers.contains(master) else { return }
         let selected = available.filter { $0.id == master || followers.contains($0.id) }
         guard selected.count == followers.count + 1 else { return }

@@ -38,7 +38,7 @@ extension OwnerDirectedNavigationTests {
         let chart = try source("MarketDetailView.swift")
         let ticket = try source("BatCave/NewTradeButton.swift")
         XCTAssertTrue(home.contains("Tab(\"Discover\""))
-        XCTAssertTrue(home.contains("MarketDiscoveryView(accessToken: accessToken"))
+        XCTAssertTrue(home.components(separatedBy: .whitespacesAndNewlines).joined().contains("MarketDiscoveryView(accessToken:accessToken"))
         XCTAssertTrue(discovery.contains("MarketDetailView(requestSymbol: i.symbol"))
         XCTAssertTrue(discovery.contains("tradeSymbol: i.symbol"))
         XCTAssertTrue(discovery.contains("accountKey: account?.id.uuidString"))
@@ -81,5 +81,22 @@ extension OwnerDirectedNavigationTests {
         XCTAssertThrowsError(try check(UUID()))
         payload["execution_authorized"] = true
         XCTAssertThrowsError(try check(account))
+    }
+}
+
+extension OwnerDirectedNavigationTests {
+    func testScopedCatalogRequiresAllThreeIdentitiesAndSuccess() {
+        let a = UUID(), c = UUID()
+        func matches(_ account: UUID?, _ connection: UUID?, _ native: String?, _ ok: Bool?) -> Bool {
+            TicketCatalogPolicy.matches(native: "test", account: a, connection: c,
+                receivedNative: native, receivedAccount: account, receivedConnection: connection, success: ok)
+        }
+        XCTAssertTrue(matches(a,c,"test",true))
+        XCTAssertFalse(matches(nil,c,"test",true))
+        XCTAssertFalse(matches(a,nil,"test",true))
+        XCTAssertFalse(matches(c,a,"test",true))
+        XCTAssertFalse(matches(a,c,"other",true))
+        XCTAssertFalse(matches(a,c,"test",nil))
+        XCTAssertFalse(matches(a,c,"test",false))
     }
 }

@@ -87,6 +87,8 @@ struct BrokerManagementPanel: View {
             }
         }, set: { krakenDraft.update(field, $0) })
     }
+    @State private var krakenChecks: [String: String] = [:]
+    @State private var canInspectKraken = false
     @State private var krakenConnections: [KrakenConnectionSummary] = []
     @State private var krakenConnectionPendingRename: KrakenConnectionSummary?
     @State private var krakenConnectionPendingDelete: KrakenConnectionSummary?
@@ -102,16 +104,16 @@ struct BrokerManagementPanel: View {
         VStack(alignment: .leading, spacing: 16) {
             header
             if canUseOfficialAqua {
-                NavigationLink("Aqua official API key — read-only") { AquaAPIIntakeView() }
+                AquaConnectionLink(title: "Aqua official API key — read-only", onRosterChanged: onSyncComplete)
             }
             lanePicker
             activeLane
 
-            if let statusMessage {
+            if let statusMessage, errorMessage == nil {
                 statusBanner(
                     message: statusMessage,
-                    systemImage: "checkmark.circle.fill",
-                    color: .green
+                    systemImage: AquaAPIIntake.failedStatus(statusMessage) ? "exclamationmark.triangle.fill" : "checkmark.circle.fill",
+                    color: AquaAPIIntake.failedStatus(statusMessage) ? .red : .green
                 )
             }
 
@@ -132,13 +134,14 @@ struct BrokerManagementPanel: View {
         }
         .task {
             if let user = try? await APIService.shared.fetchCurrentUser(accessToken: accessToken, forceRefresh: false) {
-                canUseOfficialAqua = !user.isBanned && (user.isAdmin || user.isSecret)
+                canUseOfficialAqua = !user.isBanned && (user.isGold || user.isAdmin || user.isSecret)
                 canUseLegacyAqua = !user.isBanned && user.isAdmin
+                canInspectKraken = !user.isBanned && (user.isGold || user.isAdmin || user.isSecret)
             }
         }
         .task(id: selectedLane) {
             switch selectedLane {
-            case .aqua: await restoreAquaConnection()
+            case .aqua: break // Official API intake never restores a legacy password session.
             case .kraken: await loadKrakenConnections()
             default: break
             }
@@ -186,7 +189,7 @@ struct BrokerManagementPanel: View {
             }
         } message: {
             if let connection = krakenConnectionPendingDelete {
-                Text("This removes the saved Kraken API credentials and stops future synchronization for \(krakenDisplayName(connection)) (ID …\(connection.connectionId.suffix(8))). Historical trading records remain. Connecting again requires entering API credentials.")
+                Text("This removes the saved Kraken API credentials and stops future synchronization for \(krakenDisplayName(connection)) (ID …\(connection.connectionId.suffix(8))). History stays linked to the old ID. This does not cancel Kraken orders or revoke the key. Verify saved links first.")
             }
         }
         .toolbar {
@@ -316,14 +319,19 @@ struct BrokerManagementPanel: View {
             Text("Use an official Trader API key. Validation verifies the account and supported reads; it does not authorize execution.")
                 .font(.caption).foregroundStyle(AppTheme.secondaryText)
             if canUseOfficialAqua {
-                NavigationLink("Connect / manage API key") { AquaAPIIntakeView() }
+                AquaConnectionLink(title: "Connect / manage API key", onRosterChanged: onSyncComplete)
                     .buttonStyle(.borderedProminent)
             } else {
                 Text("API-key onboarding requires existing Secret/Admin access. Existing account history remains available.")
                     .font(.caption)
             }
             if canUseLegacyAqua {
-                DisclosureGroup("Admin · existing legacy connection") { legacyAquaLane }
+                DisclosureGroup("Admin · existing legacy connection") {
+                    Button("Check legacy password session") {
+                        Task { await restoreAquaConnection() }
+                    }.disabled(didRestoreAquaConnection)
+                    legacyAquaLane
+                }
             }
             Text("Execution through Chase: Disabled").font(.caption.bold())
         }
@@ -510,17 +518,14 @@ struct BrokerManagementPanel: View {
                     accessToken: accessToken
                 )
 
-            guard let connection = health.connection else {
+            guard selectedLane == .aqua, canUseLegacyAqua else { return }
+            guard health.sessionReady, !AquaAPIIntake.failedStatus(health.message ?? ""),
+                  let connection = health.connection else {
+                statusMessage = nil
+                errorMessage = "Legacy session unavailable. For an official API connection use Connect / manage API key."
                 return
             }
-
             aquaConnection = connection
-
-            guard health.sessionReady else {
-                statusMessage = health.message
-                    ?? "Aqua is reconnecting its saved session."
-                return
-            }
 
             let restoredAccounts = connection.accounts
                 ?? health.accounts
@@ -535,13 +540,9 @@ struct BrokerManagementPanel: View {
             statusMessage = health.message
                 ?? "Aqua Funding connection restored."
         } catch {
-            if aquaConnection != nil {
-                errorMessage = (
-                    "Aqua Funding is connected, but its live account data "
-                    + "could not be restored: "
-                    + error.localizedDescription
-                )
-            }
+            guard selectedLane == .aqua else { return }
+            statusMessage = nil
+            errorMessage = "Legacy session check failed. Official API connections use their own verification."
         }
     }
 
@@ -1296,9 +1297,28 @@ struct BrokerManagementPanel: View {
         ) {
             architectureNotice(
                 title: "Connection-authoritative security",
-                message: "Register a Kraken key once. ChaseINGreen encrypts it in the backend and uses only the connection ID afterward. Do not enable withdrawals on this key."
+                message: "For existing accounts, verify saved links before registering again. ChaseINGreen encrypts it in the backend and uses only the connection ID afterward. Do not enable withdrawals on this key."
             )
 
+            if canInspectKraken && !uniqueKrakenConnections.isEmpty {
+                brokerButton("Verify saved Kraken links without deleting") {
+                    let generation = AuthSessionCoordinator.shared.sessionGeneration
+                    let selection = uniqueKrakenConnections
+                    krakenChecks.removeAll()
+                    do {
+                        let result = try await APIService.shared.checkSavedKrakenLinks(
+                            selection, token: accessToken, generation: generation)
+                        guard AuthSessionCoordinator.shared.isCurrentSession(generation),
+                              selection.map({ $0.id }) == uniqueKrakenConnections.map({ $0.id }) else { return }
+                        krakenChecks = result
+                    } catch {
+                        guard AuthSessionCoordinator.shared.isCurrentSession(generation) else { return }
+                        throw BrokerManagementError.validation("Saved-link verification unavailable. Keep the connections intact. No credentials changed.")
+                    }
+                }
+                Text("Sync status describes the last portfolio refresh. A failed sync alone does not mean a bad key.")
+                    .font(.caption)
+            }
             ForEach(uniqueKrakenConnections) { connection in
                 VStack(alignment: .leading, spacing: 10) {
                     Button {
@@ -1333,17 +1353,30 @@ struct BrokerManagementPanel: View {
                     }
                     .buttonStyle(.plain)
 
+                    if canInspectKraken {
+                        brokerButton("Check spot permissions and balances") {
+                            let generation = AuthSessionCoordinator.shared.sessionGeneration
+                            krakenChecks[connection.id] = nil
+                            let result = try await APIService.shared.krakenReadiness(connection, token: accessToken, generation: generation)
+                            guard AuthSessionCoordinator.shared.isCurrentSession(generation) else { return }
+                            krakenChecks[connection.id] = result
+                        }
+                        if let check = krakenChecks[connection.id] {
+                            Text(check).font(.caption).privacySensitive().fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
                     HStack(spacing: 8) {
                     brokerButton("Rename") {
                         krakenRenameText = connection.connectionName
                         krakenConnectionPendingRename = connection
                     }
                     brokerButton("Sync") {
+                        krakenChecks[connection.id] = nil
                         let result = try await APIService.shared.syncKrakenConnection(
                             connectionId: connection.connectionId,
                             accessToken: accessToken
                         )
-                        statusMessage = "Kraken synchronized \(result.positionsFound ?? 0) holding(s)."
+                        statusMessage = result.positionsFound.map { "Kraken synchronized \($0) holding(s)." } ?? "Kraken responded. Holding count unavailable."
                         await loadKrakenConnections()
                         await onSyncComplete()
                     }
@@ -1407,9 +1440,13 @@ struct BrokerManagementPanel: View {
                     )
                     guard AuthSessionCoordinator.shared.isCurrentSession(generation) else { return }
                     krakenDraft.registrationSucceeded(revision: revision)
-                    statusMessage = "\(response.connection.connectionName) saved. Server status: \(response.connection.status)."
+                    statusMessage = "\(response.connection.connectionName) confirmed. Last saved status: \(response.connection.status)."
                     await loadKrakenConnections()
                 } catch {
+                    let failure = error as NSError
+                    if failure.domain == "APIService", failure.code == 409 {
+                        throw BrokerManagementError.validation("Kraken connection conflict. Check the existing account and Personal or Business selection before retrying.")
+                    }
                     // Never render an arbitrary error body that might echo submitted credentials.
                     throw BrokerManagementError.validation("Registration was not confirmed. Your draft is retained. Check the API key/private key pair, Kraken API permissions and connectivity; check the connection list before retrying if the request timed out.")
                 }
@@ -1424,6 +1461,7 @@ struct BrokerManagementPanel: View {
 
     @MainActor
     private func loadKrakenConnections() async {
+        krakenChecks.removeAll()
         do {
             krakenConnections = try await APIService.shared
                 .fetchKrakenConnections(accessToken: accessToken).connections

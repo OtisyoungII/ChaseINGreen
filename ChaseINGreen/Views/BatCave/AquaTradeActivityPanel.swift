@@ -1646,6 +1646,10 @@ struct AquaMarketEntrySheet: View {
     @State private var ticketQuote: MatchTraderLiveQuoteResponse?
     @State private var ticketQuoteReceivedAt: Date?
     @State private var ticketCandles: [MarketCandle] = []
+    @State private var ticketChartError: String?
+    @State private var ticketRefresh = UUID()
+    @State private var ticketChartLoading = false
+    @State private var ticketQuoteLoading = false
     @State private var ticketTimeframe = "15m"
     @State private var loadedTicketTimeframe: String?
     @State private var ticketMarketMessage: String?
@@ -1677,7 +1681,6 @@ struct AquaMarketEntrySheet: View {
     @State private var frozenOrder: OfficialManualOrderIntent?
     @State private var unresolvedOrders: [OfficialManualOrderIntent] = []
     @State private var attemptedOrderIDs = Set<String>()
-    @State private var confirmOfficial = false
     @State private var recoveryChecked = false
     @State private var ticketTask: Task<Void, Never>?
     @State private var ticketGeneration = UUID()
@@ -1807,14 +1810,18 @@ struct AquaMarketEntrySheet: View {
                     }
                     if !recoveryChecked { Text("Checking unresolved orders before any new submission.") }
                 }
-                Section("Review without submitting") {
+                Section("Order review") {
                     if stopLossText.isEmpty { Text("No stop selected. This order will not have broker-side stop protection.").foregroundStyle(.orange) }
-                    Button("Review \(side) order") { endTicketEditing(); prepareOfficialReview(scope) }
+                    Button("Review manual \(side) order") { endTicketEditing(); prepareOfficialReview(scope) }
                         .buttonStyle(.bordered)
                         .disabled(isWorking || !selectedTicketFollowers.isEmpty || !recoveryChecked || !unresolvedOrders.isEmpty || !ManualPositionManagementPolicy.permits(manualSession.capabilityProfile))
                     if isWorking { ProgressView() }
                     if let errorMessage { Text(errorMessage).foregroundStyle(.orange) }
                     if let p = officialPreview {
+                        if p.execution_policy == "QUALIFIED_RISK" {
+                            Text("STOP · Supervised preview only · \(p.observed_at)").foregroundStyle(.orange)
+                            Text(p.blockers.joined(separator: " · "))
+                        }
                         Text("\(p.side) \(p.quantity) \(p.symbol) · \(p.order_type)").font(.headline)
                         Text("Bid \(p.bid) · Ask \(p.ask) · Spread \(p.spread)")
                         Text("Entry basis \(p.entry_basis) · Stop distance \(p.stop_distance)")
@@ -1845,10 +1852,22 @@ struct AquaMarketEntrySheet: View {
                                 LabeledContent("Maximum required margin", value: limits.maximum_margin ?? "Broker validates")
                                 Text("Market execution can exceed the reviewed range. Broker results are independently checked; an unknown or out-of-bounds result is never automatically retried.").font(.caption)
                             }
-                            Button("Confirm exact live \(intent.ticket.side) order") { confirmOfficial = true }
+                            if intent.ticket.order_type != "MARKET" {
+                                LabeledContent("Activation price", value: activationText)
+                                if !pendingID.isEmpty { LabeledContent("Amend pending order", value: pendingID) }
+                            }
+                            Button("Submit LIVE \(intent.ticket.side) · \(intent.ticket.quantity) \(intent.ticket.symbol) · \(intent.native_account_id)", role: .destructive) {
+                                let generation = ticketGeneration
+                                let sessionID = manualSession.sessionGeneration
+                                Task { @MainActor in
+                                    guard generation == ticketGeneration, manualSession.isCurrentSession(sessionID),
+                                          frozenOrder?.id == intent.id, frozenOrder?.evidence_hash == intent.evidence_hash else { return }
+                                    await processOfficialOrder(intent, scope: scope, reconcileOnly: false)
+                                }
+                            }
                                 .buttonStyle(.borderedProminent)
                                 .disabled(!intent.can_confirm || !selectedTicketFollowers.isEmpty || isWorking || attemptedOrderIDs.contains(intent.id) || !unresolvedOrders.isEmpty)
-                            if !intent.can_confirm { Text("Live entry/action authorization is not active for this exact account.").font(.caption) }
+                            if !intent.can_confirm && p.blockers.isEmpty { Text("ChaseINGreen cannot submit this ticket. Review the account and current order status.").font(.caption) }
                         }
                         ForEach(p.warnings ?? [], id: \.self) { Text($0).font(.caption).foregroundStyle(.orange) }
                         ForEach(p.blockers, id: \.self) { Text($0).font(.caption) }
@@ -1869,26 +1888,11 @@ struct AquaMarketEntrySheet: View {
                     await loadTicketSpecifications(scope)
                     await recoverOfficialOrders(scope)
                 }
-                .confirmationDialog("Submit this exact LIVE order?", isPresented: $confirmOfficial, titleVisibility: .visible) {
-                    if let intent = frozenOrder {
-                        Button("Submit once to Aqua account \(intent.native_account_id)", role: .destructive) {
-                            Task { await processOfficialOrder(intent, scope: scope, reconcileOnly: false) }
-                        }
-                    }
-                    Button("Cancel", role: .cancel) {}
-                } message: {
-                    Text("\(side) \(volumeText) \(symbol) · account \(accountId) · SL \(stopLossText) · TP \(takeProfitText.isEmpty ? "none" : takeProfitText). See the frozen risk and margin above. Submission may create live exposure; ambiguous responses are never retried.")
-                }
                 .onChange(of: [side,volumeText,stopLossText,takeProfitText,officialOrderType,activationText,pendingID,sizingMode,sizingAmount,confirmationPriceMove,confirmationMaximumLoss,confirmationMaximumMargin]) { _, _ in
-                    ticketGeneration = UUID(); ticketTask?.cancel(); isWorking = false; officialPreview = nil; frozenOrder = nil; confirmOfficial = false
+                    ticketGeneration = UUID(); ticketTask?.cancel(); isWorking = false; officialPreview = nil; frozenOrder = nil
                 }
-                .onChange(of: selectedTicketFollowers) { _, _ in ticketGeneration = UUID(); ticketTask?.cancel(); isWorking = false; officialPreview = nil; frozenOrder = nil; confirmOfficial = false }
-                .onChange(of: manualSession.sessionGeneration) { _, _ in ticketGeneration = UUID(); ticketTask?.cancel(); officialPreview = nil; frozenOrder = nil; confirmOfficial = false; recoveryChecked = false; unresolvedOrders = []; isWorking = false }
-                .onChange(of: manualScenePhase) { _, phase in
-                    // Temporary system UI must not destroy a reviewed ticket or its draft.
-                    // Submission still checks active scene and the server expiry.
-                    if phase == .background { confirmOfficial = false }
-                }
+                .onChange(of: selectedTicketFollowers) { _, _ in ticketGeneration = UUID(); ticketTask?.cancel(); isWorking = false; officialPreview = nil; frozenOrder = nil }
+                .onChange(of: manualSession.sessionGeneration) { _, _ in ticketGeneration = UUID(); ticketTask?.cancel(); officialPreview = nil; frozenOrder = nil; recoveryChecked = false; unresolvedOrders = []; isWorking = false }
                 .onDisappear { ticketGeneration = UUID(); ticketTask?.cancel() }
         }
     }
@@ -1911,22 +1915,35 @@ struct AquaMarketEntrySheet: View {
                 Text("Broker candles · \(loadedTicketTimeframe ?? "unknown timeframe")\(loadedTicketTimeframe == ticketTimeframe ? "" : " · retained while requested timeframe loads")").font(.caption)
                 CandleChartView(candles: ticketCandles, currentPrice: ticketQuote?.price, showAILevels: false,
                     context: nil, chartHeight: 210, draftProtection: ticketDraftLevels)
-            } else { Text("Broker candles unavailable; order review performs independent fresh checks.").font(.caption) }
+            } else if ticketChartLoading { ProgressView("Loading broker candles") }
+            if let ticketChartError { Text(ticketChartError).font(.caption).foregroundStyle(.orange) }
             if let ticketMarketMessage { Text(ticketMarketMessage).font(.caption).foregroundStyle(.orange) }
-            Button("Refresh market") { Task { await loadTicketQuote(scope) } }.buttonStyle(.bordered)
+            Button("Refresh market") { ticketRefresh = UUID() }.buttonStyle(.bordered)
+                .disabled(ticketChartLoading || ticketQuoteLoading)
         }
-        .task { if ticketQuote == nil { await loadTicketQuote(scope) } }
-        .task(id: ticketTimeframe) {
+        .task(id: ticketRefresh) {
+            ticketQuoteLoading = true
+            defer { if !Task.isCancelled { ticketQuoteLoading = false } }
+            await loadTicketQuote(scope)
+        }
+        .task(id: "\(ticketRefresh)|\(ticketTimeframe)|\(scope.accountID)|\(scope.connectionID)|\(symbol)") {
+            ticketChartLoading = true
+            ticketChartError = nil
+            defer { if !Task.isCancelled { ticketChartLoading = false } }
             let timeframe = ticketTimeframe, generation = manualSession.sessionGeneration
             do {
                 let candles = try await APIService.shared.fetchMarketCandles(for: symbol, timeframe: timeframe,
                     provider: "match_trader", accountId: scope.accountID.uuidString,
                     connectionID: scope.connectionID.uuidString, instrumentID: symbol, accessToken: accessToken)
                 guard !Task.isCancelled, timeframe == ticketTimeframe, manualSession.isCurrentSession(generation) else { return }
-                ticketCandles = candles; loadedTicketTimeframe = timeframe
+                ticketCandles = candles
+                loadedTicketTimeframe = timeframe
+                ticketChartError = candles.isEmpty ? "No broker candles returned for this timeframe." : nil
             } catch {
-                guard !Task.isCancelled, timeframe == ticketTimeframe else { return }
-                ticketMarketMessage = "Chart unavailable: \(error.localizedDescription)"
+                guard !Task.isCancelled, timeframe == ticketTimeframe, manualSession.isCurrentSession(generation) else { return }
+                ticketCandles = []
+                loadedTicketTimeframe = nil
+                ticketChartError = "Chart unavailable: \(error.localizedDescription)"
             }
         }
     }
@@ -2118,7 +2135,10 @@ struct AquaMarketEntrySheet: View {
             UUID(uuidString: intent.account_id) == scope.accountID, UUID(uuidString: intent.connection_id) == scope.connectionID,
             !isWorking else { return }
         if !reconcileOnly {
-            guard selectedTicketFollowers.isEmpty, intent.can_confirm, recoveryChecked, unresolvedOrders.isEmpty, !attemptedOrderIDs.contains(intent.id),
+            guard intent.native_account_id == accountId, intent.ticket.native_account_id == accountId,
+                intent.ticket.symbol == symbol, intent.ticket.side == side, intent.ticket.order_type == officialOrderType,
+                intent.state == "previewed", !intent.automatic_retry,
+                selectedTicketFollowers.isEmpty, intent.can_confirm, recoveryChecked, unresolvedOrders.isEmpty, !attemptedOrderIDs.contains(intent.id),
                 manualScenePhase == .active else {
                 errorMessage = "Submission was not started. Return to the active ticket and resolve any pending order before confirming."
                 return

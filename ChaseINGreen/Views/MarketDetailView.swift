@@ -15,6 +15,8 @@ struct MarketDetailView: View {
     @State private var openingManagement = false
     @State private var managementMessage: String?
     @Environment(\.scenePhase) private var scenePhase
+    let discoveryAccount: BrokerAccountResponse?
+    let discoveryRow: MarketScan.Row?
     let requestSymbol: String
     let displayName: String
     let tradeSymbol: String
@@ -39,6 +41,8 @@ struct MarketDetailView: View {
         matchTraderConnectionID: String? = nil,
         matchTraderAccountID: String? = nil,
         discoverSnapshot: DiscoverSnapshot? = nil,
+        discoveryRow: MarketScan.Row? = nil,
+        discoveryAccount: BrokerAccountResponse? = nil,
         initialTimeframe: String? = nil,
         onTimeframeSelection: ((String) -> Void)? = nil
     ) {
@@ -46,6 +50,8 @@ struct MarketDetailView: View {
         _selectedTimeframe = State(initialValue: ["1m", "5m", "15m", "30m", "1h", "4h", "1d"].contains(retainedTimeframe ?? "") ? retainedTimeframe! : "15m")
         self.onTimeframeSelection = onTimeframeSelection
         self.discoverSnapshot = discoverSnapshot
+        self.discoveryAccount = discoveryAccount
+        self.discoveryRow = discoveryRow
         self.requestSymbol = requestSymbol
         self.displayName = displayName
         self.tradeSymbol = tradeSymbol
@@ -137,7 +143,7 @@ struct MarketDetailView: View {
                     TimelineView(.periodic(from: .now, by: 30)) { clock in
                         quoteSection(at: clock.date)
                     }
-                    NewTradeButton(accessToken: accessToken, accountID: accountKey.flatMap(UUID.init(uuidString:)), symbol: tradeSymbol)
+                    NewTradeButton(accessToken: accessToken, accountID: accountKey.flatMap(UUID.init(uuidString:)), symbol: tradeSymbol, discoveryRow: discoveryRow, discoveryAccount: discoveryAccount)
                     if canUseAILevels {
                         insightGateSection
                     }

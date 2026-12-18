@@ -118,7 +118,7 @@ struct AdminBrokerCenterView: View {
                             ForEach(s.accounts.filter { ["aqua", "match_trader", "aqua_funded"].contains($0.provider) }) { a in
                                 NavigationLink { AdminAccountDetailView(account: a, generated: s.generated_at) } label: { AdminAccountRow(account: a, generated: s.generated_at) }
                             }
-                            NavigationLink("Official API connection · Manage securely") { AquaAPIIntakeView() }
+                            AquaConnectionLink(title: "Official API connection · Manage securely")
                             Text("No listed account means current observation is not established. API intake and live observation are separate.").font(.caption)
                         }.navigationTitle("Aqua / Match-Trader")
                     }

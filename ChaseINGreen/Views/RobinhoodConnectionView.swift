@@ -35,9 +35,9 @@ struct RobinhoodConnectionView: View {
 
     var body: some View {
         Form {
-            Section("Robinhood · Read only") {
+            Section("Robinhood Crypto") {
                 Text("Crypto API • Chase Gold / Admin")
-                Text("Trading permission at Robinhood does not authorize Chase to trade. Live order submission is disabled.")
+                Text("Connecting never places an order. Review the selected account and pair before confirming a manual trade.")
                     .font(.caption).foregroundStyle(.secondary)
                 Text("Equities and options are not available through this Crypto credential. Robinhood Trading MCP is a separate integration and is not connected here.")
                     .font(.caption).foregroundStyle(.secondary)
@@ -180,7 +180,7 @@ struct RobinhoodConnectionView: View {
                 Text("For full future trading capability, also enable “Place crypto orders with fee tiers” in Robinhood.")
                     .font(.subheadline)
                 Toggle("I enabled fee-tier order permission", isOn: $feeTierPermissionConfirmed)
-                Text("Robinhood permitting trading is separate from your approval for Chase to trade. Connecting here enables no live orders or Auto Trader.")
+                Text("This selection records your preference. Robinhood enforces the actual key permissions.")
                     .font(.caption).foregroundStyle(.secondary)
                 Button("I have my Robinhood API key") { step = .apiKey; message = nil }
                     .disabled(!readPermissionsConfirmed)

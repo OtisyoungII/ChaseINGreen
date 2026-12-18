@@ -222,3 +222,29 @@ extension APIService {
         } catch { return "Broker result verified; account/history refresh is pending. No transaction was retried." }
     }
 }
+
+extension APIService {
+    func supervisedMinimumReview(scope: OfficialManualTicketScope, symbol: String, side: String,
+                                 stop: String, target: String, accessToken: String) async throws -> OfficialManualTicketPreview {
+        struct Input: Encodable {
+            let account_id, connection_id: UUID
+            let symbol, side, stop, target: String
+        }
+        struct Review: Decodable {
+            let account_id, connection_id: UUID
+            let stopped, can_submit, execution_authorized: Bool
+            let ticket: OfficialManualTicketPreview
+        }
+        let body = try JSONEncoder().encode(Input(account_id: scope.accountID, connection_id: scope.connectionID,
+            symbol: symbol, side: side, stop: stop, target: target))
+        let data = try await sendRequest(path: "/match-trader/manual-management/supervised-minimum",
+            method: "POST", accessToken: accessToken, body: body, label: "supervisedMinimumReview", allowsAuthRefresh: false)
+        let r = try JSONDecoder().decode(Review.self, from: data)
+        guard r.account_id == scope.accountID, r.connection_id == scope.connectionID,
+              r.stopped, !r.can_submit, !r.execution_authorized, !r.ticket.can_submit,
+              r.ticket.execution_policy == "QUALIFIED_RISK", r.ticket.state == "PREVIEW_ONLY",
+              r.ticket.order_type == "MARKET", r.ticket.symbol == symbol, r.ticket.side == side
+        else { throw URLError(.badServerResponse) }
+        return r.ticket
+    }
+}

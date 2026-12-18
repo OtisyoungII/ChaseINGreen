@@ -53,6 +53,9 @@ struct WorkstationInstrumentBrowser: View {
                             }
                         }
                     }.listStyle(.plain).scrollDismissesKeyboard(.interactively)
+                    #if os(macOS)
+                    .frame(minWidth: 430, minHeight: 240, idealHeight: 340)
+                    #endif
                     if results.isEmpty { Text(items.isEmpty ? "Catalog unavailable" : "No matching catalog instrument").font(.callout) }
                 }.padding(.horizontal)
                 .navigationTitle("Instruments").appInlineNavigationTitle()

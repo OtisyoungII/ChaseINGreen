@@ -83,7 +83,7 @@ struct BrokerRoomView: View {
                     }.accessibilityIdentifier("broker-room-back")
                 }
             }
-            if permitted && ManualPositionManagementPolicy.permits(session.capabilityProfile) {
+            if permitted && session.capabilityProfile?.canReviewCopyQualification == true {
                 ToolbarItem(placement: AppToolbar.secondary) {
                     NavigationLink {
                         CopyTraderQualificationView(accounts: accounts.filter { eligible($0, provider: "matchtrader") }, accessToken: accessToken)
@@ -380,6 +380,9 @@ struct BrokerRoomView: View {
                     onConnectionDisconnected: { _, _ in }, onSyncComplete: { await load(force: true) }
                 ).padding()
             }.navigationTitle("Broker Management").appInlineNavigationTitle()
+            #if os(macOS)
+            .safeAreaInset(edge: .top, spacing: 0) { BrokerRoomReturn() }
+            #endif
         } label: { Label("Connect / manage broker", systemImage: "link") }
         NavigationLink { BrokerAccountsView(accessToken: accessToken, initialBroker: BrokerPreset.from(item.rawValue)) } label: { Label("Account records & settings", systemImage: "building.columns") }
         Text("Connection capability does not grant execution authority. Existing trade confirmation and authorization remain required.")
@@ -459,6 +462,9 @@ struct BrokerRoomView: View {
                 Text("Currency: \(account.currency ?? "Unavailable") · \(manual(account) ? "manual values" : "reported values, not live quotes")").font(.caption).foregroundStyle(.secondary)
             }
             let matching = accountPositions(account)
+            if RoomBroker.kraken.matches(account.broker), !manual(account) {
+                krakenCapital(account, positions: matching)
+            }
             if !aqua || !matching.isEmpty { Text(aqua ? "Retained position records" : "Holdings & open positions").font(.headline) }
             if positionReadFailed { Text("Refresh failed; retained positions may be stale.").foregroundStyle(.orange) }
             if matching.isEmpty && !aqua {
@@ -597,6 +603,24 @@ struct BrokerRoomView: View {
     private func fresh(_ account: BrokerAccountResponse) -> Bool {
         !manual(account) && BrokerRoomEvidencePolicy.isFresh(observedAt: observationTime(account), maxAge: account.brokerCurrentState?.snapshotMaxAgeSeconds, providerFresh: account.brokerCurrentState?.snapshotFresh, stale: account.stale)
     }
+    private func krakenCapital(_ account: BrokerAccountResponse, positions: [LoggedTradeResponse]) -> some View {
+        let balances = positions.filter { $0.activitySubtype == "spotHolding" }
+        return VStack(alignment: .leading, spacing: 6) {
+            Text("Spot capital · " + accountName(account)).font(.headline)
+            Text("Last reported available units by asset. These amounts are not approved spending limits.")
+                .font(.caption).foregroundStyle(.secondary)
+            ForEach(balances) { item in
+                valueRow(item.marketDisplaySymbol, MarketNumberFormat.quantity(item.availableQuantity))
+            }
+            if balances.isEmpty { Text("Currency balances unavailable").foregroundStyle(.orange) }
+            if !fresh(account) || positionReadFailed || balances.contains(where: { $0.brokerFreshness != "fresh" }) {
+                Text("Retained evidence · sizing blocked").foregroundStyle(.orange)
+            }
+            Text("Spot sizing requires this account’s allocation, risk limit, pair fees, entry and exit minimums, and verified stop coverage.")
+                .font(.caption)
+        }
+    }
+
     private func accountPositions(_ account: BrokerAccountResponse) -> [LoggedTradeResponse] {
         positions.filter { belongs($0, to: account) }
     }
@@ -916,7 +940,10 @@ struct AquaCapacityPanel: View {
         VStack(alignment: .leading, spacing: 5) {
             row(title, money(value))
             if let ratio {
-                ProgressView(value: min(1, max(0, ratio))).tint(tint)
+                let used = max(0, 1 - ratio)
+                ProgressView(value: min(1, used)).tint(tint)
+                    .accessibilityLabel(title.replacingOccurrences(of: "remaining", with: "used"))
+                Text(used.formatted(.percent.precision(.fractionLength(1))) + " utilized").font(.caption.bold())
                 Text(ratio.formatted(.percent.precision(.fractionLength(1))) + " of allowance remaining")
                     .font(.caption).foregroundStyle(tint)
             } else if let value, value <= 0 {
@@ -1038,6 +1065,9 @@ struct AquaCapacityPanel: View {
                 } else if live, let cap, direct == nil || direct?.received == received {
                     limits(cap, now: now)
                 } else {
+                    if let starting = account.startingBalance, starting.isFinite, starting > 0 {
+                        row("Starting balance (account record)", money(starting))
+                    }
                     row("Daily drawdown remaining", "Unverified")
                     row("Maximum drawdown remaining", "Unverified")
                     row("Profit target progress", "Unverified")
@@ -1052,3 +1082,24 @@ struct AquaCapacityPanel: View {
         }
     }
 }
+
+#if os(macOS)
+private struct BrokerRoomReturn: View {
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        HStack {
+            Button { dismiss() } label: {
+                Label("Broker Room", systemImage: "chevron.left")
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(.yellow).foregroundStyle(.black)
+            .keyboardShortcut(.cancelAction)
+            .accessibilityIdentifier("broker.management.back")
+            Spacer()
+        }
+        .padding(10)
+        .background(Color.black)
+    }
+}
+#endif

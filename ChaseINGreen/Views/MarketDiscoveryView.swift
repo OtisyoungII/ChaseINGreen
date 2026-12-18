@@ -47,6 +47,7 @@ struct MarketDiscoveryView: View {
     @Environment(\.scenePhase) private var phase
     @State private var selected: UUID?
     @State private var filters = MarketFilters()
+    @State private var localScans: [MarketScan] = []
     @State private var scan: MarketScan?
     @State private var loading = false
     @State private var failed = false
@@ -88,12 +89,21 @@ struct MarketDiscoveryView: View {
                         if !accounts.isEmpty {
                             Picker("Account", selection: $selected) {
                                 Text("Market only").tag(UUID?.none)
-                                ForEach(accounts.filter(\.isActive)) { a in Text(a.preferredDisplayName).tag(Optional(a.id)) }
+                                ForEach(accounts.filter(\.isActive)) { a in Text(a.ticketAccountLabel).tag(Optional(a.id)) }
                             }
                         }
                         if let budget {
                             Text("Cash screen · " + budget.formatted(.currency(code: "USD")) + " before costs. Verify size and terms in the ticket.").font(.caption)
                         } else { Text("Buying capacity unverified · market data only").font(.caption).foregroundStyle(.secondary) }
+                    }
+                    Section {
+                        NavigationLink {
+                            RecentDiscoverView(token: accessToken, account: account, scans: localScans)
+                                .id(session.sessionGeneration)
+                        } label: {
+                            Label("Recent opportunities", systemImage: "clock.arrow.circlepath")
+                                .foregroundStyle(AppTheme.gold)
+                        }
                     }
                     if let scan {
                         sections(scan)
@@ -125,7 +135,7 @@ struct MarketDiscoveryView: View {
         }
         .onChange(of: selected) { cashOnly = false }
         .onChange(of: budget) { if budget == nil { cashOnly = false } }
-        .onChange(of: permitted) { if !permitted { scan = nil; context.removeAll(); selected = nil } }
+        .onChange(of: permitted) { if !permitted { scan = nil; localScans.removeAll(); context.removeAll(); selected = nil } }
     }
 
     @MainActor private func refresh() async {
@@ -137,6 +147,9 @@ struct MarketDiscoveryView: View {
             let batch = try await APIService.shared.marketDiscovery(token: accessToken, session: generation)
             guard !Task.isCancelled, permitted, session.isCurrentSession(generation) else { return }
             if batch.evaluatedAt != scan?.evaluatedAt { context.removeAll() }
+            if localScans.first?.evaluatedAt != batch.evaluatedAt {
+                localScans = [batch] + Array(localScans.prefix(7))
+            }
             scan = batch
             errorID = nil
             now = Date()
@@ -239,7 +252,8 @@ struct MarketDiscoveryView: View {
             NavigationLink {
                 MarketDetailView(requestSymbol: i.symbol, displayName: m.name ?? i.symbol,
                     tradeSymbol: i.symbol, accessToken: accessToken, broker: i.provider,
-                    accountKey: account?.id.uuidString, instrumentID: i.symbol)
+                    accountKey: account?.id.uuidString,
+                    instrumentID: i.symbol, discoveryRow: row, discoveryAccount: account)
             } label: {
                 HStack(alignment: .firstTextBaseline) {
                     VStack(alignment: .leading, spacing: 3) {
@@ -342,5 +356,145 @@ struct MarketDiscoveryView: View {
         }
         scan?.apply(data, to: row.id, at: Date())
         context[row.id] = data
+    }
+}
+
+private struct RecentDiscoverView: View {
+    let token: String
+    let account: BrokerAccountResponse?
+    let scans: [MarketScan]
+    @State private var sessionOnly = false
+    @ObservedObject private var session = AuthSessionCoordinator.shared
+    @State private var page: Page?
+    @State private var cursors: [Int] = []
+    @State private var failed = false
+    @State private var busy = false
+    @State private var search = ""
+
+    struct Page: Decodable {
+        let items: [Record]
+        let before: Int?
+    }
+    struct Record: Decodable, Identifiable {
+        let id: Int
+        let detected, expires: String
+        let evidence: MarketScan.Row
+        let latest: MarketScan.Observation
+        let reason: String?
+    }
+
+    var body: some View {
+        List {
+            Section {
+                Text(sessionOnly ? "Recent observations · this session" : "Historical observations · last 7 days").foregroundStyle(AppTheme.gold)
+                Text("Prices are scanner evidence. Open the ticket for a fresh IBKR quote.").font(.caption)
+                if let account { Text(account.ticketAccountLabel) }
+                if busy { ProgressView() }
+                if failed { Text("Recent observations unavailable").foregroundStyle(.orange) }
+                Button("Refresh history") { Task { await load([]) } }.disabled(busy)
+            }
+            if let page {
+                if page.items.isEmpty { Text("No observations recorded") }
+                ForEach(page.items.filter { search.isEmpty || $0.evidence.instrument.symbol.localizedCaseInsensitiveContains(search) }) { item in
+                    card(item)
+                }
+                HStack {
+                    if !cursors.isEmpty {
+                        Button("Newer") { Task { await load(Array(cursors.dropLast())) } }
+                    }
+                    Spacer()
+                    if let before = page.before {
+                        Button("Older") { Task { await load(cursors + [before]) } }
+                    }
+                }.buttonStyle(.bordered).disabled(busy)
+            }
+        }
+        .navigationTitle("Recent opportunities")
+        .searchable(text: $search, prompt: "Symbol on this page")
+        .task { await load([]) }
+    }
+
+    private func card(_ item: Record) -> some View {
+        let row = item.evidence, market = row.market
+        let first = row.observation.price
+        let movement = (item.latest.price / first - 1).formatted(.percent.precision(.fractionLength(2)).sign(strategy:.always()))
+        return VStack(alignment:.leading,spacing:6) {
+            HStack {
+                Text(row.instrument.symbol).font(.headline).foregroundStyle(AppTheme.gold)
+                Text(row.instrument.venue ?? "Venue unavailable").font(.caption)
+                Spacer()
+                Text(movement).monospacedDigit()
+            }
+            Text("Detected " + stamp(item.detected) + " · USD " + metric(first))
+            Text("Last observed " + stamp(item.latest.observedAt) + " · USD " + metric(item.latest.price))
+            Text("Momentum " + (market.momentumPct.map { metric($0)+"%" } ?? "—")
+                 + " · Session volume " + metric(market.sessionVolume))
+            Text("Regular volume " + metric(market.volume) + " · RVOL " + metric(market.rvol))
+            Text(item.reason ?? ("Observation expires " + stamp(item.expires))).foregroundStyle(.secondary)
+            if let account, account.isIBKRBridgeAccount, row.instrument.assetClass == "STOCK" {
+                NewTradeButton(accessToken:token,accountID:account.id,symbol:row.instrument.symbol,
+                               discoveryRow:row,discoveryAccount:account)
+            } else if row.instrument.assetClass == "STOCK" {
+                Text("Select an active IBKR account in Discover to open the ticket.").foregroundStyle(.secondary)
+            }
+        }.font(.subheadline).padding(.vertical,5)
+    }
+
+    private func metric(_ x: Double?) -> String {
+        x?.formatted(.number.precision(.fractionLength(0...5))) ?? "—"
+    }
+    private func stamp(_ s: String) -> String {
+        screenerDate(s)?.formatted(date:.abbreviated,time:.standard) ?? "—"
+    }
+
+    @MainActor private func load(_ stack: [Int]) async {
+        guard !busy, session.capabilityProfile?.canUseDiscovery == true else { return }
+        busy = true
+        defer { busy = false }
+        let generation = session.sessionGeneration
+        do {
+            let path = "/opportunity-screener/market/recent" + (stack.last.map { "?before=\($0)" } ?? "")
+            let data = try await APIService.shared.sendRequest(path:path,method:"GET",accessToken:token,
+                label:"recentDiscover",expectedAuthGeneration:generation)
+            let decoder = JSONDecoder()
+            decoder.keyDecodingStrategy = .convertFromSnakeCase
+            let next = try decoder.decode(Page.self,from:data)
+            guard session.isCurrentSession(generation), !Task.isCancelled else { return }
+            guard next.items.count <= 50, Set(next.items.map(\.id)).count == next.items.count,
+                  next.items.allSatisfy({ item in
+                      let row = item.evidence
+                      return !row.executionAuthority && row.instrument.provider == "yahoo"
+                        && row.instrument.currency == "USD" && row.id == "yahoo:" + row.instrument.symbol
+                        && row.observation.price > 0 && item.latest.price > 0
+                  }) else { throw URLError(.cannotParseResponse) }
+            sessionOnly = false
+            page = next
+            cursors = stack
+            failed = false
+        } catch {
+            guard !Task.isCancelled, session.isCurrentSession(generation) else { return }
+            guard [404,503].contains((error as NSError).code), !scans.isEmpty else {
+                page = nil
+                failed = true
+                return
+            }
+            sessionOnly = true
+            failed = false
+            var seen = Set<String>()
+            var records: [Record] = []
+            for batch in scans.reversed() {
+                guard let at = screenerDate(batch.evaluatedAt) else { continue }
+                for row in batch.ranked(MarketFilters(), order: .change, ascending: false, now: at, stale: false) {
+                    guard seen.insert(row.id).inserted else { continue }
+                    let latest = scans.first?.candidates.first { $0.id == row.id && $0.instrument.venue == row.instrument.venue }
+                    records.append(Record(id: records.count, detected: batch.evaluatedAt, expires: batch.expiresAt,
+                        evidence: row, latest: (latest.flatMap { (screenerDate($0.observation.observedAt) ?? .distantPast) >= (screenerDate(row.observation.observedAt) ?? .distantFuture) ? $0.observation : nil } ?? row.observation), reason: latest == nil ? "Outside latest scan" : "Historical observation"))
+                    if records.count == 400 { break }
+                }
+                if records.count == 400 { break }
+            }
+            cursors = []
+            page = Page(items: records, before: nil)
+        }
     }
 }

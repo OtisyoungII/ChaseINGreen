@@ -138,7 +138,7 @@ struct CopyEntryReviewSection: View {
     }
     private func review() {
         invalidate()
-        guard !selectedFollowers.isEmpty, pendingID.isEmpty, ManualPositionManagementPolicy.permits(session.capabilityProfile) else { return }
+        guard !selectedFollowers.isEmpty, pendingID.isEmpty, session.capabilityProfile?.canReviewCopyQualification == true else { return }
         let id = generation, owner = session.sessionGeneration
         let selected = followers.filter { selectedFollowers.contains($0.id) }
         guard selected.count == selectedFollowers.count else { return }

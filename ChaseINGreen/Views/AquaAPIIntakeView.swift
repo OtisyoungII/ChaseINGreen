@@ -1,12 +1,73 @@
 import SwiftUI
+#if os(macOS)
+import AppKit
+#endif
+
+private struct IntakeSection<Content: View>: View {
+    let title: String
+    @ViewBuilder let content: () -> Content
+    init(_ title: String, @ViewBuilder content: @escaping () -> Content) {
+        self.title = title
+        self.content = content
+    }
+    var body: some View {
+        #if os(macOS)
+        VStack(alignment: .leading, spacing: 12) {
+            Text(title).font(.headline).foregroundStyle(AppTheme.gold)
+            content()
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(18)
+        .background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 14))
+        #else
+        Section(title) { content() }
+        #endif
+    }
+}
+
+/// On Mac the presenting window owns the sheet, so dismissal restores its
+/// original navigation stack without opening a new app scene.
+struct AquaConnectionLink: View {
+    let title: String
+    var onRosterChanged: () async -> Void = {}
+    #if os(macOS)
+    @State private var showingConnection = false
+    #endif
+
+    var body: some View {
+        #if os(macOS)
+        Button(title) { showingConnection = true }
+            .disabled(showingConnection)
+            .sheet(isPresented: $showingConnection) {
+                AquaAPIIntakeView(onRosterChanged: onRosterChanged)
+                    .frame(width: min(720, (NSScreen.main?.visibleFrame.width ?? 820) - 72),
+                           height: min(740, (NSScreen.main?.visibleFrame.height ?? 780) - 130))
+                    .preferredColorScheme(.dark)
+                    .tint(AppTheme.gold)
+            }
+        #else
+        NavigationLink(title) { AquaAPIIntakeView(onRosterChanged: onRosterChanged) }
+        #endif
+    }
+}
 
 struct AquaAPIIntakeView: View {
+    var onRosterChanged: () async -> Void = {}
     @Environment(\.dismiss) private var dismiss
+    @State private var presented = false
+
+    private func leaveConnection() {
+        guard presented, disconnectTarget == nil else { return }
+        presented = false
+        enteringKey = false
+        dismiss()
+    }
     @Environment(\.scenePhase) private var scenePhase
     @FocusState private var enteringKey: Bool
     @State private var key = ""
     @State private var showKeyEntry = true
-    @State private var intakeID = UUID()
+    @MainActor private static var pending: [UInt64: UUID] = [:]
+    @State private var requireReadback = false
     @State private var rows: [AquaAPIIntake] = []
     @State private var busy = false
     @State private var accountNames: [UUID: String] = [:]
@@ -16,10 +77,9 @@ struct AquaAPIIntakeView: View {
     @State private var message: String?
     @State private var disconnectTarget: UUID?
 
-    var body: some View {
-        Form {
-            Section("Connect official API key") {
-                Text("Secret/Admin access only. Use your official Trader API key, never your Aqua password. Manual trading uses separate account authorization and operation checks.")
+    @ViewBuilder private var sections: some View {
+            IntakeSection("Connect official API key") {
+                Text("Use your Trader API key, never your password. Connecting grants no trading authority.")
                 if allowed {
                     DisclosureGroup(rows.contains(where: { $0.state == "BOUND" }) ? "Connect another account" : "Enter official API key", isExpanded: $showKeyEntry) {
                     SecureField("Official API key", text: $key)
@@ -29,35 +89,37 @@ struct AquaAPIIntakeView: View {
                         .submitLabel(.done)
                         .onSubmit { enteringKey = false }
                         .autocorrectionDisabled()
-                    Button("Save encrypted key") { submit() }
-                        .disabled(busy || key.isEmpty)
-                    Text("A new key creates a separate intake. A replacement is not active until its exact account and read access are verified. No automatic validation or retry.")
+                    Button("Connect Aqua") { submit() }
+                        .disabled(busy || key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || requireReadback)
+                    Text("Match-Trader verifies your key and supplies the account details automatically.")
                         .font(.caption)
                 }
                     }
+                #if !os(macOS)
                 if let message { Text(message).foregroundStyle(.secondary) }
+                #endif
                 Button("Refresh saved intake status") { Task { await refresh() } }.disabled(busy)
             }
             ForEach(rows.filter { $0.state != "DISCONNECTED" }) { row in
-                Section("Aqua Funding") {
+                IntakeSection("Aqua Funding") {
                     if let id = row.canonical_account_id, let name = savedNames[id], !name.isEmpty { Text(name).font(.headline) }
                     Text(row.native_account_id.map { "Account …\($0.suffix(4))" } ?? "Awaiting account verification")
                         .font(.headline)
-                    Text(row.state == "BOUND" ? "Account bound · required reads verified" : row.state.replacingOccurrences(of: "_", with: " "))
-                    Text("Last verified: \(row.capabilities.last_provider_validation.map(readable) ?? "Unavailable")")
-                        .font(.caption).foregroundStyle(.secondary)
-                    Text(row.observation_active ? "Research observation active" : "Research observation inactive · not required for manual trading")
-                        .font(.caption)
-                    Text("Execution not authorized by onboarding").font(.caption)
-                    if let failure = row.failure { Text(failure).foregroundStyle(.orange) }
-                    if row.canValidate && row.state != "BOUND" {
-                        Button("Validate saved key — read-only") { enteringKey = false; action(row.id, disconnect: false) }.disabled(busy)
+                    Text(row.verified ? "Last recorded check passed" : row.verificationMessage).foregroundStyle(row.verified ? Color.primary : Color.orange)
+                    Text("Last attempt · \(row.lastAttempt.map(readable) ?? "Unavailable")").font(.caption)
+                    Text("Last success · \(row.lastSuccess.map(readable) ?? "Unavailable")").font(.caption)
+                    if row.canRetry {
+                        Button("Retry Connection") { enteringKey = false; action(row.id, disconnect: false) }
+                            .disabled(busy || !allowed || row.retryBlocked)
+                        if let deadline = row.capabilities.retry_after_at {
+                            Text("Retry after · \(readable(deadline))").font(.caption)
+                        }
                     }
                     if row.canNameAccount, !namingAvailable {
                         Text("Account display name · unavailable on this server")
                             .font(.subheadline.bold())
-                        Text("Your verified account can be used without a nickname. Naming will become available after a compatible backend release; no new token is needed.").font(.caption)
-                        Button("Finish setup") { dismiss() }
+                        Text("You can finish without a nickname. Keep your existing key.").font(.caption)
+
                     }
                     if namingAvailable, row.canNameAccount, let accountID = row.canonical_account_id {
                         Text("Account display name").font(.subheadline.bold())
@@ -72,31 +134,34 @@ struct AquaAPIIntakeView: View {
                             Text(AccountAliasPresentation.preview(accountNames[accountID] ?? "", nativeID: row.native_account_id)).font(.subheadline.bold())
                         }
                         Text("You can edit this name later here or in Accounts, without reconnecting.").font(.caption).foregroundStyle(.secondary)
-                        Button("Save name and finish") { saveName(accountID) }
+                        Button("Save name and finish") { finish(row, saveAlias: true) }
                             .disabled(busy || !AccountAliasPresentation.valid(accountNames[accountID] ?? ""))
                     }
-                    DisclosureGroup("Admin / Secret · connection diagnostics") {
+                    if row.canNameAccount {
+                        Button("Finish Setup") { finish(row) }
+                            .buttonStyle(.borderedProminent)
+                            .disabled(!allowed || busy || !row.verified)
+                        if !row.verified { Text("Verify the connection before finishing.").foregroundStyle(.orange) }
+                    }
+                    DisclosureGroup("Connection details") {
                     Text(row.explanation)
                     DisclosureGroup("Verified capabilities") {
                     if let resources = row.capabilities.read_resources, !resources.isEmpty {
                         Text("Verified reads: \(resources.joined(separator: ", "))")
                     }
-                    Text("This read-only intake does not verify token write permissions. Manual authorization is checked separately; broker acceptance establishes the result of each confirmed operation.").font(.caption)
+                    Text("Connecting verifies account access. Manual actions require verified broker permissions and your exact order confirmation.").font(.caption)
                     }
                     if let failure = row.failure { Text(failure).foregroundStyle(.orange) }
                     if row.credential_retained, let deadline = row.pending_until { Text("Pending key retention deadline: \(readable(deadline))").font(.caption) }
                     Text("Updated: \(readable(row.updated_at))").font(.caption)
                     Text("Read-only onboarding status · not the manual execution gate")
-                    if row.canValidate {
-                        Button("Validate saved key — read-only") { action(row.id, disconnect: false) }.disabled(busy)
-                    }
                     if row.state != "DISCONNECTED" {
                         Button("Disconnect / discard this intake", role: .destructive) { disconnectTarget = row.id }.disabled(busy)
                     }
                     }
                 }.textSelection(.enabled)
             }
-            Section {
+            IntakeSection("History") {
                 DisclosureGroup("Disconnected intake history") {
                     ForEach(rows.filter { $0.state == "DISCONNECTED" }) { row in
                         VStack(alignment: .leading) {
@@ -107,14 +172,54 @@ struct AquaAPIIntakeView: View {
                     }
                 }
             }
-        }
+    }
+
+    @ViewBuilder private var surface: some View {
+        #if os(macOS)
+        VStack(spacing: 0) {
+            HStack {
+                Text("Aqua API connection").font(.title2.bold()).foregroundStyle(AppTheme.gold)
+                Spacer()
+                if busy { ProgressView().controlSize(.small) }
+                Button(action: leaveConnection) { Label("Done", systemImage: "xmark.circle.fill") }
+                    .buttonStyle(.borderedProminent).controlSize(.large)
+                    .tint(.yellow).foregroundStyle(.black)
+                    .keyboardShortcut(.cancelAction)
+                    .accessibilityIdentifier("aqua.connection.back")
+                    .help("Return to the previous screen (Esc)")
+            }.padding(18)
+            if let message {
+                Text(message).font(.body).foregroundStyle(.white)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(12).background(.orange.opacity(0.18)).padding(.horizontal, 18)
+            }
+            ScrollView(.vertical, showsIndicators: true) {
+                VStack(alignment: .leading, spacing: 16) { sections }
+                    .textFieldStyle(.roundedBorder)
+                    .controlSize(.large)
+                    .lineLimit(nil)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(18)
+            }.scrollIndicators(.visible)
+        }.background(Color.black)
+        #else
+        Form { sections }
+        #endif
+    }
+
+    var body: some View {
+        surface
         .navigationTitle("Aqua API connection")
         .appInlineNavigationTitle()
         .scrollDismissesKeyboard(.interactively)
+        #if !os(macOS)
         .toolbar { ToolbarItemGroup(placement: .keyboard) { Spacer(); Button("Done") { enteringKey = false } } }
+        #endif
         .overlay { if scenePhase != .active { Color.black.ignoresSafeArea().overlay { Text("ChaseInGreen").foregroundStyle(.white) } } }
         .task { await refresh() }
-        .onDisappear { key = "" }
+        .onAppear { presented = true }
+        .onDisappear { presented = false; key = "" }
         .confirmationDialog("Disconnect this intake? Broker positions and history will not be changed.",
             isPresented: Binding(get: { disconnectTarget != nil }, set: { if !$0 { disconnectTarget = nil } })) {
             Button("Disconnect", role: .destructive) {
@@ -126,65 +231,213 @@ struct AquaAPIIntakeView: View {
         let parser = ISO8601DateFormatter(); parser.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         return (parser.date(from: value) ?? ISO8601DateFormatter().date(from: value))?.formatted(date: .abbreviated, time: .standard) ?? "Time unavailable"
     }
-    private func saveName(_ accountID: UUID) {
-        guard allowed, namingAvailable, !busy else { return }
-        let name = (accountNames[accountID] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        guard AccountAliasPresentation.valid(name), rows.contains(where: { $0.canonical_account_id == accountID && $0.canNameAccount }) else { return }
+    @MainActor private func refreshRoster(_ row: AquaAPIIntake, generation: UInt64) async throws {
+        let session = AuthSessionCoordinator.shared
+        let token = try await session.validAccessToken()
+        guard session.isCurrentSession(generation) else { throw CancellationError() }
+        let roster = try await AppRefreshCoordinator.shared.brokerAccounts(accessToken: token, force: true)
+        guard session.isCurrentSession(generation) else { throw CancellationError() }
+        if row.state == "BOUND" {
+            guard let account = row.canonical_account_id, let connection = row.connection_id,
+                  let native = row.native_account_id, !native.isEmpty,
+                  roster.filter({ $0.id == account && $0.accountNumber == native &&
+                      $0.brokerConnectionId.flatMap(UUID.init(uuidString:)) == connection }).count == 1
+            else { throw URLError(.cannotParseResponse) }
+        }
+        await onRosterChanged()
+    }
+
+    @MainActor private func finish(_ row: AquaAPIIntake, saveAlias: Bool = false) {
+        guard !busy, allowed, row.verified, let account = row.canonical_account_id else { return }
+        let session = AuthSessionCoordinator.shared
+        let generation = session.sessionGeneration
+        let name = (accountNames[account] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !saveAlias || (namingAvailable && AccountAliasPresentation.valid(name)) else { return }
         busy = true
+        message = "Checking the saved connection and active account…"
         Task {
             defer { busy = false }
             do {
-                let token = try await AuthSessionCoordinator.shared.validAccessToken()
-                let saved = try await APIService.shared.renameBrokerAccount(accountId: accountID, displayName: name, accessToken: token)
-                guard saved.id == accountID, saved.displayName == name else { throw URLError(.cannotParseResponse) }
-                savedNames[accountID] = name
-                _ = try? await AppRefreshCoordinator.shared.brokerAccounts(accessToken: token, force: true)
-                message = "Account name saved. Permissions unchanged."
-                dismiss()
+                let latest = try await APIService.shared.aquaIntakes()
+                guard session.isCurrentSession(generation), presented else { return }
+                rows = latest
+                let matches = latest.filter { $0.id == row.id }
+                guard matches.count == 1, let current = matches.first, current.verified,
+                      current.connection_id == row.connection_id, current.canonical_account_id == account,
+                      current.native_account_id == row.native_account_id else {
+                    message = "Saved connection changed. Check the account before finishing."
+                    return
+                }
+                if saveAlias {
+                    let token = try await session.validAccessToken()
+                    guard session.isCurrentSession(generation), presented else { return }
+                    let saved = try await APIService.shared.renameBrokerAccount(accountId: account, displayName: name, accessToken: token)
+                    guard saved.id == account, saved.displayName == name, session.isCurrentSession(generation) else {
+                        throw URLError(.cannotParseResponse)
+                    }
+                    savedNames[account] = name
+                }
+                try await refreshRoster(current, generation: generation)
+                guard session.isCurrentSession(generation) else { return }
+                leaveConnection()
             } catch {
-                let code = (error as NSError).code
-                message = [404, 405, 501].contains(code)
-                    ? "Account naming is not available on this server yet, or this account is unavailable. Keep your nickname here and retry after the account-naming release. Do not reconnect or generate another token."
-                    : "Account name was not confirmed saved. Your typed nickname is retained; retry when the server is available. Your connection and API key are unchanged."
+                guard session.isCurrentSession(generation) else { return }
+                message = "Setup not confirmed. Refresh saved status and check the active account. Keep your key."
             }
         }
     }
     private func refresh() async {
         guard !busy else { return }; busy = true; defer { busy = false }
-        do { rows = try await APIService.shared.aquaIntakes(); if rows.contains(where: { $0.id == intakeID }) { intakeID = UUID() }; allowed = true; showKeyEntry = !rows.contains(where: { $0.state == "BOUND" }); message = nil
-            let token = try await AuthSessionCoordinator.shared.validAccessToken()
-            namingAvailable = await APIService.shared.accountNamingAvailable(accessToken: token)
+        let session = AuthSessionCoordinator.shared
+        let generation = session.sessionGeneration
+        do {
+            let list = try await APIService.shared.aquaIntakes()
+            guard session.isCurrentSession(generation) else { return }
+            rows = list
+            allowed = true
+            showKeyEntry = true
+            message = nil
+            if let id = Self.pending[generation] {
+                reconcile(id, list)
+            }
+        } catch {
+            allowed = false
+            message = "Could not verify saved status. No retry was sent."
+            return
+        }
+        // Failure of the optional naming roster must not disable authenticated intake.
+        namingAvailable = false
+        do {
+            let token = try await session.validAccessToken()
+            let names = await APIService.shared.accountNamingAvailable(accessToken: token)
             let accounts = try await AppRefreshCoordinator.shared.brokerAccounts(accessToken: token)
+            guard session.isCurrentSession(generation) else { return }
+            namingAvailable = names
             for account in accounts where accountNames[account.id] == nil {
                 accountNames[account.id] = AccountAliasPresentation.draft(account.displayName)
                 savedNames[account.id] = AccountAliasPresentation.draft(account.displayName)
             }
-        }
-        catch { allowed = false; message = "Secure intake is unavailable or access was denied. No key was submitted." }
+        } catch { namingAvailable = false }
     }
+
+    private func reconcile(_ id: UUID, _ list: [AquaAPIIntake]) {
+        switch AquaAPIIntake.receipt(id, rows: list) {
+        case .absent:
+            message = "No matching receipt yet. Reuse only the same key for this pending request. No automatic retry."
+            requireReadback = false
+            return
+        case .conflict:
+            message = "Conflicting account receipt. Do not resubmit."
+            requireReadback = true
+            return
+        case .bound: message = "Existing account binding found. Check verification time below."
+        case .inactive: message = "Intake found without an active saved key. Check its status below."
+        case .saved: message = "Encrypted key retained. Check the account verification status below."
+        }
+        Self.pending.removeValue(forKey: AuthSessionCoordinator.shared.sessionGeneration)
+        requireReadback = false
+        showKeyEntry = false
+    }
+
     private func submit() {
-        guard !busy, allowed, !key.isEmpty else { return }
+        guard !busy, allowed, !key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, !requireReadback else { return }
+        let session = AuthSessionCoordinator.shared
+        let generation = session.sessionGeneration
+        let id = Self.pending[generation] ?? UUID()
+        Self.pending = [generation: id]
         busy = true
-        let submitted = key; key = ""
+        requireReadback = true
+        let submitted = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        message = "Connecting to Match-Trader…"
+        key = ""
         Task {
             defer { busy = false }
             do {
-                let row = try await APIService.shared.saveAquaAPIKey(submitted, intakeID: intakeID)
-                rows.removeAll { $0.id == row.id }; rows.insert(row, at: 0)
-                intakeID = UUID(); showKeyEntry = false; message = "Encrypted key saved. Validate the account below."
+                guard session.isCurrentSession(generation) else { return }
+                var row = try await APIService.shared.saveAquaAPIKey(submitted, intakeID: id)
+                guard session.isCurrentSession(generation) else { return }
+                guard row.id == id else { message = "Receipt mismatch. Refresh saved status."; return }
+                rows.removeAll { $0.id == id }
+                rows.insert(row, at: 0)
+                reconcile(id, [row])
+                if row.state == "RECEIVED", row.credential_retained {
+                    message = "Verifying the key and discovering the Aqua account…"
+                    do {
+                        row = try await APIService.shared.aquaIntakeAction(id, disconnect: false, initial: true)
+                    } catch {
+                        guard session.isCurrentSession(generation) else { return }
+                        message = "Key saved. Verification unconfirmed. Refresh saved status before retrying."
+                        return
+                    }
+                    guard session.isCurrentSession(generation), row.id == id else { return }
+                    rows.removeAll { $0.id == id }
+                    rows.insert(row, at: 0)
+                }
+                message = nil
+                if row.verified {
+                    do {
+                        try await refreshRoster(row, generation: generation)
+                        guard session.isCurrentSession(generation) else { return }
+                        message = "Aqua account connected and synchronized."
+                    }
+                    catch { message = "Connection saved. Active account not confirmed. Refresh before finishing." }
+                }
             } catch {
-                message = "Submission was not confirmed. Refresh saved status before retrying. Do not generate another key."
+                guard session.isCurrentSession(generation) else { return }
+                let error = error as NSError
+                let status = error.domain == "APIService" ? error.code : 0
+                let detail = status == 503 ? "ChaseINGreen enrollment unavailable (503). This does not establish a broker rejection." :
+                    status == 429 ? "Request limit reached (429). Wait for the cooldown." : "Submission unconfirmed."
+                message = detail + " Refresh saved status before retrying. Keep the original key."
             }
         }
     }
-    private func action(_ id: UUID, disconnect: Bool) {
-        guard !busy else { return }; busy = true
+    @MainActor private static var actionsInFlight = Set<UUID>()
+
+    @MainActor private func action(_ id: UUID, disconnect: Bool) {
+        guard !busy, allowed else { return }
+        let session = AuthSessionCoordinator.shared
+        let generation = session.sessionGeneration
+        guard Self.actionsInFlight.insert(id).inserted else {
+            message = "Connection check already in progress. Refresh saved status when it finishes."
+            return
+        }
+        busy = true
         Task {
-            defer { busy = false }
+            defer { Self.actionsInFlight.remove(id); busy = false }
             do {
+                guard session.isCurrentSession(generation) else { return }
                 let row = try await APIService.shared.aquaIntakeAction(id, disconnect: disconnect)
-                rows.removeAll { $0.id == row.id }; rows.insert(row, at: 0); message = nil
-            } catch { message = "Operation not confirmed. Refresh saved status; no automatic retry was made." }
+                guard session.isCurrentSession(generation), row.id == id else { return }
+                rows.removeAll { $0.id == row.id }
+                rows.insert(row, at: 0)
+                message = nil
+                guard row.verified || disconnect else { return }
+                do {
+                    try await refreshRoster(row, generation: generation)
+                } catch { message = "Connection updated. Refresh accounts to load the latest roster." }
+            } catch {
+                guard session.isCurrentSession(generation) else { return }
+                if let stage = error as? AquaActionFailure {
+                    switch stage {
+                    case .sessionCheck(let status):
+                        message = "Owner session check failed" + (status.map { " (HTTP \($0))" } ?? "") + ". No connection request sent."
+                    case .invalidReceipt:
+                        message = "Could not verify the response for this connection. Refresh saved status."
+                    }
+                    return
+                }
+                let failure = error as NSError
+                let code = failure.domain == "APIService" ? failure.code : 0
+                switch code {
+                case 503: message = "Connection service unavailable (503). Keep your saved key and retry later."
+                case 409: message = "ChaseINGreen declined the operation (409). Refresh saved status. This does not confirm a new provider rejection."
+                case 429: message = "Request limit reached (429). Wait for the cooldown, then refresh saved status."
+                case 401, 403: message = "Application access denied. Verify the signed-in owner session."
+                case 400...599: message = "Connection request returned HTTP \(code). Refresh saved status before retrying."
+                default: message = "Operation not confirmed. Refresh saved status before retrying. No automatic retry was made."
+                }
+            }
         }
     }
 }

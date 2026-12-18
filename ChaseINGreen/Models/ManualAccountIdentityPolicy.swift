@@ -58,6 +58,13 @@ enum ManualAccountSaveState: Equatable {
 
 /// A discovery symbol is a request for one broker instrument. Never map aliases or futures to spot.
 enum TicketCatalogPolicy {
+    static func matches(native: String, account: UUID, connection: UUID,
+                        receivedNative: String?, receivedAccount: UUID?, receivedConnection: UUID?,
+                        success: Bool?) -> Bool {
+        !native.isEmpty && success == true && receivedNative == native &&
+            receivedAccount == account && receivedConnection == connection
+    }
+
     static func permits(request: String?, selected: String, catalog: [String]) -> Bool {
         guard !selected.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               request == nil || request == selected else { return false }

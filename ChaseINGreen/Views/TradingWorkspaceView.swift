@@ -31,6 +31,7 @@ struct TradingWorkspaceView: View {
     @State private var krakenOrderType = "market"
     @State private var krakenQuantity = ""
     @State private var krakenLimitPrice = ""
+    @State private var krakenProtectiveStop = ""
     @State private var krakenTriggerPrice = ""
     @State private var krakenSecondaryPrice = ""
     @State private var krakenPreview: KrakenExecutionPreview?
@@ -1278,7 +1279,13 @@ struct TradingWorkspaceView: View {
         .background(Color.secondary.opacity(0.07))
         .clipShape(RoundedRectangle(cornerRadius: 12))
         .sheet(item: $selectedKrakenManagedTrade) { trade in
-            KrakenManageTradePreviewSheet(trade: trade)
+            KrakenHoldingSheet(trade: trade, account: krakenConnections.first {
+                guard let id = UUID(uuidString: $0.connectionId) else { return false }
+                return $0.isActive && $0.connectionId == selectedAccountContextID &&
+                    trade.providerKey == "kraken" &&
+                    UUID(uuidString: trade.brokerAccountId ?? "") == id &&
+                    (trade.connectionId == nil || UUID(uuidString: trade.connectionId ?? "") == id)
+            })
         }
     }
 
@@ -1397,10 +1404,13 @@ struct TradingWorkspaceView: View {
                 Text("NEW \(instrument.displaySymbol) TRADE / PREVIEW")
                     .font(.caption.bold())
                     .foregroundStyle(AppTheme.softGold)
-                Text("Preview only — no Kraken order can be submitted from this build.")
+                Text("Validation does not submit an order. Live confirmation requires a protected, approved ticket.")
                     .font(.caption2)
                     .foregroundStyle(AppTheme.secondaryText)
 
+                if let account = krakenConnections.first(where: { $0.connectionId == connectionID }) {
+                    KrakenOrderReadbackView(account: account).id(connectionID)
+                }
                 Picker("Side", selection: $krakenOrderSide) {
                     Text("Buy").tag("buy")
                     Text("Sell").tag("sell")
@@ -1432,6 +1442,13 @@ struct TradingWorkspaceView: View {
                 #endif
                         .textFieldStyle(.roundedBorder)
                         .onChange(of: krakenLimitPrice) { clearKrakenPreview() }
+                    if krakenOrderSide == "buy" {
+                        TextField("Conditional stop-loss price", text: $krakenProtectiveStop)
+                            .textFieldStyle(.roundedBorder)
+                            .onChange(of: krakenProtectiveStop) { clearKrakenPreview() }
+                        Text("A stop can fill below its trigger. Validation places no order.")
+                            .font(.caption2)
+                    }
                 } else if krakenOrderType != "market" {
                     TextField("Trigger price", text: $krakenTriggerPrice)
                     #if os(iOS)
@@ -1449,6 +1466,13 @@ struct TradingWorkspaceView: View {
                     }
                 }
 
+                if krakenOrderType == "limit",
+                   let account = krakenConnections.first(where: { $0.connectionId == connectionID }) {
+                    KrakenMinimumView(account: account, pair: instrument.providerSymbol,
+                                      side: krakenOrderSide, stop: krakenProtectiveStop,
+                                      quantity: krakenQuantity, limit: krakenLimitPrice)
+                        .id(krakenContextGeneration)
+                }
                 Button(isLoadingKrakenPreview ? "Validating…" : "Preview with Kraken") {
                     Task {
                         await requestKrakenPreview(
@@ -2170,13 +2194,15 @@ struct TradingWorkspaceView: View {
                     side: krakenOrderSide,
                     orderType: krakenOrderType,
                     quantity: krakenQuantity,
-                    limitPrice: optionalKrakenText(krakenLimitPrice),
-                    triggerPrice: optionalKrakenText(krakenTriggerPrice),
-                    secondaryPrice: optionalKrakenText(krakenSecondaryPrice)
+                    limitPrice: krakenOrderType == "limit" ? optionalKrakenText(krakenLimitPrice) : nil,
+                    triggerPrice: ["market","limit"].contains(krakenOrderType) ? nil : optionalKrakenText(krakenTriggerPrice),
+                    secondaryPrice: krakenOrderType.hasSuffix("-limit") ? optionalKrakenText(krakenSecondaryPrice) : nil,
+                    protectiveStop: krakenOrderSide == "buy" && krakenOrderType == "limit" ? optionalKrakenText(krakenProtectiveStop) : nil
                 ),
                 accessToken: accessToken
             )
             guard generation == krakenContextGeneration,
+                  response.preview.connectionId.lowercased() == connectionID.lowercased(),
                   selectedAccountContextID == connectionID,
                   selectedKrakenInstrument?.providerSymbol == instrument.providerSymbol else {
                 return
@@ -2514,7 +2540,7 @@ struct TradingWorkspaceView: View {
 
             Text(
                 trade.providerKey == "kraken"
-                    ? "Tap to review this broker-authoritative position. Kraken execution remains disabled."
+                    ? "Review the holding and check matching journal orders."
                     : "Tap to manage this tracked trade."
             )
                 .font(.caption2)
@@ -2820,11 +2846,11 @@ struct TradingWorkspaceView: View {
     }
 }
 
-private struct KrakenManageTradePreviewSheet: View {
+private struct KrakenHoldingSheet: View {
     @Environment(\.dismiss) private var dismiss
     let trade: LoggedTradeResponse
 
-    private let capabilities = ManageTradeCapabilities.krakenPreviewOnly
+    let account: KrakenConnectionSummary?
 
     var body: some View {
         NavigationStack {
@@ -2833,27 +2859,21 @@ private struct KrakenManageTradePreviewSheet: View {
                     NormalizedPositionCard(position: trade)
                 }
 
-                Section("Protection") {
-                    capabilityRow("Apply stop loss", enabled: capabilities.canSetStopLoss)
-                    capabilityRow("Apply take profit", enabled: capabilities.canSetTakeProfit)
-                    capabilityRow("Trailing stop", enabled: capabilities.canUseTrailingStop)
-                    capabilityRow("Move to break even", enabled: capabilities.canMoveToBreakEven)
-                }
-
-                Section("Position Actions") {
-                    capabilityRow("Partial close", enabled: capabilities.canPartialClose)
-                    capabilityRow("Full close", enabled: capabilities.canFullClose)
-                    capabilityRow("Amend order", enabled: capabilities.canAmendOrder)
-                    capabilityRow("Cancel order", enabled: capabilities.canCancelOrder)
-                }
-
-                Section("Preview-Only Safety") {
-                    Text("Kraken live execution is disabled. These controls show ChaseINGreen's common Manage Trade language without placing, changing, closing, or cancelling an order.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    Text("Use New Trade / Preview in Kraken Trader to validate a proposed Kraken order without executing it.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                if let account {
+                    Section("Account orders and protection") {
+                        KrakenOrderReadbackView(account: account).id(account.connectionId)
+                    }
+                    Section("Close managed position") {
+                        Text("Only the journal-owned lot can be sold. Existing investments are excluded. A reserved lot cannot be sold while its stop is working.")
+                        if let pair = trade.providerPair, !pair.isEmpty {
+                            KrakenMinimumView(account: account, pair: pair, side: "sell",
+                                              stop: "", quantity: "", limit: "")
+                        } else {
+                            Text("Exact Kraken pair unavailable. Select the matching pair in Kraken Trader.")
+                        }
+                    }
+                } else {
+                    Text("Observation only. No matching active account binding.")
                 }
             }
             .navigationTitle("Kraken holding")
@@ -2866,16 +2886,7 @@ private struct KrakenManageTradePreviewSheet: View {
         }
     }
 
-    private func capabilityRow(_ title: String, enabled: Bool) -> some View {
-        HStack {
-            Text(title)
-            Spacer()
-            Text(enabled ? "Available" : "Unavailable here")
-                .foregroundStyle(enabled ? .green : .secondary)
-        }
-    }
 }
-
 
 /// Immutable account route from the room. A different route owns a different VM.
 struct BrokerRoomWorkspaceDestination: View {
@@ -2932,5 +2943,190 @@ struct BrokerRoomWorkspaceDestination: View {
                 message = "Selected account or instrument is unavailable. Return to the broker room and choose again."
             }
         }
+    }
+}
+
+private struct KrakenOrderReadbackView: View {
+    let account: KrakenConnectionSummary
+    @State private var pendingAction: KrakenOrderReadback.Record?
+    @State private var reducedQuantity = ""
+    @State private var actionIsCancel = true
+    @State private var reportGeneration: UInt64?
+    @State private var report: KrakenOrderReadback?
+    @State private var failure: String?
+    @State private var loading = false
+
+    var body: some View {
+        VStack(alignment: .leading) {
+            Button(loading ? "Checking Kraken…" : "Check account orders and fills") {
+                Task { await load() }
+            }.disabled(loading)
+            if let failure { Text(failure).foregroundStyle(.orange) }
+            if let report {
+                Text("\(account.connectionName) · \(report.received_at)")
+                if let error = report.reconciliation_error { Text(error).foregroundStyle(.orange) }
+                if let f = report.performance {
+                    Text("Baseline \(f.baseline) \(f.currency) · Realized \(f.realized_net) · \(f.stopped ? "STOP" : "±10% review")")
+                    Text("Protection \(f.protection ?? "no managed lot recorded")")
+                }
+                ForEach(["working", "closed", "fills"], id: \.self) { section in
+                    let rows = report.records.filter { $0.section == section }
+                    let status = report.sections[section] ?? "UNKNOWN"
+                    DisclosureGroup(section.capitalized + " · " + (status == "RETURNED" ? String(rows.count) : status.replacingOccurrences(of: "_", with: " "))) {
+                        ForEach(rows, id: \.reference) { row in
+                            VStack(alignment: .leading) {
+                                Text("\(row.symbol) · \(row.side) · \(row.order_type) · \(row.status)")
+                                Text("Filled \(row.filled ?? "unknown") of \(row.quantity ?? "unknown") · fee \(row.fee ?? "unknown")")
+                                Text("Price \(row.price ?? "unknown") · …\(row.reference.suffix(8))")
+                                if row.section == "working" {
+                                    if let blocker = row.management_blocker {
+                                        Text(reason(blocker)).foregroundStyle(.orange)
+                                    } else if row.intent_id != nil && row.version != nil {
+                                        HStack {
+                                            Button("Amend quantity down") {
+                                                reducedQuantity = ""
+                                                actionIsCancel = false
+                                                pendingAction = row
+                                            }
+                                            Button("Cancel entry") {
+                                                actionIsCancel = true
+                                                pendingAction = row
+                                            }
+                                        }.disabled(loading)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }.font(.caption).privacySensitive()
+        .alert(actionIsCancel ? "Cancel this live entry?" : "Reduce this live entry?",
+               isPresented: Binding(get: { pendingAction != nil }, set: { if !$0 { pendingAction = nil } }),
+               presenting: pendingAction) { order in
+            if !actionIsCancel { TextField("New total quantity, including fills", text: $reducedQuantity) }
+            Button(actionIsCancel ? "Confirm live cancellation" : "Confirm live reduction", role: .destructive) {
+                let newTotal = actionIsCancel ? nil : reducedQuantity
+                Task { await manage(order, newTotal: newTotal) }
+            }
+            Button("Keep order", role: .cancel) {}
+        } message: { row in
+            Text("\(account.connectionName) · …\(account.connectionId.suffix(6)) · \(row.symbol) · order …\(row.reference.suffix(8)) · \(row.filled ?? "?") of \(row.quantity ?? "?") filled. Existing fills remain open.")
+        }
+    }
+
+    private func reason(_ code: String) -> String {
+        switch code {
+        case "MANUAL_DISPATCH_DISABLED": return "Manual order changes are off on this server."
+        case "KEY_PERMISSION_MISSING": return "The Kraken key lacks order-management permission."
+        case "MANUAL_AUTHORIZATION_REQUIRED": return "Manual trading access required."
+        case "NO_MATCHING_APPROVED_ENTRY": return "No matching approved working entry. This order is observation only."
+        default: return "Order changes unavailable."
+        }
+    }
+
+    @MainActor private func manage(_ row: KrakenOrderReadback.Record, newTotal: String?) async {
+        guard !loading, let generation = reportGeneration,
+              AuthSessionCoordinator.shared.isCurrentSession(generation) else { return }
+        loading = true
+        report = nil
+        defer { loading = false }
+        do {
+            let accepted = try await APIService.shared.manageKrakenEntry(account, row: row, newTotal: newTotal, generation: generation)
+            failure = accepted ? "Broker acknowledgment received. Refresh orders and fills to verify." : "Unconfirmed. Check orders and fills before any further action."
+        } catch {
+            failure = "Change not confirmed. Reconcile orders and fills. Do not resubmit."
+        }
+    }
+
+    @MainActor private func load() async {
+        guard !loading else { return }
+        loading = true
+        defer { loading = false }
+        failure = nil
+        report = nil
+        let generation = AuthSessionCoordinator.shared.sessionGeneration
+        do {
+            reportGeneration = generation
+            report = try await APIService.shared.readKrakenOrders(account, generation: generation)
+        } catch {
+            let e = error as NSError
+            switch (e.domain, e.code) {
+            case ("APIService", 404): failure = "Order readback route or account binding unavailable."
+            case ("APIService", 403), ("APIService", 401): failure = "ChaseINGreen access denied. Check your session."
+            case ("APIService", 409): failure = "Account changed during verification."
+            case ("APIService", 502): failure = "Kraken rejected the read or returned an invalid response."
+            default: failure = "Order readback unavailable. Order status unknown."
+            }
+        }
+    }
+}
+
+private struct KrakenMinimumView: View {
+    let account: KrakenConnectionSummary
+    let pair, side, stop, quantity, limit: String
+    @State private var proposal: KrakenMinimumTicket?
+    @State private var generation: UInt64?
+    @State private var message: String?
+    @State private var confirming = false
+    @State private var busy = false
+
+    var body: some View {
+        VStack(alignment: .leading) {
+            Text("Leave the limit empty to use the current ask for buys or bid for sells. Review does not submit an order.")
+            Button(quantity.isEmpty ? (side == "buy" ? "Calculate minimum protected buy" : "Review full managed close") : "Review exact Kraken limit order") {
+                Task { await prepare() }
+            }.disabled(busy || (side == "buy" && stop.isEmpty))
+            if let p = proposal {
+                let t = p.ticket
+                Text("\(account.connectionName) · \(t.scope) · \(t.pair)")
+                Text("Bid \(t.bid) / Ask \(t.ask) · \(t.received)")
+                Text("Free \(t.available) \(side == "buy" ? t.quote : t.base) · Fee estimate \(t.fee) \(t.quote)")
+                Text("Fill or kill · \(t.side) \(t.quantity) at \(t.price) · Expires \(p.expires)")
+                if let loss = t.planned_loss {
+                    Text("Cost \(t.required ?? "unknown") · Stop \(t.stop ?? "unknown") · Exit fee \(t.exit_fee ?? "unknown")")
+                    Text("Planned loss \(loss) \(t.quote). Gaps or slippage can increase loss.")
+                }
+                if p.manual_enabled {
+                    Button("Review real \(side)") { confirming = true }
+                        .disabled(busy)
+                        .alert("Submit real Kraken \(side)?", isPresented: $confirming) {
+                            Button("Cancel", role: .cancel) {}
+                            Button("Confirm real \(side)", role: .destructive) { Task { await submit(p) } }
+                        } message: {
+                            Text("\(account.connectionName) · \(t.scope)\n\(t.quantity) \(t.pair) at \(t.price) FOK\nStop \(t.stop ?? "exit") · Fee \(t.fee) \(t.quote)\nPlanned loss \(t.planned_loss ?? "closing only"). Fill and protection require independent readback.")
+                        }
+                } else { Text("Manual dispatch disabled by server").foregroundStyle(.orange) }
+            }
+            if let message { Text(message).foregroundStyle(.orange) }
+        }.font(.caption)
+    }
+
+    @MainActor private func prepare() async {
+        guard !busy else { return }
+        busy = true
+        defer { busy = false }
+        proposal = nil
+        message = nil
+        let g = AuthSessionCoordinator.shared.sessionGeneration
+        do {
+            let p = try await APIService.shared.krakenMinimum(account, pair: pair, side: side,
+                stop: side == "buy" ? stop : nil, quantity: quantity, limit: limit, generation: g)
+            guard AuthSessionCoordinator.shared.isCurrentSession(g) else { return }
+            generation = g
+            proposal = p
+        } catch { message = error.localizedDescription }
+    }
+
+    @MainActor private func submit(_ p: KrakenMinimumTicket) async {
+        guard !busy, proposal?.intent == p.intent, let generation,
+              AuthSessionCoordinator.shared.isCurrentSession(generation) else { return }
+        proposal = nil
+        busy = true
+        defer { busy = false }
+        do {
+            let state = try await APIService.shared.confirmKrakenMinimum(p, generation: generation)
+            message = "\(state). Check orders and fills. Protection unverified. Do not resubmit."
+        } catch { message = "Outcome unconfirmed. Check orders and fills. Do not resubmit." }
     }
 }

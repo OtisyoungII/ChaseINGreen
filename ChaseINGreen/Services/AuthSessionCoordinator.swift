@@ -79,8 +79,8 @@ final class AuthSessionCoordinator: ObservableObject, @unchecked Sendable {
     func validAccessToken(
         minTTL: Int = AuthRequestRecoveryPolicy.credentialMinimumTTL
     ) async throws -> String {
-        let expectedGeneration = sessionGeneration
-        guard isCurrentSession(expectedGeneration) else {
+        let (expectedGeneration, initialToken) = lock.withLock { (entitlementEpoch.generation, accessToken) }
+        guard initialToken != nil, isCurrentSession(expectedGeneration) else {
             throw authenticationRequiredError()
         }
 
@@ -125,7 +125,8 @@ final class AuthSessionCoordinator: ObservableObject, @unchecked Sendable {
                     }
                     if self.requiresReauthentication(error) {
                         DispatchQueue.main.async {
-                            guard self.isCurrentSession(expectedGeneration) else { return }
+                            guard self.isCurrentSession(expectedGeneration),
+                                  self.currentAccessToken == initialToken else { return }
                             NotificationCenter.default.post(
                                 name: .chaseINGreenReauthenticationRequired,
                                 object: nil
@@ -234,7 +235,8 @@ final class AuthSessionCoordinator: ObservableObject, @unchecked Sendable {
                     )
                     if self.requiresReauthentication(error) {
                         DispatchQueue.main.async {
-                            guard self.isCurrentSession(renewalGeneration) else { return }
+                            guard self.isCurrentSession(renewalGeneration),
+                                  self.currentAccessToken == rejectedToken else { return }
                             NotificationCenter.default.post(
                                 name: .chaseINGreenReauthenticationRequired,
                                 object: nil

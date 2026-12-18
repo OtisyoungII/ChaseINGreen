@@ -633,8 +633,10 @@ struct ContentView: View {
             credentials,
             persist: persistAfterValidation
         )
+        let generation = AuthSessionCoordinator.shared.sessionGeneration
         Task {
             await MainActor.run {
+                guard AuthSessionCoordinator.shared.isCurrentSession(generation) else { return }
                 isCheckingAccess = true
                 authMessage = "Verifying account access..."
             }
@@ -647,6 +649,7 @@ struct ContentView: View {
 
             if let cachedUser, !cachedUser.isBanned {
                 await MainActor.run {
+                    guard AuthSessionCoordinator.shared.isCurrentSession(generation) else { return }
                     accessToken = credentials.accessToken
                     isLoggedIn = true
                     isRuntimeEntered = AppRefreshCoordinator.shared
@@ -675,6 +678,7 @@ struct ContentView: View {
                 )
 
                 await MainActor.run {
+                    guard AuthSessionCoordinator.shared.isCurrentSession(generation) else { return }
                     isCheckingAccess = false
 
                     if user.isBanned {
@@ -711,6 +715,7 @@ struct ContentView: View {
                 print("✅ Login and access check succeeded")
             } catch {
                 await MainActor.run {
+                    guard AuthSessionCoordinator.shared.isCurrentSession(generation) else { return }
                     isCheckingAccess = false
 
                     let error = error as NSError

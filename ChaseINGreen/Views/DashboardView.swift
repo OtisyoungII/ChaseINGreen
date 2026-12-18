@@ -490,13 +490,21 @@ struct DashboardView: View {
             TabView(selection: $showingDiscover) {
                 Tab("Trade Home", systemImage: "chart.line.uptrend.xyaxis", value: false) { tradeHome }
                 Tab("Discover", systemImage: "binoculars", value: true) {
-                    MarketDiscoveryView(accessToken: accessToken, watchSymbols: selectedDashboardWatchlist?.symbols ?? [],
-                        accounts: brokerAccounts, initialAccount: selectedDashboardAccountID)
-                        .id(discoverySession.sessionGeneration)
+                    discoveryTab
                 }
             }
             .navigationTitle(showingDiscover ? "Discover" : "Trade Home")
         } else { tradeHome }
+    }
+
+    private var discoveryTab: some View {
+        MarketDiscoveryView(
+            accessToken: accessToken,
+            watchSymbols: selectedDashboardWatchlist?.symbols ?? [],
+            accounts: brokerAccounts,
+            initialAccount: selectedDashboardAccountID
+        )
+        .id(discoverySession.sessionGeneration)
     }
 
     private var tradeHome: some View {

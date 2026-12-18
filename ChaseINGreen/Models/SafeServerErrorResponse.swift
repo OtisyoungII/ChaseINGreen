@@ -11,6 +11,16 @@ struct SafeServerErrorResponse: Decodable, Sendable {
 
     private struct ValidationDetail: Decodable { let msg: String }
 
+    private struct KrakenFailure: Decodable {
+        let sync_status: String
+        let upstream: Upstream?
+        struct Upstream: Decodable {
+            let provider: String?
+            let operation: String?
+            let status_code: Int?
+        }
+    }
+
     private struct StructuredDetail: Decodable {
         let state: String?
         let headline: String?
@@ -27,6 +37,19 @@ struct SafeServerErrorResponse: Decodable, Sendable {
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
+        if let failure = try? container.decode(KrakenFailure.self, forKey: .detail),
+           failure.sync_status == "PROVIDER_ERROR", failure.upstream?.provider == "kraken" {
+            let reads = ["Permissions", "GetApiKeyInfo", "BalanceEx", "OpenOrders",
+                         "TradesHistory", "ClosedOrders", "Ledgers", "Ticker", "AssetPairs"]
+            let stage = reads.first(where: { $0 == failure.upstream?.operation }) ?? "unknown stage"
+            upstreamStatus = failure.upstream?.status_code.flatMap { (100...599).contains($0) ? $0 : nil }
+            let http = upstreamStatus.map { " · upstream HTTP \($0)" } ?? ""
+            readableMessage = "Kraken sync failed at \(stage)\(http). Retained balances are not current."
+            availability = nil
+            status = "PROVIDER_ERROR"
+            reason = stage
+            return
+        }
         if let detail = try? container.decode(StructuredDetail.self, forKey: .detail) {
             availability = detail.state
             let primary = detail.message ?? detail.headline ?? detail.state.flatMap { ValuationAvailability(rawValue: $0)?.label }

@@ -42,6 +42,7 @@ let package = Package(
                 "TradeQuantityEditPolicy.swift",
                 "ManualAccountIdentityPolicy.swift",
                 "IBKREnrollmentHandoff.swift",
+                "IBKRStockReview.swift",
                 "BrokerInstrumentContext.swift",
                 "AquaProtectionBatchPolicy.swift",
                 "AquaLoginCredentialPolicy.swift",

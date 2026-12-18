@@ -23,6 +23,28 @@ struct RobinhoodTradeProposal: Decodable, Identifiable {
     let execution_authorized: Bool
     let can_confirm: Bool
     let broker_order_id: String?
+    let canonical_account_id, connection_id: String?
+    let lifecycle: Lifecycle?
+
+    struct Lifecycle: Decodable {
+        struct Fill: Decodable {
+            let quantity, price, timestamp: String
+        }
+        struct Timing: Decodable {
+            let provider_response, total_fill, total_reconciliation: Double?
+        }
+        let resolution, actual_fee, average_fill: String?
+        let executions: [Fill]?
+        let latency_ms: Timing?
+    }
+
+    func matches(connection: String, account: String, suffix: String) -> Bool {
+        guard let cid = UUID(uuidString: connection), let aid = UUID(uuidString: account),
+              UUID(uuidString: id) != nil, !suffix.isEmpty else { return false }
+        return UUID(uuidString: connection_id ?? "") == cid
+            && UUID(uuidString: canonical_account_id ?? "") == aid && account_suffix == suffix
+    }
+
 
     func permitsConfirmation(at now: Date) -> Bool {
         guard can_confirm, execution_authorized, blockers.isEmpty, state == "previewed",
@@ -35,7 +57,7 @@ struct RobinhoodTradeProposal: Decodable, Identifiable {
     }
     static func blockerText(_ code: String) -> String {
         switch code {
-        case "FIRST_LIVE_TEST_NOT_AUTHORIZED": return "First live test has not been authorized. No order can be sent."
+        case "MANUAL_EXECUTION_DISABLED", "FIRST_LIVE_TEST_NOT_AUTHORIZED": return "Manual submission is unavailable. No order was sent."
         case "INSUFFICIENT_BUYING_POWER": return "Insufficient Robinhood Crypto buying power. Stock holdings are outside this account view."
         case "INSUFFICIENT_CRYPTO_HOLDINGS_NO_SHORTING": return "Not enough available crypto to sell. Short selling is not supported."
         case "PROPOSAL_EXPIRED", "MARKET_EVIDENCE_STALE", "ACCOUNT_EVIDENCE_STALE": return "Evidence expired. Prepare a fresh review before confirming."

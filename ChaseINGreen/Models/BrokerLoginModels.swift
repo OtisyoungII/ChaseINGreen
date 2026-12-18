@@ -161,6 +161,7 @@ struct KrakenExecutionPreviewRequest: Codable {
     let limitPrice: String?
     let triggerPrice: String?
     let secondaryPrice: String?
+    var protectiveStop: String? = nil
 
     enum CodingKeys: String, CodingKey {
         case connectionId = "connection_id"
@@ -172,6 +173,7 @@ struct KrakenExecutionPreviewRequest: Codable {
         case limitPrice = "limit_price"
         case triggerPrice = "trigger_price"
         case secondaryPrice = "secondary_price"
+        case protectiveStop = "protective_stop"
     }
 }
 

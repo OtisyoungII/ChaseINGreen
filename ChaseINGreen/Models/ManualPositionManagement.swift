@@ -16,17 +16,20 @@ enum ManualPositionManagementPolicy {
 
     static func blockerDescription(_ code: String) -> String {
         switch code {
-        case "LIVE_MANAGEMENT_NOT_ACTIVATED": return "Live management has not been activated."
-        case "ACCOUNT_TRADE_AUTHORIZATION_NOT_GRANTED": return "This account is authorized for reads, not Chase trading."
-        case "ACTION_PROVIDER_QUALIFICATION_MISSING": return "This operation has no recorded provider qualification for this account."
+        case "LIVE_MANAGEMENT_NOT_ACTIVATED": return "ChaseINGreen has disabled manual position management."
+        case "ACCOUNT_TRADE_AUTHORIZATION_NOT_GRANTED": return "ChaseINGreen has no current manual approval for this account."
+        case "ACTION_PROVIDER_QUALIFICATION_MISSING": return "ChaseINGreen has no current permission record for this action."
+        case "CHASE_PROTECTED_ACCOUNT_READ_ONLY": return "ChaseINGreen protects this account as read-only."
         case "QUALIFICATION_CREDENTIAL_MISMATCH": return "Recorded operation qualification does not match this connection."
-        case "PROVIDER_TRADING_ACCESS_UNAVAILABLE": return "The provider does not report trading access."
-        case "PROVIDER_CLOSE_ONLY_RESTRICTION": return "The provider reports close-only access; protection changes are restricted."
+        case "PROVIDER_TRADING_ACCESS_UNAVAILABLE": return "Current account trading access could not be confirmed."
+        case "PROVIDER_CLOSE_ONLY_RESTRICTION": return "Match-Trader reports close-only access."
+        case "SCOPED_MANUAL_AUTHORIZATION_UNAVAILABLE": return "The saved ChaseINGreen approval does not cover this action."
+        case "OPERATION_NOT_ACTIVATED_PENDING_QUALIFICATION": return "ChaseINGreen has disabled this operation."
         default: return code
         }
     }
     static func permits(_ profile: SessionCapabilityProfile?) -> Bool {
-        profile?.isAdmin == true && profile?.isBanned == false
+        BrokerRoomAccessPolicy.permits(profile)
     }
     static func accepts(account: UUID, connection: UUID, responseAccount: String, responseConnection: String,
                         generation: UInt64, currentGeneration: UInt64) -> Bool {

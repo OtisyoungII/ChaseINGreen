@@ -44,7 +44,7 @@ struct BrokerTradingSurface: View {
             Text(status).font(.caption).foregroundStyle(.secondary)
             if loading { ProgressView("Preparing selected account…") }
             Button("Reload account instruments", systemImage: "arrow.clockwise") {
-                Task { await prepare() }
+                Task { await prepare(forceCatalog: true) }
             }
             .buttonStyle(.bordered)
             .disabled(loading)
@@ -62,6 +62,16 @@ struct BrokerTradingSurface: View {
 
             }
             if let chosen {
+                if provider == "robinhood", !manual, let binding = chosen.robinhood,
+                   binding.account == (account.canonicalAccountId ?? account.id.uuidString).lowercased(),
+                   binding.connection == account.brokerConnectionId?.lowercased(),
+                   BrokerRoomAccessPolicy.permits(session.capabilityProfile) {
+                    NavigationLink("Trade \(chosen.symbol) · …\(binding.suffix)") {
+                        RobinhoodConfirmTradeView(connectionID: binding.connection, accountID: binding.account,
+                            accountSuffix: binding.suffix, accessToken: accessToken, selectedPair: chosen.symbol)
+                            .id("\(session.sessionGeneration)|\(binding.connection)|\(binding.account)|\(chosen.symbol)")
+                    }
+                }
                 if provider == "matchtrader", ManualPositionManagementPolicy.permits(session.capabilityProfile),
                    let rawConnection = account.brokerConnectionId, UUID(uuidString: rawConnection) != nil {
                     HStack {
@@ -152,7 +162,7 @@ struct BrokerTradingSurface: View {
         .task(id: chartKey) { await loadChart() }
     }
 
-    @MainActor private func prepare() async {
+    @MainActor private func prepare(forceCatalog: Bool = false) async {
         loading = true
         defer { loading = false }
         let generation = session.sessionGeneration
@@ -175,7 +185,7 @@ struct BrokerTradingSurface: View {
                 }
                 message = "Kraken venue products · \(response.freshness). Venue availability is not account permission."
             } else if provider == "matchtrader" {
-                let response = try await APIService.shared.fetchMatchTraderInstruments(accountId: account.accountId, accessToken: accessToken, canonicalAccountID: account.id, connectionID: account.brokerConnectionId)
+                let response = try await APIService.shared.fetchMatchTraderInstruments(accountId: account.accountId, accessToken: accessToken, forceRefresh: forceCatalog, canonicalAccountID: account.id, connectionID: account.brokerConnectionId)
                 guard response.success != false, response.accountId == account.accountId else { throw CancellationError() }
                 aquaTicketInstruments = response.instruments ?? []
                 result = (response.instruments ?? []).map {
@@ -191,10 +201,13 @@ struct BrokerTradingSurface: View {
                       let truth = response.accounts.first(where: {
                           $0.snapshot.account.identity.canonical_account_id?.lowercased() == (account.canonicalAccountId ?? account.id.uuidString).lowercased()
                       }) else { throw CancellationError() }
+                let identity = truth.snapshot.account.identity
+                let binding = (cid.lowercased(), (identity.canonical_account_id ?? "").lowercased(), String(identity.native_account_id.suffix(4)))
                 result = (truth.pairs ?? []).map {
                     Instrument(id: $0.symbol, label: $0.symbol, symbol: $0.symbol,
                         mechanics: "Crypto only · minimum \($0.min_order_size ?? "unavailable") · asset increment \($0.asset_increment ?? "unavailable"). Equities/futures not covered.",
-                        capability: "API tradable: \($0.is_api_tradable.map(String.init) ?? "unknown"). Chase authorization remains separate.")
+                        capability: "API tradable: \($0.is_api_tradable.map(String.init) ?? "unknown"). Orders require a fresh broker check.",
+                        robinhood: $0.is_api_tradable == true && !binding.2.isEmpty ? binding : nil)
                 }
                 retainedOrders = truth.snapshot.orders
                 message = "Retained Robinhood Crypto products/orders · \(truth.snapshot.account.freshness) · observed \(truth.snapshot.account.received_at). No provider refresh performed."
@@ -216,7 +229,7 @@ struct BrokerTradingSurface: View {
             await loadChart()
         } catch {
             guard !Task.isCancelled, session.isCurrentSession(generation) else { return }
-            status = "Instrument preparation unavailable for this exact account. No login/reconnect or fallback account was attempted."
+            status = (provider == "matchtrader" ? AquaCatalogIssue.reason(error) : "Instrument preparation unavailable for this exact account.") + " No login/reconnect or fallback account was attempted."
             prepared = true
         }
     }
@@ -250,5 +263,6 @@ struct BrokerTradingSurface: View {
         let symbol: String
         let mechanics: String
         let capability: String
+        var robinhood: (connection: String, account: String, suffix: String)? = nil
     }
 }

@@ -345,7 +345,7 @@ extension APIService {
         let data = try await sendRequest(
             path: "/crypto-brokers/kraken/connections",
             method: "POST", accessToken: accessToken, body: body,
-            label: "registerKrakenConnection"
+            label: "registerKrakenConnection", allowsAuthRefresh: false
         )
         return try decode(KrakenConnectionResponse.self, from: data,
                           label: "registerKrakenConnection")
@@ -458,11 +458,11 @@ extension APIService {
     ) async throws -> KrakenExecutionPreviewResponse {
         let body = try encode(request, label: "previewKrakenExecution")
         let data = try await sendRequest(
-            path: "/crypto-brokers/kraken/execution/preview",
+            path: request.protectiveStop == nil ? "/crypto-brokers/kraken/execution/preview" : "/crypto-brokers/kraken/execution/conditional-preview",
             method: "POST",
             accessToken: accessToken,
             body: body,
-            label: "previewKrakenExecution"
+            label: "previewKrakenExecution", allowsAuthRefresh: false
         )
         return try decode(
             KrakenExecutionPreviewResponse.self,
@@ -479,7 +479,8 @@ extension APIService {
             connectionId: connectionId), label: "syncKrakenConnection")
         let data = try await sendRequest(
             path: "/crypto-brokers/kraken/sync", method: "POST",
-            accessToken: accessToken, body: body, label: "syncKrakenConnection"
+            accessToken: accessToken, body: body, label: "syncKrakenConnection",
+            expectedAuthGeneration: AuthSessionCoordinator.shared.sessionGeneration
         )
         return try decode(KrakenSyncResponse.self, from: data,
                           label: "syncKrakenConnection")
@@ -721,11 +722,18 @@ extension APIService {
         let cacheAccountID = canonicalAccountID == nil && connectionID == nil
             ? accountId
             : [accountId, canonicalAccountID?.uuidString ?? "", connectionID ?? ""].joined(separator: "|")
+        func matchesScope(_ result: MatchTraderInstrumentsResponse) -> Bool {
+            if canonicalAccountID == nil && connectionID == nil { return true }
+            guard let account = canonicalAccountID, let connection = connectionID.flatMap(UUID.init(uuidString:)) else { return false }
+            return TicketCatalogPolicy.matches(native: accountId, account: account, connection: connection,
+                receivedNative: result.accountId, receivedAccount: result.canonicalAccountID,
+                receivedConnection: result.connectionID, success: result.success)
+        }
         if !forceRefresh,
            let cached = MatchTraderAPICache.shared.cachedInstruments(
                 accountId: cacheAccountID,
                 accessToken: accessToken
-           ) {
+           ), matchesScope(cached) {
             print(
                 "[AquaInstrumentCatalog] source=cache "
                 + "account=\(accountId) count=\(cached.instruments?.count ?? 0)"
@@ -764,7 +772,7 @@ extension APIService {
                 label: "fetchMatchTraderInstruments"
             )
         } catch {
-            if canonicalAccountID == nil, let stale { return stale }
+            if canonicalAccountID == nil, connectionID == nil, let stale { return stale }
             throw error
         }
 
@@ -773,6 +781,14 @@ extension APIService {
             from: data,
             label: "fetchMatchTraderInstruments"
         )
+        guard matchesScope(response) else {
+            if response.success != true { throw AquaCatalogIssue.unsuccessful }
+            if response.accountId != accountId { throw AquaCatalogIssue.native }
+            if response.canonicalAccountID == nil { throw AquaCatalogIssue.noAccount }
+            if response.canonicalAccountID != canonicalAccountID { throw AquaCatalogIssue.account }
+            if response.connectionID == nil { throw AquaCatalogIssue.noConnection }
+            throw AquaCatalogIssue.connection
+        }
         MatchTraderAPICache.shared.saveInstruments(
             response,
             accountId: cacheAccountID,
@@ -1127,5 +1143,285 @@ extension APIService {
         guard read.matches(account.id, connection: connection, native: number, code: account.currency, now: Date())
         else { throw URLError(.badServerResponse) }
         return read
+    }
+}
+
+enum AquaCatalogIssue: String, Error {
+    case unsuccessful = "Catalog did not confirm success."
+    case native = "Provider account number missing or mismatched."
+    case noAccount = "Catalog omitted canonical account."
+    case account = "Catalog canonical account mismatch."
+    case noConnection = "Catalog omitted connection."
+    case connection = "Catalog connection mismatch."
+    static func reason(_ error: Error) -> String {
+        if let issue = error as? Self { return issue.rawValue }
+        if error is BrokerSyncAPIError { return "Catalog format unavailable." }
+        let code = (error as NSError).code
+        if (400...599).contains(code) { return "Catalog HTTP \(code)." }
+        return "Catalog request unavailable."
+    }
+}
+
+extension APIService {
+    func krakenReadiness(_ selection: KrakenConnectionSummary, token: String, generation: UInt64) async throws -> String {
+        struct Permission: Decodable {
+            let balances_readable, open_orders_readable, closed_history_readable, ledger_readable: Bool
+            let trading_modification_permitted, close_permitted, execution_feature_enabled: Bool
+            let cancel_permitted, amend_permitted: Bool?
+        }
+        struct LiveBalance: Decodable {
+            struct Row: Decodable {
+                let asset, total, reserved, available: String
+            }
+            let observed_at: String
+            let assets: [Row]
+        }
+        struct Check: Decodable {
+            let live_balance: LiveBalance?
+            let success: Bool
+            let connection: KrakenConnectionSummary
+            let capabilities: Permission
+        }
+        struct Account: Decodable {
+            struct Asset: Decodable {
+                let asset: String
+                let available, reserved: Decimal?
+            }
+            let snapshot_received_at: String?
+            let spot_balances: [Asset]?
+        }
+        struct Snapshot: Decodable {
+            let success: Bool
+            let connection: KrakenConnectionSummary
+            let account_summary: Account
+        }
+        guard let id = UUID(uuidString: selection.connectionId),
+              let kind = selection.ownershipType, ["personal", "business"].contains(kind) else {
+            throw URLError(.badServerResponse)
+        }
+        func matches(_ value: KrakenConnectionSummary) -> Bool {
+            value.isActive && value.ownershipType == kind && UUID(uuidString: value.connectionId) == id
+        }
+        let raw = try await sendRequest(path: "/crypto-brokers/kraken/connections/\(id)/execution-capabilities",
+            method: "POST", accessToken: token, label: "Kraken permissions", expectedAuthGeneration: generation)
+        let check = try JSONDecoder().decode(Check.self, from: raw)
+        guard matches(check.connection) else { throw URLError(.badServerResponse) }
+        let c = check.capabilities
+        func flag(_ value: Bool?) -> String { value.map { $0 ? "yes" : "no" } ?? "unknown" }
+        var report = ["Checked \(Date().formatted()) · Spot only"]
+        if check.success {
+            report += ["Balances \(flag(c.balances_readable)) · Open orders \(flag(c.open_orders_readable))",
+                       "History \(flag(c.closed_history_readable)) · Ledger \(flag(c.ledger_readable))",
+                       "Place \(flag(c.trading_modification_permitted)) · Amend \(flag(c.amend_permitted)) · Cancel \(flag(c.cancel_permitted))",
+                       c.execution_feature_enabled ? "Protection and approval still required" : "Manual dispatch disabled by server configuration"]
+        } else { report.append("Permissions unavailable · Trading blocked") }
+        if check.success, c.balances_readable, let live = check.live_balance {
+            report.append("Kraken spot balance · \(live.observed_at)")
+            if live.assets.isEmpty { report.append("No assets returned") }
+            for row in live.assets {
+                report.append("\(row.asset) · total \(row.total) · available \(row.available) · held \(row.reserved)")
+            }
+            return report.joined(separator: "\n")
+        }
+        report.append("Current balance unavailable")
+        do {
+            let data = try await sendRequest(path: "/crypto-brokers/kraken/portfolio/\(id)", method: "GET",
+                accessToken: token, label: "Kraken snapshot", expectedAuthGeneration: generation)
+            let snapshot = try JSONDecoder().decode(Snapshot.self, from: data)
+            guard snapshot.success, matches(snapshot.connection) else { throw URLError(.badServerResponse) }
+            let account = snapshot.account_summary
+            if let time = account.snapshot_received_at, let balances = account.spot_balances, !balances.isEmpty {
+                report.append("Saved snapshot · \(time)")
+                for row in balances {
+                    report.append("\(row.asset) · available \(row.available?.description ?? "unknown") · reserved \(row.reserved?.description ?? "unknown")")
+                }
+            } else { report.append("Saved balances unavailable") }
+        } catch { report.append("Balances unverified · Trading blocked") }
+        return report.joined(separator: "\n")
+    }
+}
+
+struct KrakenOrderReadback: Decodable {
+    struct Performance: Decodable {
+        let baseline, currency, realized_net: String
+        let stopped: Bool
+        let protection: String?
+    }
+    let performance: Performance?
+    let reconciliation_error: String?
+    struct Record: Decodable {
+        let section, reference, symbol, side, order_type, status: String
+        let management_blocker: String?
+        let intent_id: UUID?
+        let version: Int?
+        let quantity, filled, price, cost, fee, time: String?
+    }
+    let connection: KrakenConnectionSummary
+    let received_at: String
+    let sections: [String:String]
+    let records: [Record]
+}
+
+extension APIService {
+    func readKrakenOrders(_ account: KrakenConnectionSummary, generation: UInt64) async throws -> KrakenOrderReadback {
+        guard let id = UUID(uuidString: account.connectionId), account.isActive,
+              let kind = account.ownershipType, ["personal","business"].contains(kind) else {
+            throw URLError(.badServerResponse)
+        }
+        let token = try await AuthSessionCoordinator.shared.validAccessToken()
+        let data = try await sendRequest(path: "/crypto-brokers/kraken/connections/\(id)/order-results",
+            method: "POST", accessToken: token, label: "Kraken order results", allowsAuthRefresh: false,
+            expectedAuthGeneration: generation)
+        let result = try JSONDecoder().decode(KrakenOrderReadback.self, from: data)
+        guard result.connection.isActive, UUID(uuidString: result.connection.connectionId) == id,
+              result.connection.ownershipType == kind,
+              AuthSessionCoordinator.shared.isCurrentSession(generation) else { throw CancellationError() }
+        return result
+    }
+}
+
+extension APIService {
+    func manageKrakenEntry(_ account: KrakenConnectionSummary, row: KrakenOrderReadback.Record,
+                           newTotal: String?, generation: UInt64) async throws -> Bool {
+        struct Change: Encodable {
+            let connection_id, intent_id: UUID
+            let transaction_id: String
+            let version: Int
+            let volume: String?
+            let confirm_live_execution: Bool
+        }
+        struct Receipt: Decodable { let acknowledged: Bool }
+        guard let id = UUID(uuidString: account.connectionId), let intent = row.intent_id,
+              let version = row.version, row.management_blocker == nil, row.section == "working",
+              row.side == "buy", row.order_type == "limit", account.isActive else { throw URLError(.badURL) }
+        if let newTotal {
+            guard let amount = Decimal(string: newTotal), let old = Decimal(string: row.quantity ?? ""),
+                  let filled = Decimal(string: row.filled ?? ""), amount > filled, amount < old else {
+                throw URLError(.badURL)
+            }
+        }
+        let operation = newTotal == nil ? "cancel" : "amend"
+        let token = try await AuthSessionCoordinator.shared.validAccessToken()
+        let body = Change(connection_id: id, intent_id: intent, transaction_id: row.reference,
+                          version: version, volume: newTotal, confirm_live_execution: true)
+        let data = try await sendRequest(path: "/crypto-brokers/kraken/managed-orders/\(operation)", method: "POST",
+            accessToken: token, body: try JSONEncoder().encode(body), label: "Kraken manual change",
+            allowsAuthRefresh: false, expectedAuthGeneration: generation)
+        return try JSONDecoder().decode(Receipt.self, from: data).acknowledged
+    }
+}
+
+struct KrakenMinimumTicket: Decodable {
+    struct Terms: Decodable {
+        let connection: UUID
+        let scope, pair, alternate, base, side, price, quantity, quote, bid, ask, fee, available, baseline, net, received: String
+        let stop, planned_loss, required, exit_fee: String?
+    }
+    let intent: UUID
+    let digest, expires: String
+    let manual_enabled: Bool
+    let ticket: Terms
+}
+
+extension APIService {
+    func krakenMinimum(_ account: KrakenConnectionSummary, pair: String, side: String,
+                       stop: String?, quantity: String, limit: String, generation: UInt64) async throws -> KrakenMinimumTicket {
+        struct Request: Encodable {
+            let connection_id, provider_pair, side: String
+            let quantity, limit_price: String?
+            let stop: String?
+        }
+        let token = try await AuthSessionCoordinator.shared.validAccessToken()
+        let body = Request(connection_id: account.connectionId, provider_pair: pair, side: side, quantity: quantity.isEmpty ? nil : quantity, limit_price: limit.isEmpty ? nil : limit, stop: stop)
+        let data = try await sendRequest(path: "/crypto-brokers/kraken/manual/minimum", method: "POST",
+            accessToken: token, body: try JSONEncoder().encode(body), label: "Kraken minimum ticket",
+            allowsAuthRefresh: false, expectedAuthGeneration: generation)
+        let result = try JSONDecoder().decode(KrakenMinimumTicket.self, from: data)
+        let t = result.ticket
+        func matches(_ input: String, _ result: String) -> Bool {
+            let locale = Locale(identifier: "en_US_POSIX")
+            guard input.range(of: #"^[0-9]+(?:\.[0-9]+)?$"#, options: .regularExpression) != nil,
+                  let value = Decimal(string: input, locale: locale), value > 0 else { return false }
+            return value == Decimal(string: result, locale: locale)
+        }
+        guard matches(quantity.isEmpty ? t.quantity : quantity, t.quantity),
+              matches(limit.isEmpty ? (side == "buy" ? t.ask : t.bid) : limit, t.price),
+              side != "buy" || matches(stop ?? "", t.stop ?? ""),
+              t.connection == UUID(uuidString: account.connectionId), t.scope == account.ownershipType,
+              [t.pair,t.alternate].contains(pair), t.side == side, account.isActive,
+              (side == "buy" ? t.stop != nil && t.planned_loss != nil && t.required != nil : t.stop == nil)
+        else { throw URLError(.badServerResponse) }
+        return result
+    }
+
+    func confirmKrakenMinimum(_ order: KrakenMinimumTicket, generation: UInt64) async throws -> String {
+        struct Confirmation: Encodable {
+            let connection_id, intent, approval: UUID
+            let digest: String
+            let confirm_live_execution: Bool
+        }
+        struct Receipt: Decodable { let state: String }
+        guard order.manual_enabled else { throw URLError(.userAuthenticationRequired) }
+        let body = Confirmation(connection_id: order.ticket.connection, intent: order.intent, approval: UUID(),
+                                digest: order.digest, confirm_live_execution: true)
+        let token = try await AuthSessionCoordinator.shared.validAccessToken()
+        let data = try await sendRequest(path: "/crypto-brokers/kraken/manual/confirm", method: "POST",
+            accessToken: token, body: try JSONEncoder().encode(body), label: "Confirm Kraken manual ticket",
+            allowsAuthRefresh: false, expectedAuthGeneration: generation)
+        return try JSONDecoder().decode(Receipt.self, from: data).state
+    }
+}
+
+extension APIService {
+    func checkSavedKrakenLinks(_ accounts: [KrakenConnectionSummary], token: String,
+                               generation: UInt64) async throws -> [String:String] {
+        struct Result: Decodable {
+            struct Link: Decodable {
+                struct Rights: Decodable {
+                    let trading_modification_permitted, cancel_permitted, balances_readable: Bool
+                }
+                struct Funds: Decodable {
+                    struct Asset: Decodable { let asset, available, reserved: String }
+                    let observed_at: String
+                    let assets: [Asset]
+                }
+                let connection_id: UUID
+                let scope, state: String
+                let same_key, same_account: [UUID]
+                let independent: Bool
+                let permissions: Rights?
+                let live_balance: Funds?
+            }
+            let connections: [Link]
+        }
+        let data = try await sendRequest(path: "/crypto-brokers/kraken/connections/recheck",
+            method: "POST", accessToken: token, label: "Check saved Kraken connections",
+            allowsAuthRefresh: false, expectedAuthGeneration: generation)
+        let links = try JSONDecoder().decode(Result.self, from: data).connections
+        let ids = Set(accounts.compactMap { UUID(uuidString: $0.connectionId) })
+        guard links.count == accounts.count, Set(links.map(\.connection_id)) == ids else {
+            throw URLError(.badServerResponse)
+        }
+        var output = [String:String]()
+        for row in links {
+            guard let link = accounts.first(where: { UUID(uuidString: $0.connectionId) == row.connection_id }),
+                  link.ownershipType == row.scope, link.isActive else { throw URLError(.badServerResponse) }
+            var lines = [row.state.replacingOccurrences(of: "_", with: " ").capitalized]
+            for peer in row.same_key { lines.append("Same API key as …\(peer.uuidString.suffix(8))") }
+            for peer in row.same_account { lines.append("Same Kraken account as …\(peer.uuidString.suffix(8))") }
+            if let rights = row.permissions {
+                lines.append("Key permissions · balances \(rights.balances_readable ? "yes" : "no") · place \(rights.trading_modification_permitted ? "yes" : "no") · cancel \(rights.cancel_permitted ? "yes" : "no")")
+            }
+            if row.independent, row.same_key.isEmpty, row.same_account.isEmpty, let live = row.live_balance {
+                lines.append("Distinct account · Kraken read \(live.observed_at)")
+                for asset in live.assets {
+                    lines.append("\(asset.asset) · available \(asset.available) · reserved \(asset.reserved)")
+                }
+            } else {
+                lines.append("Separate capital unverified. Do not count this balance.")
+            }
+            output[link.id] = lines.joined(separator: "\n")
+        }
+        return output
     }
 }
