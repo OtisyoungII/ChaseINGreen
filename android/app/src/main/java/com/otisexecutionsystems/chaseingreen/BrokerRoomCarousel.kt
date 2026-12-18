@@ -6,8 +6,19 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.geometry.*
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.drawscope.*
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.zIndex
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.semantics.*
+import androidx.activity.compose.BackHandler
+import kotlin.math.abs
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -59,169 +70,230 @@ internal enum class RoomBroker(val title: String, val glyph: String, val scope: 
 }
 
 internal fun roomAccounts(all: List<BrokerAccount>, room: RoomBroker, includeHistorical: Boolean): List<BrokerAccount> =
-    all.filter { room.matches(it.broker) && (includeHistorical ||
-        (it.isActive && !it.participation.equals("ignored", true) &&
-            it.accountStatus?.lowercase() !in setOf("deleted", "revoked", "closed")) || it.sourceMode == "manual") }
-        .distinctBy { it.id }
+    (if (includeHistorical) all.distinctBy { it.id } else accountPages(all, false))
+        .filter { room.matches(it.broker) }
 
 internal fun groupRoomAccounts(accounts: List<BrokerAccount>, groups: Map<String, String>, selected: String): List<BrokerAccount> =
     if (selected == "All groups") accounts else accounts.filter { groups[it.id] == selected }
 
 @Composable
-internal fun BrokerRoomCarousel(model: ChaseModel, navigate: (ChaseDestination) -> Unit) {
-    if (!ChaseAccessPolicy.brokerRoom(model.customer)) {
-        Text("Workspace unavailable", color = Color(0xFFFFB067))
-        return
+private fun RoomAtmosphere(accent: Color) {
+    Canvas(Modifier.fillMaxSize().background(Color(0xFF060911))) {
+        val w = size.width
+        val h = size.height
+        drawRect(Brush.radialGradient(listOf(accent.copy(.38f), accent.copy(.12f), Color.Transparent),
+            Offset(w / 2, h * .35f), h * .65f))
+        for ((horizontal, vertical, opacity) in listOf(Triple(16,25,.2f), Triple(35,45,.1f))) {
+            val x = horizontal.dp.toPx()
+            val y = vertical.dp.toPx()
+            val r = minOf(w / 2 - x, (h - 2 * y) * .6f).coerceAtLeast(0f)
+            val arch = Path().apply {
+                moveTo(x, h - y)
+                lineTo(x, y + r)
+                arcTo(Rect(x, y, x + r*2, y + r*2), 180f, 90f, false)
+                lineTo(w-x-r,y)
+                arcTo(Rect(w-x-2*r, y, w-x, y+2*r), 270f, 90f, false)
+                lineTo(w-x,h-y)
+            }
+            drawPath(arch, accent.copy(opacity), style = Stroke(1.dp.toPx()))
+        }
+        val horizon = h * .77f
+        for (i in -5..5) drawLine(accent.copy(.1f), Offset(w/2+i*25.dp.toPx(),horizon),
+            Offset(w/2+i*140.dp.toPx(),h), .5.dp.toPx())
+        for (f in listOf(0f,.1f,.25f,.48f,.75f,1f)) {
+            val y = horizon + (h-horizon)*f
+            drawLine(accent.copy(.1f), Offset(0f,y), Offset(w,y), .5.dp.toPx())
+        }
     }
+}
+
+@Composable
+private fun RoomOrb(room: RoomBroker, height: androidx.compose.ui.unit.Dp) {
+    Box(Modifier.fillMaxWidth().height(height), contentAlignment = Alignment.Center) {
+        Canvas(Modifier.requiredSize(140.dp)) {
+            val a = room.accent
+            drawCircle(Brush.radialGradient(listOf(a.copy(.23f), Color.Transparent), radius = 85.dp.toPx()))
+            drawCircle(a.copy(.5f), style = Stroke(1.dp.toPx()))
+            fun ring(width: Int, height: Int, degrees: Float) {
+                val axes = Size(width.dp.toPx(), height.dp.toPx())
+                rotate(degrees) {
+                    drawOval(a.copy(.3f), Offset(center.x-axes.width/2, center.y-axes.height/2),
+                        axes, style = Stroke(1.dp.toPx()))
+                }
+            }
+            ring(65,155,-23f)
+            ring(175,60,-30f)
+        }
+        Text(room.glyph, color = room.accent, fontSize = 66.sp, fontWeight = FontWeight.Medium)
+    }
+}
+
+private val roomCurve = CubicBezierEasing(.18f,.8f,.16f,1f)
+
+@Composable
+internal fun BrokerRoomCarousel(model: ChaseModel, navigate: (ChaseDestination) -> Unit) {
+    if (!ChaseAccessPolicy.brokerRoom(model.customer)) return
     val rooms = RoomBroker.entries
+    val owner = model.customer?.userId ?: return
     val context = LocalContext.current
-    val ownerKey = model.customer?.userId.orEmpty()
-    val prefs = remember(ownerKey) { if (ownerKey.isBlank()) null else context.getSharedPreferences("workspace.account-groups.$ownerKey", 0) }
-    val groups = remember(ownerKey) { mutableStateMapOf<String, String>().apply {
-        runCatching { JSONObject(prefs?.getString("groups", "{}") ?: "{}").let { saved ->
+    val prefs = remember(owner) { context.getSharedPreferences("workspace.account-groups.$owner", 0) }
+    val groups = remember(owner) { mutableStateMapOf<String, String>().apply {
+        runCatching { JSONObject(prefs.getString("groups", "{}") ?: "{}").let { saved ->
             saved.keys().forEach { id -> put(id, saved.optString(id)) }
         } }
     } }
-    val pager = rememberPagerState(pageCount = { rooms.size })
-    val scope = rememberCoroutineScope()
-    var expanded by remember { mutableStateOf(false) }
-    var includeHistorical by remember { mutableStateOf(false) }
-    var selectedGroup by remember(ownerKey) { mutableStateOf("All groups") }
-    val selectedByRoom = remember { mutableStateMapOf<RoomBroker, String>() }
-    LaunchedEffect(model.customer?.userId) { selectedByRoom.clear(); expanded = false }
-    LaunchedEffect(pager.currentPage) { expanded = false }
-    Column(Modifier.fillMaxSize().background(roomBlack).verticalScroll(rememberScrollState()),
-        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (!expanded) {
-            Text("THE BROKER ROOM", color = rooms[pager.currentPage].accent, fontSize = 12.sp,
-                fontWeight = FontWeight.Bold, letterSpacing = 3.sp, modifier = Modifier.padding(top = 14.dp))
-            Text("Choose your vantage point.", color = Color.White, fontSize = 29.sp,
-                fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
-            Text("Move through the room. Tap the closest surface to step inside.",
-                color = Color.White.copy(alpha = 0.65f), fontSize = 12.sp, textAlign = TextAlign.Center)
-        }
-        HorizontalPager(state = pager, modifier = Modifier.fillMaxWidth().height(if (expanded) 650.dp else 410.dp),
-            contentPadding = PaddingValues(horizontal = if (expanded) 12.dp else 42.dp),
-            pageSpacing = 12.dp, userScrollEnabled = !expanded) { page ->
-            val room = rooms[page]
-            val visible = groupRoomAccounts(roomAccounts(model.brokers.orEmpty(), room, includeHistorical), groups, selectedGroup)
-            val current = selectedByRoom[room]
-            val chosen = visible.firstOrNull { it.id == current }
-            val front = pager.currentPage == page
-            Column(Modifier.fillMaxSize().clip(RoundedCornerShape(25.dp))
-                .background(Brush.linearGradient(listOf(Color(0xFF19202B), room.accent.copy(alpha = 0.13f), roomBlack)))
-                .border(1.dp, Color.White.copy(alpha = 0.27f), RoundedCornerShape(25.dp))
-                .clickable(enabled = front && !expanded) { expanded = true }
-                .then(if (expanded) Modifier.verticalScroll(rememberScrollState()) else Modifier)
-                .padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(room.glyph, color = roomBlack, fontWeight = FontWeight.Bold,
-                        modifier = Modifier.clip(RoundedCornerShape(11.dp)).background(room.accent)
-                            .padding(horizontal = 10.dp, vertical = 5.dp))
-                    Spacer(Modifier.width(9.dp))
-                    Text(room.title, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold,
-                        modifier = Modifier.weight(1f))
-                    Text("%02d / %02d".format(page + 1, rooms.size), color = Color.LightGray, fontSize = 10.sp)
+    var turn by rememberSaveable(owner) { mutableIntStateOf(rooms.indexOfFirst {
+        it.matches(model.selectedBroker?.broker.orEmpty())
+    }.coerceAtLeast(0)) }
+    var expanded by rememberSaveable(owner) { mutableStateOf(false) }
+    val selected = Math.floorMod(turn, rooms.size)
+    val broker = rooms[selected]
+    val color by animateColorAsState(broker.accent, tween(850, easing = roomCurve), label = "Room light")
+    val rotation = animateFloatAsState(turn.toFloat(), tween(850, easing = roomCurve), label = "Rotation")
+    val depth = animateFloatAsState(if (expanded) 1f else 0f, tween(850, easing = roomCurve), label = "Enter room")
+    BackHandler(enabled = expanded) { expanded = false }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        RoomAtmosphere(color)
+        val w = maxWidth
+        val h = maxHeight
+        val cardHeight = maxOf(380.dp, h - 240.dp)
+        val stageHeight = if (expanded) maxOf(300.dp, h - 12.dp) else cardHeight
+        val cardWidth = minOf(280.dp, w * .72f)
+        val heading = rememberScrollState()
+        LaunchedEffect(expanded) { heading.scrollTo(0) }
+        Column(Modifier.fillMaxSize().verticalScroll(heading, enabled = !expanded),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (!expanded) Column(Modifier.padding(horizontal = 32.dp).padding(top = 16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("THE BROKER ROOM", color = color, fontWeight = FontWeight.Bold, letterSpacing = 3.sp, fontSize = 11.sp)
+                Text("Choose your vantage point.", color = Color.White, fontSize = 31.sp, lineHeight = 34.sp,
+                    letterSpacing = (-1.4).sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+                Text("Move through the room. Tap the closest surface to step inside.",
+                    color = Color.White.copy(.65f), fontSize = 12.sp, lineHeight = 16.sp, textAlign = TextAlign.Center)
+            }
+            Box(Modifier.fillMaxWidth().height(stageHeight).pointerInput(expanded) {
+                if (!expanded) {
+                    var delta = Offset.Zero
+                    detectHorizontalDragGestures(onDragStart = { delta = Offset.Zero }, onDragEnd = {
+                        if (abs(delta.x) >= 35.dp.toPx() && abs(delta.x) > abs(delta.y)*1.2f)
+                            turn += if (delta.x < 0) 1 else -1
+                    }) { change, _ -> delta += change.position - change.previousPosition }
                 }
-                Box(Modifier.fillMaxWidth().height(if (expanded) 95.dp else 135.dp), contentAlignment = Alignment.Center) {
-                    Canvas(Modifier.size(125.dp)) {
-                        drawCircle(room.accent.copy(alpha = 0.23f), radius = size.minDimension * 0.48f)
-                        drawCircle(room.accent.copy(alpha = 0.5f), radius = size.minDimension * 0.43f,
-                            style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.dp.toPx()))
-                    }
-                    Text(room.glyph, color = room.accent, fontSize = 62.sp, fontWeight = FontWeight.Medium)
-                }
-                Text(room.scope.uppercase(), color = room.accent, fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
-                Text(room.headline, color = Color.White, fontSize = if (expanded) 34.sp else 28.sp,
-                    lineHeight = 36.sp, fontWeight = FontWeight.Medium)
-                HorizontalDivider(color = Color.White.copy(alpha = 0.2f))
-                if (expanded && front) {
-                    TextButton(onClick = { expanded = false }) { Text("‹ Back to room", color = room.accent) }
-                    Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                        FilterChip(selected = !includeHistorical, onClick = { includeHistorical = false }, label = { Text("Active") })
-                        FilterChip(selected = includeHistorical, onClick = { includeHistorical = true }, label = { Text("All") })
-                    }
-                    val groupNames = groups.values.filter { it.isNotBlank() }.distinct().sorted()
-                    if (groupNames.isNotEmpty()) {
-                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            (listOf("All groups") + groupNames).forEach { name ->
-                                FilterChip(selected = selectedGroup == name, onClick = { selectedGroup = name },
-                                    label = { Text(name) })
-                            }
+            }, contentAlignment = Alignment.Center) {
+                rooms.forEachIndexed { index, room ->
+                    val front = selected == index
+                    val offset = Math.floorMod(index - selected + 2, 4) - 2
+                    val inside = expanded && front
+                    val shape = RoundedCornerShape(25.dp)
+                    val entries = roomAccounts(model.brokers.orEmpty(), room, false)
+                    val scroll = rememberScrollState()
+                    LaunchedEffect(inside) { scroll.scrollTo(0) }
+                    Column(Modifier.zIndex(if (front) 5f else 1f)
+                        .width(if (inside) w - 24.dp else cardWidth).fillMaxHeight()
+                        .graphicsLayer {
+                            val step = ((index - rotation.value + 2f) % 4f + 4f) % 4f - 2f
+                            val distance = abs(step).coerceAtMost(1f)
+                            transformOrigin = TransformOrigin(.5f, 1f)
+                            val zoom = if (inside) depth.value else 1f
+                            scaleX = (1f - .30f * distance) * (if (inside) .74f + .26f*zoom else 1f)
+                            scaleY = (1f - .30f * distance) * (if (inside) .65f + .35f*zoom else 1f)
+                            cameraDistance = size.width / .35f
+                            rotationY = -20f * step
+                            translationX = step * w.toPx() * .525f
+                            translationY = -20.dp.toPx() * distance
+                            alpha = (2f - abs(step)).coerceIn(0f,1f) * (1f - .1f * distance) *
+                                (if (front) 1f else 1f - depth.value)
                         }
-                    }
-                    if (visible.isEmpty()) Text("No accounts in this view. Use All to review saved records.", color = Color.LightGray)
-                    else {
-                        var menu by remember(room) { mutableStateOf(false) }
-                        val retained = chosen ?: visible.singleOrNull()
-                        Box {
-                            OutlinedButton(onClick = { menu = true }) {
-                                Text(retained?.let(::roomAccountLabel) ?: "Choose an account", color = room.accent)
+                        .shadow(24.dp, shape).clip(shape).background(Color(0xFF090B13))
+                        .background(room.accent.copy(.12f))
+                        .background(Brush.linearGradient(listOf(Color.White.copy(.10f),Color.Transparent)))
+                        .background(Brush.radialGradient(listOf(room.accent.copy(.15f),Color.Transparent),
+                            center = Offset(Float.POSITIVE_INFINITY, 0f), radius = with(androidx.compose.ui.platform.LocalDensity.current) { 350.dp.toPx() }))
+                        .border(1.dp, Color.White.copy(.27f), shape)
+                        .clickable(enabled = !expanded && abs(offset) <= 1) {
+                            if (front) {
+                                expanded = true
+                                if (model.accountsDue()) model.refresh(3)
+                            } else turn += offset
+                        }
+                        .verticalScroll(scroll, enabled = inside)
+                        .padding(if (inside) 25.dp else 22.dp),
+                        verticalArrangement = Arrangement.spacedBy(18.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Box(Modifier.size(33.dp).background(room.accent, RoundedCornerShape(11.dp)), contentAlignment = Alignment.Center) {
+                                Text(room.glyph, color = Color.Black, fontWeight = FontWeight.Bold)
                             }
-                            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                                visible.forEach { account ->
-                                    DropdownMenuItem(text = { Text(roomAccountLabel(account)) },
-                                        onClick = { selectedByRoom[room] = account.id; menu = false })
+                            Text(room.title, Modifier.weight(1f), color = Color.White, fontSize = 17.sp,
+                                lineHeight = 19.sp, fontWeight = FontWeight.Bold, maxLines = 2)
+                            Text("%02d / %02d".format(index + 1, rooms.size), color = Color.White.copy(.5f), fontSize = 9.sp)
+                        }
+                        RoomOrb(room, if (inside) 190.dp else 135.dp)
+                        Text(room.scope.uppercase(), color = room.accent, fontSize = 10.sp, lineHeight = 12.sp,
+                            letterSpacing = 1.5.sp, fontWeight = FontWeight.Bold)
+                        Text(room.headline, color = Color.White, fontSize = if (inside) 43.sp else 29.sp,
+                            lineHeight = if (inside) 46.sp else 32.sp, letterSpacing = (-1.3).sp, fontWeight = FontWeight.Medium)
+                        HorizontalDivider(color = Color.White.copy(.2f))
+                        if (!inside) {
+                            Row {
+                                Text(if (model.brokers == null) "Account data unavailable" else
+                                    entries.size.toString() + " active · status inside", Modifier.weight(1f),
+                                    fontSize = 11.sp, color = Color.White.copy(.75f))
+                                Text("↗", color = room.accent)
+                            }
+                        } else {
+                            TextButton(onClick = { expanded = false }) { Text("‹ Back to room", color = room.accent) }
+                            TextButton(onClick = { navigate(ChaseDestination.BROKERS) }) { Text("Broker Accounts ›", color = room.accent) }
+                            var selectedGroup by remember { mutableStateOf("All groups") }
+                            val visible = groupRoomAccounts(entries, groups, selectedGroup)
+                            val account = resolveSelection(visible, model.selectedBroker)
+                            if (groups.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState())) {
+                                (listOf("All groups") + groups.values.distinct().sorted()).forEach { name ->
+                                    FilterChip(selectedGroup == name, { selectedGroup = name }, { Text(name) })
                                 }
                             }
-                        }
-                        if (retained == null && visible.size > 1)
-                            Text("Select an account to view its own positions and balances.", color = Color.LightGray)
-                        retained?.let { account ->
-                            AccountRoomDetail(account, room, model.openTrades.orEmpty())
-                            TextButton(onClick = {
-                                model.setCalendarScope(account.id)
-                                navigate(ChaseDestination.CALENDAR)
-                            }) { Text("History · Trading Calendar", color = room.accent) }
-                            var editing by remember(account.id) { mutableStateOf(false) }
-                            var groupDraft by remember(account.id) { mutableStateOf(groups[account.id].orEmpty()) }
-                            TextButton(onClick = { groupDraft = groups[account.id].orEmpty(); editing = !editing }) {
-                                Text("Name & group", color = room.accent)
-                            }
-                            if (editing) {
-                                OutlinedTextField(groupDraft, { groupDraft = it.take(80) }, label = { Text("Workspace group") },
-                                    singleLine = true)
+                            AccountDeck(visible, model.selectedBroker?.takeIf { room.matches(it.broker) }, model::selectBroker)
+                            if (account != null) {
+                                AccountRoomDetail(account, room, model.scopedTrades())
+                                Text("Pending orders · " + (account.pendingOrders?.toString() ?: "Unconfirmed"), color = room.accent)
+                                Button(enabled = !model.busy, onClick = { navigate(ChaseDestination.NEW_TRADE) }) { Text("New Trade") }
+                                TextButton(enabled = !model.busy, onClick = {
+                                    model.setCalendarScope(account.id)
+                                    navigate(ChaseDestination.CALENDAR)
+                                }) { Text("History · Trading Calendar", color = room.accent) }
+                                var draft by remember(account.id) { mutableStateOf(groups[account.id].orEmpty()) }
+                                OutlinedTextField(draft, { draft = it.take(80) }, label = { Text("Workspace group") })
                                 TextButton(onClick = {
-                                    val clean = groupDraft.trim().take(80)
-                                    if (clean.isEmpty()) groups.remove(account.id) else groups[account.id] = clean
-                                    val saved = JSONObject(); groups.forEach { (id, name) -> saved.put(id, name) }
-                                    prefs?.edit()?.putString("groups", saved.toString())?.apply()
-                                    editing = false
+                                    if (draft.isBlank()) groups.remove(account.id) else groups[account.id] = draft.trim()
+                                    prefs.edit().putString("groups", JSONObject(groups.toMap()).toString()).apply()
                                 }) { Text("Save group", color = room.accent) }
                             }
+                            TextButton(enabled = !model.busy, onClick = { model.refresh(3) }) { Text("Refresh accounts") }
                         }
                     }
-                } else Text(if (model.brokers == null) "Loading account evidence" else if (visible.isEmpty())
-                    "Account evidence unavailable" else "${visible.size} retained account${if (visible.size == 1) "" else "s"} · status inside",
-                    color = Color.White.copy(alpha = 0.75f), fontSize = 12.sp)
-            }
-        }
-        if (!expanded) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                TextButton(onClick = { scope.launch { pager.animateScrollToPage((pager.currentPage - 1 + rooms.size) % rooms.size) } }) {
-                    Text("←", color = Color.White, fontSize = 22.sp)
-                }
-                rooms.indices.forEach { index ->
-                    Box(Modifier.size(width = if (index == pager.currentPage) 22.dp else 6.dp, height = 6.dp)
-                        .clip(CircleShape).background(if (index == pager.currentPage) rooms[index].accent else Color.Gray))
-                }
-                TextButton(onClick = { scope.launch { pager.animateScrollToPage((pager.currentPage + 1) % rooms.size) } }) {
-                    Text("→", color = Color.White, fontSize = 22.sp)
                 }
             }
-            Text("SWIPE TO ROTATE · TAP THE CLOSEST SURFACE", color = Color.LightGray, fontSize = 10.sp,
-                letterSpacing = 1.sp)
-        }
-        TextButton(onClick = { model.refresh(3) }, enabled = !model.busy) {
-            Text("Refresh retained account evidence", color = rooms[pager.currentPage].accent)
+            if (!expanded) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(25.dp)) {
+                    fun buttonStyle() = Modifier.size(44.dp).background(Color.White.copy(.07f), CircleShape)
+                        .border(1.dp, Color.White.copy(.25f), CircleShape)
+                    IconButton(onClick = { turn-- }, modifier = buttonStyle().semantics { contentDescription = "Previous broker" }) { Text("←", fontSize = 22.sp) }
+                    Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                        rooms.indices.forEach { i ->
+                            val width by animateDpAsState(if (i == selected) 22.dp else 5.dp, tween(850, easing = roomCurve), label = "Seat")
+                            Box(Modifier.size(width, 5.dp).background(if (i == selected) color else Color.White.copy(.3f), CircleShape))
+                        }
+                    }
+                    IconButton(onClick = { turn++ }, modifier = buttonStyle().semantics { contentDescription = "Next broker" }) { Text("→", fontSize = 22.sp) }
+                }
+                Text("SWIPE TO ROTATE · TAP THE CLOSEST SURFACE", fontSize = 9.sp, color = Color.White.copy(.5f), letterSpacing = 1.1.sp)
+            }
         }
     }
 }
 
 @Composable
 private fun AccountRoomDetail(account: BrokerAccount, room: RoomBroker, trades: List<OpenTrade>) {
-    val positions = trades.filter { it.brokerAccountId == account.id && showsPositionSnapshot(it) }
+    val positions = trades.filter(::showsPositionSnapshot)
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(5.dp)) {
         Text(roomAccountLabel(account), color = room.accent,
             fontSize = 20.sp, fontWeight = FontWeight.Bold)

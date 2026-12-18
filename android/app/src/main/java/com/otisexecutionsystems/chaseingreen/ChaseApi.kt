@@ -198,7 +198,11 @@ internal class ChaseApi {
                 item.text("last_manual_update_at"), item.text("broker_connection_id"),
                 count?.toInt(), item.text("connection_mode"),
                 capacity?.optDoubleOrNull("balance") ?: item.optDoubleOrNull("balance"),
-                item.optDoubleOrNull("cash_balance"), state?.optDoubleOrNull("current_account_value")?.takeIf { current })
+                item.optDoubleOrNull("cash_balance"), state?.optDoubleOrNull("current_account_value")?.takeIf { current },
+                state?.optDoubleOrNull("pending_orders_count")?.takeIf {
+                    current && state.optBoolean("pending_orders_complete") && it >= 0 && it % 1 == 0.0
+                }?.toInt(), item.optDoubleOrNull("broker_reported_equity")?.takeIf { current },
+                item.optDoubleOrNull("buying_power"))
         }
     }
 
@@ -448,7 +452,8 @@ internal data class BrokerAccount(val id: String, val broker: String, val name: 
     val participation: String? = null, val sourceMode: String? = null, val accountMode: String? = null,
     val ownershipType: String? = null, val fundingType: String? = null, val stale: Boolean = false,
     val lastManualUpdate: String? = null, val connectionId: String? = null, val positionsCount: Int? = null,
-    val connectionMode: String? = null, val balance: Double? = null, val cash: Double? = null, val snapshotValue: Double? = null)
+    val connectionMode: String? = null, val balance: Double? = null, val cash: Double? = null, val snapshotValue: Double? = null, val pendingOrders: Int? = null,
+    val reportedEquity: Double? = null, val buyingPower: Double? = null)
 internal data class OpenTrade(val id: String, val symbol: String, val direction: String, val quantity: Double?,
     val account: String?, val unrealizedPnl: Double?, val freshness: String?,
     val markedAt: String?, val brokerConfirmed: Boolean, val currency: String?, val provider: String,

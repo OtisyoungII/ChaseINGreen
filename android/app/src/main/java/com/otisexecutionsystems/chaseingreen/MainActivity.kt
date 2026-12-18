@@ -93,7 +93,7 @@ private val Warning = Color(0xFFFF9E38)
 
 internal enum class ChaseDestination(val title: String, val mark: String) {
     HOME("Trade Home", "⌂"), WATCHLISTS("Full Watchlist", "☆"),
-    BATCAVE("Bat Cave", "◈"), BROKERS("Broker Room", "▣"), GOLD("Gold", "♛"),
+    BATCAVE("Broker Room", "◈"), BROKERS("Broker Room", "▣"), GOLD("Gold", "♛"),
     ACCOUNT("Account & Settings", "◉"), ADMIN("Admin Panel", "✦"), AUTOMATION("Auto Trader", "◎"),
     DISCOVER("Discover opportunities", "⌕"), NEW_TRADE("New Trade", "+"), TRADER_OS("Trader OS", "◈"), ABOUT("About", "ⓘ"),
     CALENDAR("Trading Calendar", "▦")
@@ -606,12 +606,12 @@ internal class ChaseModel(application: Application) : AndroidViewModel(applicati
 @Composable
 private fun ChaseScreen(context: Context, model: ChaseModel = viewModel()) {
     var destination by androidx.compose.runtime.saveable.rememberSaveable(model.customer?.userId) { mutableStateOf(ChaseDestination.HOME) }
-    var showMenu by remember { mutableStateOf(false) }
+    var tradeSheet by remember { mutableStateOf(false) }
     val billing = remember { GoldBillingGateway(context) { purchaseToken -> model.syncPlayPurchase(purchaseToken) } }
     DisposableEffect(billing) { onDispose { billing.close() } }
     fun navigate(to: ChaseDestination) {
+        if (to == ChaseDestination.NEW_TRADE) { tradeSheet = true; return }
         destination = to
-        showMenu = false
         model.closeMarket()
     }
     LaunchedEffect(destination, model.runtimeEntered) {
@@ -648,7 +648,34 @@ private fun ChaseScreen(context: Context, model: ChaseModel = viewModel()) {
         else if (destination != ChaseDestination.HOME) navigate(ChaseDestination.HOME)
         else model.leaveRuntime()
     }
-    Scaffold(topBar = { if (model.hasSession && model.runtimeEntered) TopAppBar(
+    if (tradeSheet && model.hasSession && model.runtimeEntered) {
+        ModalBottomSheet(onDismissRequest = { tradeSheet = false }, containerColor = Black) {
+            Box(Modifier.padding(horizontal = 16.dp)) { NewTradeEntry(model) }
+        }
+    }
+    Scaffold(bottomBar = {
+        if (model.runtimeEntered && model.marketSymbol == null && ChaseAccessPolicy.discovery(model.customer) &&
+            destination in listOf(ChaseDestination.HOME, ChaseDestination.DISCOVER)) {
+            Box(Modifier.fillMaxWidth().background(Black).navigationBarsPadding().padding(vertical = 6.dp),
+                contentAlignment = Alignment.Center) {
+                Row(Modifier.clip(RoundedCornerShape(40.dp)).background(Surface)
+                    .border(1.dp, Color.White.copy(.18f), RoundedCornerShape(40.dp)).padding(4.dp)) {
+                    listOf(ChaseDestination.HOME, ChaseDestination.DISCOVER).forEach { target ->
+                        val active = destination == target
+                        val tint = if (active) SoftGold else Color.White
+                        Column(Modifier.width(126.dp).clip(RoundedCornerShape(30.dp))
+                            .background(if (active) Color.White.copy(.12f) else Color.Transparent)
+                            .clickable { navigate(target) }.padding(vertical = 5.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally) {
+                            HomeGlyph(if (target == ChaseDestination.HOME) "chart" else "discover", tint)
+                            Text(if (target == ChaseDestination.HOME) "Trade Home" else "Discover",
+                                color = tint, fontSize = 11.sp, lineHeight = 14.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+        }
+    }, topBar = { if (model.hasSession && model.runtimeEntered) TopAppBar(
         title = { Text(model.marketSymbol ?: destination.title, color = SoftGold, fontWeight = FontWeight.Black) },
         navigationIcon = {
             if (model.marketSymbol != null) TextButton(onClick = { model.closeMarket() }) { Text("Back") }
@@ -669,7 +696,8 @@ private fun ChaseScreen(context: Context, model: ChaseModel = viewModel()) {
             } else if (!model.runtimeEntered) {
                 EntranceScreen(context, model, { to -> model.enterRuntime(); navigate(to) }, { model.enterRuntime() })
             } else {
-                Column(Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 6.dp)) {
+                Column(Modifier.fillMaxSize().then(if (destination == ChaseDestination.BATCAVE)
+                    Modifier else Modifier.padding(horizontal = 14.dp, vertical = 6.dp))) {
                 model.message?.let { Text(it, color = SoftGold) }
                 if (model.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                 val screen = model.marketSymbol ?: destination.name
@@ -803,9 +831,12 @@ private fun EntranceAction(title: String, subtitle: String, accent: Color, onCli
 
 @Composable
 private fun HomePrimaryAction(title: String, subtitle: String, gradient: Boolean = false, onClick: () -> Unit) {
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
         .background(if (gradient) Brush.linearGradient(listOf(SoftGold, Gold)) else Brush.linearGradient(listOf(Gold, Gold)))
-        .clickable(onClick = onClick).padding(horizontal = 18.dp, vertical = 14.dp)) {
+        .clickable(onClick = onClick).padding(horizontal = 18.dp, vertical = if (gradient) 14.dp else 12.dp),
+        horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+        HomeGlyph(if (gradient) "broker" else if (title == "Admin Panel") "shield" else "plus", Black)
+        Spacer(Modifier.width(8.dp))
         Text(title, color = Black, fontSize = 18.sp, fontWeight = FontWeight.Bold)
         if (subtitle.isNotBlank()) Text(subtitle, color = Black.copy(alpha = 0.78f), fontSize = 12.sp)
     }
@@ -863,45 +894,44 @@ private fun TradeHome(model: ChaseModel, navigate: (ChaseDestination) -> Unit) {
     val canAnalyze = ChaseAccessPolicy.basicAI(model.customer)
     val canAlert = ChaseAccessPolicy.paidAlerts(model.customer)
     val canBrokerRoom = ChaseAccessPolicy.brokerRoom(model.customer)
-    LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+        item { BrandHero() }
         item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Image(painterResource(R.drawable.chase_icon), "ChaseINGreen", Modifier.size(38.dp).clip(RoundedCornerShape(10.dp)))
-                Spacer(Modifier.width(10.dp))
-                Column(Modifier.weight(1f)) {
-                    Text("TradeChaser", color = SoftGold, fontSize = 20.sp, fontWeight = FontWeight.Black)
-                    Text(ZonedDateTime.now(ZoneId.of("America/New_York")).format(DateTimeFormatter.ofPattern("MMM d · h:mm a z")) +
-                        " · " + model.engineStatus, fontSize = 11.sp, color = Color.LightGray)
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Box(Modifier.size(44.dp).background(Surface, RoundedCornerShape(14.dp))
+                        .border(1.dp, Gold.copy(.42f), RoundedCornerShape(14.dp)), contentAlignment = Alignment.Center) {
+                        HomeGlyph("chart", Gold)
+                    }
+                    Column {
+                        Text("TradeChaser", fontSize = 32.sp, lineHeight = 36.sp, fontWeight = FontWeight.Bold)
+                        Text(remember { ZonedDateTime.now().format(DateTimeFormatter.ofPattern("MMM d, yyyy, h:mm a")) },
+                            fontSize = 13.sp, color = Color.White.copy(.86f))
+                    }
                 }
-                TextButton(onClick = { navigate(ChaseDestination.BROKERS) }) { Text("Broker Room ›") }
-            }
-            PortfolioTotals(model.portfolio)
-        }
-        item {
-            if (internalAccess) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Button(onClick = { navigate(ChaseDestination.DISCOVER) }, modifier = Modifier.weight(1f)) { Text("Discover", fontSize = 13.sp) }
-                OutlinedButton(onClick = { navigate(ChaseDestination.DISCOVER) }, modifier = Modifier.weight(1.6f)) { Text("Recent Opportunities", fontSize = 12.sp) }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                OutlinedButton(onClick = { model.openMarket(selected) }, enabled = !model.busy, modifier = Modifier.weight(1f)) { Text("Live Market", fontSize = 13.sp) }
-                OutlinedButton(onClick = { navigate(ChaseDestination.NEW_TRADE) }, modifier = Modifier.weight(1f)) { Text(if (canBrokerRoom) "New Trade" else "Quick Log", fontSize = 13.sp) }
-            }
-        }
-        item {
-            if (model.brokers != null) AccountDeck(accountPages(model.brokers.orEmpty(), false), model.selectedBroker, model::selectBroker)
-            else Text(if (model.busy) "Loading accounts…" else "Broker accounts unavailable", color = Color.LightGray)
-        }
-        if (canBrokerRoom) item {
-            Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-                TextButton(onClick = { navigate(ChaseDestination.TRADER_OS) }) { Text("Trader OS · tools") }
-                TextButton(onClick = { navigate(ChaseDestination.BATCAVE) }) { Text("Batcave") }
-                if (model.customer?.isAdmin == true) TextButton(onClick = { navigate(ChaseDestination.ADMIN) }) { Text("Admin") }
-            }
-        }
-        item {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ChaseMiniStat("Open Trades", groups.values.sumOf { it.size }.toString(), Modifier.weight(1f))
-                ChaseMiniStat("Watching", selected, Modifier.weight(1f))
+                Text("Engine: " + model.engineStatus, fontSize = 15.sp, color = Color.White.copy(.86f))
+                if (model.customer?.isAdmin == true) HomePrimaryAction("Admin Panel", "") { navigate(ChaseDestination.ADMIN) }
+                if (canBrokerRoom) {
+                    HomePrimaryAction("Accounts · Batcave", "", true) { navigate(ChaseDestination.BATCAVE) }
+                    Button(onClick = { navigate(ChaseDestination.NEW_TRADE) }, shape = RoundedCornerShape(12.dp)) {
+                        HomeGlyph("plus", Black)
+                        Spacer(Modifier.width(6.dp))
+                        Text("New Trade", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                    }
+                    HomeLink("Trader OS · tools & journal", "sliders") { navigate(ChaseDestination.TRADER_OS) }
+                    if (model.customer?.isAdmin == true)
+                        HomeLink("Auto Trader · monitoring", "pulse") { navigate(ChaseDestination.AUTOMATION) }
+                } else HomePrimaryAction("Quick Log Trade", "") { navigate(ChaseDestination.NEW_TRADE) }
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    ChaseMiniStat("Open Trades", groups.values.sumOf { it.size }.toString(), Modifier.weight(1f))
+                    ChaseMiniStat("Watching", selected, Modifier.weight(1f))
+                }
+                HomeLink("Broker Accounts", "broker") { navigate(ChaseDestination.BROKERS) }
+                PortfolioTotals(model.portfolio)
+                if (model.brokers != null) AccountDeck(accountPages(model.brokers.orEmpty(), false), model.selectedBroker, model::selectBroker)
+                else Text(if (model.busy) "Loading accounts…" else "Broker accounts unavailable", color = Color.LightGray)
+                if (internalAccess) HomeLink("Recent Opportunities", "discover") { navigate(ChaseDestination.DISCOVER) }
+                HomeLink("Live Market", "chart") { model.openMarket(selected) }
             }
         }
         item {
@@ -1188,10 +1218,14 @@ private fun AccountGroupCard(key: String, trades: List<OpenTrade>, accounts: Lis
 
 @Composable
 private fun ChaseMiniStat(label: String, value: String, modifier: Modifier = Modifier) {
-    Column(modifier.clip(RoundedCornerShape(17.dp)).background(Surface)
-        .border(1.dp, Gold.copy(alpha = 0.35f), RoundedCornerShape(17.dp)).padding(13.dp)) {
-        Text(label, color = Color.LightGray, fontSize = 12.sp)
-        Text(value, color = SoftGold, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+    Row(modifier.clip(RoundedCornerShape(16.dp)).background(Surface)
+        .border(1.dp, Gold.copy(.42f), RoundedCornerShape(16.dp)).padding(16.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        HomeGlyph(if (label == "Open Trades") "chart" else "pulse", Gold)
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(label, color = Color.White.copy(.86f), fontSize = 12.sp)
+            Text(value, fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+        }
     }
 }
 
