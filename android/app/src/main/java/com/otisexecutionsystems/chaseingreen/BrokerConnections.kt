@@ -44,8 +44,9 @@ internal fun BrokerConnections(model: ChaseModel, room: RoomBroker) {
         var index by remember(status) { mutableIntStateOf(0) }
         val lines = status.orEmpty()
         lines.getOrNull(index)?.let { Text(it) }
-        if (lines.size > 1) Row {
+        if (lines.size > 1) Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
             TextButton(enabled = index > 0, onClick = { index-- }) { Text("‹ Prev") }
+            Text("${index + 1} / ${lines.size}", color = room.accent)
             TextButton(enabled = index < lines.lastIndex, onClick = { index++ }) { Text("Next ›") }
         }
         TextButton(onClick = { refresh++ }) { Text("Refresh saved status") }

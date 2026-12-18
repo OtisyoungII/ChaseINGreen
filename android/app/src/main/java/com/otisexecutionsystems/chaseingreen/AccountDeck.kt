@@ -86,7 +86,8 @@ private val accent = Color(0xFFFFD77A)
 
 @Composable
 internal fun AccountDeck(rows: List<BrokerAccount>, selected: AccountKey?, model: ChaseModel,
-                         expanded: AccountKey? = selected, onBrowse: () -> Unit = {}, onPick: (AccountKey) -> Unit) {
+                         expanded: AccountKey? = selected, activeAccounts: List<BrokerAccount> = rows,
+                         onBrowse: () -> Unit = {}, onPick: (AccountKey) -> Unit) {
     if (rows.isEmpty()) {
         Text(if (selected != null) "Selected account unavailable" else "No accounts in this view", color = Color.LightGray)
         return
@@ -113,7 +114,8 @@ internal fun AccountDeck(rows: List<BrokerAccount>, selected: AccountKey?, model
             contentPadding = PaddingValues(horizontal = 13.dp), key = { rows[it].id }) { page ->
             val a = rows[page]
             val chosen = a.key() == selected
-            val result = model.aquaReads[a.key()]?.takeIf { a.inWorkspace() }
+            val active = resolveSelection(activeAccounts, a.key()) != null
+            val result = model.aquaReads[a.key()]?.takeIf { active }
             var now by remember(result) { mutableStateOf(java.time.Instant.now()) }
             LaunchedEffect(result) {
                 if (result != null) {
@@ -131,7 +133,13 @@ internal fun AccountDeck(rows: List<BrokerAccount>, selected: AccountKey?, model
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(a.broker.replace('_', ' ').uppercase(), Modifier.weight(1f), color = accent,
                         fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(if (chosen && expanded == a.key()) "✓ Selected" else if (chosen) "Tap for details" else "Tap to select", color = accent, fontSize = 12.sp)
+                    val action = when {
+                        !active -> if (expanded == a.key()) "Viewing record" else "Tap to review"
+                        chosen && expanded == a.key() -> "✓ Selected"
+                        chosen -> "Tap for details"
+                        else -> "Tap to select"
+                    }
+                    Text(action, color = accent, fontSize = 12.sp)
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(safeAccountLabel(a.displayName ?: a.name), Modifier.weight(1f), fontWeight = FontWeight.Bold,
@@ -141,7 +149,7 @@ internal fun AccountDeck(rows: List<BrokerAccount>, selected: AccountKey?, model
                         color = Color.LightGray, fontSize = 12.sp)
                 }
                 val observation = if (direct != null) "Broker read · " + direct.observed
-                    else (if (!a.inWorkspace()) "Historical" else if (a.stale) "Stale" else "Last reported") +
+                    else (if (!active) "Historical" else if (a.stale) "Stale" else "Last reported") +
                         " · " + (a.snapshotAt ?: a.lastSync ?: a.lastManualUpdate ?: "Time unknown")
                 Text(observation, color = Color.LightGray, fontSize = 11.sp)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

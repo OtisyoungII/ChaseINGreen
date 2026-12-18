@@ -46,7 +46,28 @@ Reference means a published Apple source baseline, without independent device ac
 | Sizing and trading | Reference | Verify | Preview only, live execution unverified | Reference | Review |
 | Commercial access | StoreKit review | StoreKit review | Google Play blocked | Review | Verify entitlement |
 
-Use [Android build 7 evidence](android-7.md) for the current comparison. For subsequent increments update this matrix and link a new record without changing existing release tags.
+The table above records [Android build 7 evidence](android-7.md). The following broker update supersedes earlier dashboard totals and unified account navigation.
+
+## Broker workspace correction · December 18, 2026
+
+| Platform | Owner | Scope, evidence and remaining acceptance |
+|---|---|---|
+| iPhone and iPad | MacBook | SwiftUI BrokerRoomView and BrokerPositionIdentity at 2fce6447cb65b71e5c9b9a5b2b1dfd7a77b765ea. Compare the same account and observation on both device sizes. |
+| macOS | MacBook | Shared Apple reference. Confirm desktop selection and broker status with the same account. |
+| Android | Razer | Trade Home opens the tapped active account in its broker. Swipe to browse. One explicit selection opens details. Historical review cannot change the New Trade account. Physical evidence below. |
+| Web | Owner pending | Apply the same identity and financial rules. Verify the web account selector and observation timestamps with the designated web owner. |
+| AWS | MacBook | See private ChaseINGreenPY issue 6 for connection errors, roster persistence, capacity, Play and recovery status. No backend changes from Android. |
+
+Never add account balances across funding types. Keep reported equity, buying power and confirmed personal cash separate. Only use matching broker evidence for a current read. When the observation is at most five seconds ahead, suspend until its timestamp and validate the original observation again. Reject future or expired observations. Never extend a snapshot's lifetime. Keep prior observations labeled.
+
+### Motorola checks with the existing privileged session
+
+- Build 10 at 1b59957e19b1da33796982aad12a73b4af380dc1 removed the unified route, portfolio request and totals. Verified Active, Archived, All, tap to reveal and swipe to collapse. The saved Aqua connection inventory loaded. One direct read failed the future timestamp check.
+- Build 11 at e22aa3ea9266bb11f41d621bf062ec720e705061 verified a direct read at 21:57:54 UTC on December 18. The observation was 54 ms behind the device when decoded. No wait was needed on that sample. The roster still showed December 13.
+- Build 12 at 02feb520055debbad8be8424462066a0cb52db65 decoded rosters and positions off the UI thread. Debug cold 3429 ms, warm 429 ms, restored session 1456 ms, home second frame 1293 ms, account response 8934 ms and complete dashboard 9765 ms. A separate local release APK signed for the existing test installation measured 1020 ms cold and 223 ms warm. The device had previously undergone an ART compilation experiment. These measurements are single runs.
+- Build 12 verified Trade Home to the selected funded Aqua record, two distinct timestamps, order information and account controls. Capacity unavailable. Kraken Personal and Business returned error and stayed out of Active. IBKR had stale data. Robinhood Crypto lacked a known observation time. Rotation had 4 janky frames in 53 on the first release sample. Kraken entry had 18 in 35. No customer record, connection, order or subscription was changed.
+
+Distribution remains on hold. Confirm ordinary customer access and store entitlement, new connection workflows, Apple comparisons, data freshness, trading and founder acceptance. Android can inspect saved connections for each broker. New IBKR bridge approval and Robinhood key pairing remain incomplete on Android. Aqua and Kraken form submissions require authorized test credentials and have not been exercised.
 
 ## Coordinated broker recovery · pending physical acceptance
 

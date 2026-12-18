@@ -231,8 +231,8 @@ internal fun BrokerRoomCarousel(model: ChaseModel, navigate: (ChaseDestination) 
                     Column(Modifier.zIndex(if (front) 5f else 1f)
                         .width(if (inside) w - 24.dp else cardWidth).fillMaxHeight()
                         .graphicsLayer {
-                            // Reuse the rendered surface as it rotates. Expanded content scrolls normally.
-                            compositingStrategy = if (inside) CompositingStrategy.Auto else CompositingStrategy.Offscreen
+                            // Cache the visible card during both rotation and entry, including its gradients.
+                            compositingStrategy = CompositingStrategy.Offscreen
                             shadowElevation = 16.dp.toPx()
                             this.shape = cardShape
                             clip = true
@@ -288,6 +288,7 @@ internal fun BrokerRoomCarousel(model: ChaseModel, navigate: (ChaseDestination) 
                             TextButton(onClick = { expanded = false }) { Text("‹ Back to room", color = room.accent) }
                             BrokerConnections(model, room)
                             var selectedGroup by remember { mutableStateOf("All groups") }
+                            val activeAccounts = remember(roster) { filterRoom(roster, RoomFilter.Active) }
                             val visible = groupRoomAccounts(entries, groups, selectedGroup)
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                 RoomFilter.entries.forEach { value ->
@@ -303,14 +304,16 @@ internal fun BrokerRoomCarousel(model: ChaseModel, navigate: (ChaseDestination) 
                             }
                             if (model.brokers == null) {
                                 Text(if (model.dashboardLoading || model.busy) "Loading accounts…" else "Accounts unavailable. Refresh to retry.")
+                            } else if (visible.isEmpty() && filter == RoomFilter.Active && roster.isNotEmpty()) {
+                                Text("No active accounts. Choose All to review existing records.", color = Color.LightGray)
                             } else AccountDeck(visible, chosen ?: model.selectedBroker?.takeIf { key -> visible.any { it.key() == key } },
-                                model, expanded = chosen, onBrowse = { reviewKey = null }) { choice ->
-                                val active = resolveSelection(filterRoom(roster, RoomFilter.Active), choice)
+                                model, expanded = chosen, activeAccounts = activeAccounts, onBrowse = { reviewKey = null }) { choice ->
+                                val active = resolveSelection(activeAccounts, choice)
                                 if (active != null) model.selectBroker(choice)
                                 reviewKey = choice
                             }
                             if (account != null) {
-                                val active = resolveSelection(filterRoom(roster, RoomFilter.Active), account.key()) != null &&
+                                val active = resolveSelection(activeAccounts, account.key()) != null &&
                                     model.selectedBroker == account.key()
                                 if (room == RoomBroker.AQUA && active && account.sourceMode != "manual") {
                                     androidx.compose.runtime.DisposableEffect(account.key()) {
