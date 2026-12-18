@@ -95,3 +95,26 @@ For authenticated retest after the owner confirms service compatibility, capture
 4. Sync Kraken Personal and Business separately using POST /crypto-brokers/kraken/sync. Check ownership, connection and broker truth, snapshot readback, partial valuation, incomplete history, and no timestamp advancement after failure. Legacy captured_at is UTC even when the adapter omits the offset.
 5. Compare Calendar dates, timezone and account scope, then day details including individual executions, commission, fees, currency and confirmation. Do not infer closure or realized profit from a fill. Verify totals against the same server response and keep unknown amounts unknown.
 6. Independently verify the scheduled worker owner, successful research ingestion and remaining database errors. Keep automated execution disabled. Only the founder selects and submits live transactions. Do not time a simulated response as a real fill.
+
+## Android 15 internal follow-through
+
+Razer retained the approved build 13 navigation, record handling and financial labels. The changes below affect rendering only. Source [d3d9930](https://github.com/OtisyoungII/ChaseINGreen/commit/d3d993005daff0467cd6571fb943db1722d606de) produced 0.15.0-internal, version code 15. Local Motorola APK SHA-256 72EA876B7172C00F487FEAD56DEFDB6B68587957789D110DFE38971D19C32C76. The local test signature preserved the installed identity and data. No Play release. Release assembly, vital lint and 51 unit tests passed independently of device acceptance.
+
+### Motorola frame evidence
+
+Physical Moto G Play with the existing privileged session, used only for profiling. Android gfxinfo counters were reset before each centered Kraken tap. These are separate samples, including the first draw. Do not infer customer authorization from these runs.
+
+| Version | Janky frames / rendered | Frame p95 in ms | First frame in ms |
+|---|---|---|---|
+| 13 | 13/62, 13/40 | 73, 150 | 202, 189 |
+| 14 at 23612af | 1/51, 1/53, 1/53 | 32, 30, 30 | 198, 123, 118 |
+| 15 | 1/51, 1/53, 1/53 | 34, 29, 30 | 131, 74, 71 |
+
+Build 14 removed the tap ripple and kept neighboring surfaces at their original size while fading. Build 15 prepares the measured Kraken workspace after 900 ms centered, without placing it or fetching broker data. First entry still missed one deadline. Test immediate taps during preparation, return from history and cold entry with ordinary Gold. Compare against the original 850 ms curve. Run [the frame collector](../../android/play/profile_broker_entry.py) with Python and ADB on PATH. It only resets and reads package frame counters and checks foreground focus. Capture at least three separate entries. Build 15 startup samples from Android activity manager were 929 ms cold and 197 ms warm. These single observations measure activity launch, excluding completion of network requests.
+
+### Physical parity and release gates
+
+1. MacBook supplies the physical iPhone build and redacted recordings from Trade Home through rotation, Kraken entry, account swipe, tap to expand, archive review and return. Razer captures matching Motorola states with the same account scope and text size. Compare card alignment, neighboring cards, clipping, controls, currency and timestamp semantics, selection and transition timing. Record each paired result. Physical Apple evidence is pending. iPad and macOS stay with MacBook for native checks. Web owner confirmation is pending for equivalent Gold gating and selection.
+2. Require the execution owner to identify the qualified backend commit, ECS revision, approved ordinary broker capabilities and clearance in [issue 6](https://github.com/OtisyoungII/ChaseINGreenPY/issues/6). Review [the route findings](https://github.com/OtisyoungII/ChaseINGreenPY/issues/6#issuecomment-7854955137). Preserve restricted enrollment and execution permissions.
+3. After clearance use an existing ordinary Auth0 Gold test identity on both devices. Confirm the same subject privately and require is_gold true, is_admin false, is_secret false and is_banned false from /me. Stop on any mismatch. Record redacted route status and latency for roster, provider inventory and authorized selected-account reads. Check Active, Archived and All, swipe without substitution, one expanded record, matching direct and retained timestamps, balance class, open positions, orders, capacity and history. Confirm no execution during review. Repeat with ordinary Free to verify denied access. Do not store credentials, raw account identifiers or payloads.
+4. Build 15 has Play purchases disabled. Before any store test obtain separate owner confirmation of qualified GET /me/google-play-subscription/context and POST /me/google-play-subscription/sync, license tester setup and founder approval for the test pathway. Follow [Play readiness](../../android/play/PLAY_INTERNAL_READINESS.md). Verify an eligible ordinary Free tester starts without Gold. Check cancellation and pending outcomes before successful test checkout. Require server verification and matching /me Gold after purchase, restart and restore. Confirm restore is idempotent and cannot transfer access to another subject. No real charge, customer invitation or distribution during the hold.
