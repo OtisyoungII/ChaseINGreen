@@ -15,11 +15,10 @@ extension APIService {
             label: "aquaIntakeStatus", allowsAuthRefresh: false, expectedAuthGeneration: generation)
         return try JSONDecoder().decode(Envelope.self, from: data).intakes
     }
-    func saveAquaAPIKey(_ key: String, intakeID: UUID, reconnectFrom: UUID? = nil) async throws -> AquaAPIIntake {
+    func saveAquaAPIKey(_ key: String, intakeID: UUID) async throws -> AquaAPIIntake {
         let generation = AuthSessionCoordinator.shared.sessionGeneration
         let token = try await aquaIntakeSession()
-        var fields = ["intake_id": intakeID.uuidString, "token": key]
-        if let reconnectFrom { fields["reconnect_from"] = reconnectFrom.uuidString }
+        let fields = ["intake_id": intakeID.uuidString, "token": key]
         let body = try JSONEncoder().encode(fields)
         let data = try await sendRequest(path: "/match-trader/readonly/connect", method: "POST", accessToken: token,
             body: body, label: "aquaSecureIntake", allowsAuthRefresh: false, expectedAuthGeneration: generation)

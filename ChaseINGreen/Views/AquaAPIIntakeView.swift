@@ -93,17 +93,17 @@ struct AquaAPIIntakeView: View {
     @State private var namingAvailable = false
     @State private var message: String?
     @State private var disconnectTarget: AquaAPIIntake?
-    @State private var reconnectFrom: UUID?
+    @State private var entryRequest = UUID()
     @State private var resetExpired = Set<UUID>()
 
-    @MainActor private func freshEntry(_ source: UUID? = nil) {
+    @MainActor private func freshEntry() {
         Self.pending.removeValue(forKey: AuthSessionCoordinator.shared.sessionGeneration)
         requireReadback = false
         key = ""
-        reconnectFrom = source
+        entryRequest = UUID()
         showKeyEntry = true
         enteringKey = true
-        message = source == nil ? "Ready for a fresh registration." : "Enter the existing key to reconnect this account for reading only."
+        message = "Enter your existing Trader API key to start a fresh registration."
     }
 
     @ViewBuilder private var sections: some View {
@@ -118,10 +118,7 @@ struct AquaAPIIntakeView: View {
                         .submitLabel(.done)
                         .onSubmit { enteringKey = false }
                         .autocorrectionDisabled()
-                    if reconnectFrom != nil {
-                        Button("Cancel reconnect") { freshEntry() }
-                    }
-                    Button(reconnectFrom == nil ? "Connect Aqua" : "Reconnect Aqua") { submit() }
+                    Button("Connect Aqua") { submit() }
                         .disabled(busy || key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || requireReadback)
                     Text("Match-Trader verifies your key and supplies the account details automatically.")
                         .font(.caption)
@@ -131,7 +128,7 @@ struct AquaAPIIntakeView: View {
                 if let message { Text(message).foregroundStyle(.secondary) }
                 #endif
                 Button("Refresh saved intake status") { Task { await refresh() } }.disabled(busy)
-            }
+            }.id("aqua-entry")
             ForEach(rows.filter { $0.state != "DISCONNECTED" && !resetExpired.contains($0.id) }) { row in
                 IntakeSection("Aqua Funding") {
                     if let id = row.canonical_account_id, let name = savedNames[id], !name.isEmpty { Text(name).font(.headline) }
@@ -141,7 +138,14 @@ struct AquaAPIIntakeView: View {
                     Text("Last attempt · \(row.lastAttempt.map(readable) ?? "Unavailable")").font(.caption)
                     Text("Last success · \(row.lastSuccess.map(readable) ?? "Unavailable")").font(.caption)
                     if row.canRetry {
-                        Button("Retry Connection") { enteringKey = false; action(row.id, disconnect: false) }
+                        Button("Retry Connection") {
+                            if row.needsFreshIntake {
+                                freshEntry()
+                            } else {
+                                enteringKey = false
+                                action(row.id, disconnect: false)
+                            }
+                        }
                             .disabled(busy || !allowed || row.retryBlocked)
                         if let deadline = row.capabilities.retry_after_at {
                             Text("Retry after · \(readable(deadline))").font(.caption)
@@ -198,15 +202,6 @@ struct AquaAPIIntakeView: View {
                     }
                 }.textSelection(.enabled)
             }
-            ForEach(rows.filter { row in
-                row.canReconnect && rows.first(where: { $0.canonical_account_id == row.canonical_account_id })?.id == row.id
-            }) { row in
-                IntakeSection("Disconnected Aqua account") {
-                    Button("Reconnect account …" + String((row.native_account_id ?? "").suffix(4))) {
-                        freshEntry(row.id)
-                    }.disabled(busy || !allowed)
-                }
-            }
             IntakeSection("History") {
                 DisclosureGroup("Disconnected intake history") {
                     ForEach(rows.filter { $0.state == "DISCONNECTED" }) { row in
@@ -255,7 +250,12 @@ struct AquaAPIIntakeView: View {
     }
 
     var body: some View {
-        surface
+        ScrollViewReader { proxy in
+            surface.onChange(of: entryRequest) { _, _ in
+                proxy.scrollTo("aqua-entry", anchor: .top)
+                enteringKey = true
+            }
+        }
         .navigationTitle("Aqua API connection")
         .appInlineNavigationTitle()
         .scrollDismissesKeyboard(.interactively)
@@ -400,7 +400,6 @@ struct AquaAPIIntakeView: View {
         let session = AuthSessionCoordinator.shared
         let generation = session.sessionGeneration
         let submitted = key.trimmingCharacters(in: .whitespacesAndNewlines)
-        let source = reconnectFrom
         let request = PendingSubmission(key: submitted, previous: Self.pending[generation])
         let id = request.id
         Self.pending = [generation: request]
@@ -412,12 +411,11 @@ struct AquaAPIIntakeView: View {
             defer { busy = false }
             do {
                 guard session.isCurrentSession(generation) else { return }
-                var row = try await APIService.shared.saveAquaAPIKey(submitted, intakeID: id, reconnectFrom: source)
+                var row = try await APIService.shared.saveAquaAPIKey(submitted, intakeID: id)
                 guard session.isCurrentSession(generation) else { return }
                 guard row.id == id else { message = "Receipt mismatch. Refresh saved status."; return }
                 rows.removeAll { $0.id == id }
                 rows.insert(row, at: 0)
-                reconnectFrom = nil
                 reconcile(id, [row])
                 if row.state == "RECEIVED", row.credential_retained {
                     message = "Verifying the key and discovering the Aqua account…"

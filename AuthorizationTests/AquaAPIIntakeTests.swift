@@ -43,14 +43,21 @@ final class AquaAPIIntakeTests: XCTestCase {
 }
 
 extension AquaAPIIntakeTests {
-    func testExplicitRetryRequiresRetainedCredential() throws {
+    func testRetrySeparatesFreshEntryFromSavedValidation() throws {
         for state in ["PROVIDER_AUTH_FAILED", "PERMISSION_FAILED"] {
             XCTAssertTrue(try status(state).canRetry)
-            XCTAssertFalse(try status(state, retained: false).canRetry)
+            XCTAssertFalse(try status(state).needsFreshIntake)
+            XCTAssertTrue(try status(state, retained: false).needsFreshIntake)
+            XCTAssertTrue(try status(state, retained: false).canRetry)
         }
-        for state in ["VALIDATING", "DISCONNECTED", "EXPIRED", "IDENTITY_FAILED"] {
+        for state in ["VALIDATING", "DISCONNECTED", "REVOKED", "IDENTITY_FAILED"] {
             XCTAssertFalse(try status(state).canRetry)
         }
+        let expired = try status("EXPIRED", retained: false)
+        XCTAssertTrue(expired.canRetry)
+        XCTAssertTrue(expired.needsFreshIntake)
+        XCTAssertFalse(expired.canValidate)
+        XCTAssertFalse(try status("BOUND").needsFreshIntake)
         XCTAssertFalse(try status("BOUND").verified)
     }
 }
@@ -117,13 +124,13 @@ extension AquaAPIIntakeTests {
             XCTAssertFalse(try status(state).canResetRegistration)
         }
     }
-    func testExplicitDisconnectedAccountOnly() throws {
-        for (login, allowed) in [("990841",true),("993285",false)] {
+    func testDisconnectedHistoryHasNoRetry() throws {
+        for login in ["990841","993285"] {
             let data = Data("""
             {"intake_id":"00000000-0000-0000-0000-000000000001","state":"DISCONNECTED","updated_at":"2026-11-17T00:00:00Z","credential_retained":false,"observation_active":false,"trade_authorized":false,"capabilities":{},"native_account_id":"\(login)","canonical_account_id":"00000000-0000-0000-0000-000000000002","connection_id":"00000000-0000-0000-0000-000000000003"}
             """.utf8)
             let row = try JSONDecoder().decode(AquaAPIIntake.self, from: data)
-            XCTAssertEqual(row.canReconnect, allowed)
+            XCTAssertFalse(row.needsFreshIntake)
             XCTAssertFalse(row.canResetRegistration)
             XCTAssertFalse(row.canRetry)
         }

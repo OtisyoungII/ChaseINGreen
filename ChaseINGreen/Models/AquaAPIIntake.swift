@@ -43,15 +43,18 @@ struct AquaAPIIntake: Decodable, Identifiable {
         canonical_account_id == nil && connection_id == nil && native_account_id == nil &&
         !["BOUND", "DISCONNECTED", "VALIDATING", "REVOKED"].contains(state)
     }
-    var canReconnect: Bool {
-        state == "DISCONNECTED" && canonical_account_id != nil && connection_id != nil &&
-        native_account_id?.isEmpty == false && native_account_id?.hasSuffix("3285") == false
+    var needsFreshIntake: Bool {
+        guard canResetRegistration, capabilities.last_validation_state != "VALIDATING" else { return false }
+        if state == "EXPIRED" { return true }
+        return !credential_retained && ["RECEIVED", "PROVIDER_AUTH_FAILED", "PERMISSION_FAILED",
+            "PROVIDER_UNAVAILABLE", "UNKNOWN_FAILURE", "PERSISTENCE_FAILED", "RECOVERY_REQUIRED"].contains(state)
     }
     var canValidate: Bool {
         state == "BOUND" || credential_retained && ["RECEIVED", "PROVIDER_UNAVAILABLE", "UNKNOWN_FAILURE", "PERSISTENCE_FAILED", "RECOVERY_REQUIRED"].contains(state)
     }
     var canRetry: Bool {
-        capabilities.last_validation_state != "VALIDATING" &&
+        if needsFreshIntake { return true }
+        return capabilities.last_validation_state != "VALIDATING" &&
         (state == "BOUND" || capabilities.recovery_consumed != true) &&
         (canValidate || (credential_retained && ["PROVIDER_AUTH_FAILED", "PERMISSION_FAILED"].contains(state)))
     }
@@ -72,6 +75,7 @@ struct AquaAPIIntake: Decodable, Identifiable {
     var lastSuccess: String? { capabilities.last_provider_validation ?? capabilities.verified_at }
     var verified: Bool { state == "BOUND" && capabilities.last_validation_state == "VALID" }
     var verificationMessage: String {
+        if needsFreshIntake { return "Retry Connection lets you re-enter your existing Trader API key for a fresh registration." }
         if capabilities.replacement_failed == true && credential_retained {
             return "Replacement not verified. Original encrypted key retained."
         }
