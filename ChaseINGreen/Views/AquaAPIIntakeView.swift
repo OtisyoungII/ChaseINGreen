@@ -1,4 +1,5 @@
 import SwiftUI
+import CryptoKit
 #if os(macOS)
 import AppKit
 #endif
@@ -66,7 +67,23 @@ struct AquaAPIIntakeView: View {
     @FocusState private var enteringKey: Bool
     @State private var key = ""
     @State private var showKeyEntry = true
-    @MainActor private static var pending: [UInt64: UUID] = [:]
+    private struct PendingSubmission {
+        let id: UUID
+        private let digest: SHA256.Digest
+
+        private static func fingerprint(_ input: String) -> SHA256.Digest {
+            let token = input.prefix(7).lowercased() == "bearer "
+                ? String(input.dropFirst(7).drop(while: { $0 == " " })) : input
+            return SHA256.hash(data: Data(token.utf8))
+        }
+
+        init(key: String, previous: PendingSubmission?) {
+            let value = Self.fingerprint(key)
+            digest = value
+            id = previous.flatMap { $0.digest == value ? $0.id : nil } ?? UUID()
+        }
+    }
+    @MainActor private static var pending: [UInt64: PendingSubmission] = [:]
     @State private var requireReadback = false
     @State private var rows: [AquaAPIIntake] = []
     @State private var busy = false
@@ -75,7 +92,19 @@ struct AquaAPIIntakeView: View {
     @State private var allowed = false
     @State private var namingAvailable = false
     @State private var message: String?
-    @State private var disconnectTarget: UUID?
+    @State private var disconnectTarget: AquaAPIIntake?
+    @State private var reconnectFrom: UUID?
+    @State private var resetExpired = Set<UUID>()
+
+    @MainActor private func freshEntry(_ source: UUID? = nil) {
+        Self.pending.removeValue(forKey: AuthSessionCoordinator.shared.sessionGeneration)
+        requireReadback = false
+        key = ""
+        reconnectFrom = source
+        showKeyEntry = true
+        enteringKey = true
+        message = source == nil ? "Ready for a fresh registration." : "Enter the existing key to reconnect this account for reading only."
+    }
 
     @ViewBuilder private var sections: some View {
             IntakeSection("Connect official API key") {
@@ -89,7 +118,10 @@ struct AquaAPIIntakeView: View {
                         .submitLabel(.done)
                         .onSubmit { enteringKey = false }
                         .autocorrectionDisabled()
-                    Button("Connect Aqua") { submit() }
+                    if reconnectFrom != nil {
+                        Button("Cancel reconnect") { freshEntry() }
+                    }
+                    Button(reconnectFrom == nil ? "Connect Aqua" : "Reconnect Aqua") { submit() }
                         .disabled(busy || key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || requireReadback)
                     Text("Match-Trader verifies your key and supplies the account details automatically.")
                         .font(.caption)
@@ -100,7 +132,7 @@ struct AquaAPIIntakeView: View {
                 #endif
                 Button("Refresh saved intake status") { Task { await refresh() } }.disabled(busy)
             }
-            ForEach(rows.filter { $0.state != "DISCONNECTED" }) { row in
+            ForEach(rows.filter { $0.state != "DISCONNECTED" && !resetExpired.contains($0.id) }) { row in
                 IntakeSection("Aqua Funding") {
                     if let id = row.canonical_account_id, let name = savedNames[id], !name.isEmpty { Text(name).font(.headline) }
                     Text(row.native_account_id.map { "Account …\($0.suffix(4))" } ?? "Awaiting account verification")
@@ -143,6 +175,14 @@ struct AquaAPIIntakeView: View {
                             .disabled(!allowed || busy || !row.verified)
                         if !row.verified { Text("Verify the connection before finishing.").foregroundStyle(.orange) }
                     }
+                    if row.canResetRegistration || row.state == "BOUND" {
+                        Button(row.canResetRegistration ? "Reset registration" : "Disconnect account", role: .destructive) {
+                            enteringKey = false
+                            disconnectTarget = row
+                        }
+                        .buttonStyle(.borderless)
+                        .disabled(busy || !allowed || row.capabilities.last_validation_state == "VALIDATING")
+                    }
                     DisclosureGroup("Connection details") {
                     Text(row.explanation)
                     DisclosureGroup("Verified capabilities") {
@@ -155,11 +195,17 @@ struct AquaAPIIntakeView: View {
                     if row.credential_retained, let deadline = row.pending_until { Text("Pending key retention deadline: \(readable(deadline))").font(.caption) }
                     Text("Updated: \(readable(row.updated_at))").font(.caption)
                     Text("Read-only onboarding status · not the manual execution gate")
-                    if row.state != "DISCONNECTED" {
-                        Button("Disconnect / discard this intake", role: .destructive) { disconnectTarget = row.id }.disabled(busy)
-                    }
                     }
                 }.textSelection(.enabled)
+            }
+            ForEach(rows.filter { row in
+                row.canReconnect && rows.first(where: { $0.canonical_account_id == row.canonical_account_id })?.id == row.id
+            }) { row in
+                IntakeSection("Disconnected Aqua account") {
+                    Button("Reconnect account …" + String((row.native_account_id ?? "").suffix(4))) {
+                        freshEntry(row.id)
+                    }.disabled(busy || !allowed)
+                }
             }
             IntakeSection("History") {
                 DisclosureGroup("Disconnected intake history") {
@@ -220,11 +266,21 @@ struct AquaAPIIntakeView: View {
         .task { await refresh() }
         .onAppear { presented = true }
         .onDisappear { presented = false; key = "" }
-        .confirmationDialog("Disconnect this intake? Broker positions and history will not be changed.",
-            isPresented: Binding(get: { disconnectTarget != nil }, set: { if !$0 { disconnectTarget = nil } })) {
-            Button("Disconnect", role: .destructive) {
-                if let id = disconnectTarget { action(id, disconnect: true) }; disconnectTarget = nil
+        .confirmationDialog(disconnectTarget?.canResetRegistration == true ? "Reset this registration?" : "Disconnect this Aqua account?",
+            isPresented: Binding(get: { disconnectTarget != nil }, set: { if !$0 { disconnectTarget = nil } }),
+            presenting: disconnectTarget) { row in
+            Button(row.canResetRegistration ? "Reset registration" : "Disconnect account", role: .destructive) {
+                if row.canResetRegistration && row.state == "EXPIRED" {
+                    resetExpired.insert(row.id)
+                    freshEntry()
+                } else {
+                    action(row.id, disconnect: true, resetOnly: row.canResetRegistration)
+                }
             }
+            Button("Cancel", role: .cancel) {}
+        } message: { row in
+            Text(row.canResetRegistration ? "Start again with your existing API key. The previous attempt stays in history." :
+                "Remove access to account …\(row.native_account_id?.suffix(4) ?? ""). Broker positions and history stay unchanged.")
         }
     }
     private func readable(_ value: String) -> String {
@@ -297,7 +353,7 @@ struct AquaAPIIntakeView: View {
             allowed = true
             showKeyEntry = true
             message = nil
-            if let id = Self.pending[generation] {
+            if let id = Self.pending[generation]?.id {
                 reconcile(id, list)
             }
         } catch {
@@ -343,22 +399,25 @@ struct AquaAPIIntakeView: View {
         guard !busy, allowed, !key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, !requireReadback else { return }
         let session = AuthSessionCoordinator.shared
         let generation = session.sessionGeneration
-        let id = Self.pending[generation] ?? UUID()
-        Self.pending = [generation: id]
+        let submitted = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        let source = reconnectFrom
+        let request = PendingSubmission(key: submitted, previous: Self.pending[generation])
+        let id = request.id
+        Self.pending = [generation: request]
         busy = true
         requireReadback = true
-        let submitted = key.trimmingCharacters(in: .whitespacesAndNewlines)
         message = "Connecting to Match-Trader…"
         key = ""
         Task {
             defer { busy = false }
             do {
                 guard session.isCurrentSession(generation) else { return }
-                var row = try await APIService.shared.saveAquaAPIKey(submitted, intakeID: id)
+                var row = try await APIService.shared.saveAquaAPIKey(submitted, intakeID: id, reconnectFrom: source)
                 guard session.isCurrentSession(generation) else { return }
                 guard row.id == id else { message = "Receipt mismatch. Refresh saved status."; return }
                 rows.removeAll { $0.id == id }
                 rows.insert(row, at: 0)
+                reconnectFrom = nil
                 reconcile(id, [row])
                 if row.state == "RECEIVED", row.credential_retained {
                     message = "Verifying the key and discovering the Aqua account…"
@@ -394,7 +453,7 @@ struct AquaAPIIntakeView: View {
     }
     @MainActor private static var actionsInFlight = Set<UUID>()
 
-    @MainActor private func action(_ id: UUID, disconnect: Bool) {
+    @MainActor private func action(_ id: UUID, disconnect: Bool, resetOnly: Bool = false) {
         guard !busy, allowed else { return }
         let session = AuthSessionCoordinator.shared
         let generation = session.sessionGeneration
@@ -407,11 +466,18 @@ struct AquaAPIIntakeView: View {
             defer { Self.actionsInFlight.remove(id); busy = false }
             do {
                 guard session.isCurrentSession(generation) else { return }
-                let row = try await APIService.shared.aquaIntakeAction(id, disconnect: disconnect)
+                let row = try await APIService.shared.aquaIntakeAction(id, disconnect: disconnect, resetOnly: resetOnly)
                 guard session.isCurrentSession(generation), row.id == id else { return }
                 rows.removeAll { $0.id == row.id }
                 rows.insert(row, at: 0)
                 message = nil
+                if disconnect {
+                    if row.state == "EXPIRED" { resetExpired.insert(row.id) }
+                    freshEntry()
+                    if row.canonical_account_id == nil { return }
+                    enteringKey = false
+                    message = "Disconnected. History is preserved."
+                }
                 guard row.verified || disconnect else { return }
                 do {
                     try await refreshRoster(row, generation: generation)

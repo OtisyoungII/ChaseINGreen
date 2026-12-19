@@ -107,3 +107,25 @@ extension AquaAPIIntakeTests {
         }
     }
 }
+
+extension AquaAPIIntakeTests {
+    func testResetOnlyForUnboundReceipts() throws {
+        for state in ["PROVIDER_AUTH_FAILED", "EXPIRED", "PERMISSION_FAILED", "PERSISTENCE_FAILED"] {
+            XCTAssertTrue(try status(state, retained: state != "EXPIRED").canResetRegistration)
+        }
+        for state in ["BOUND", "VALIDATING", "DISCONNECTED", "REVOKED"] {
+            XCTAssertFalse(try status(state).canResetRegistration)
+        }
+    }
+    func testExplicitDisconnectedAccountOnly() throws {
+        for (login, allowed) in [("990841",true),("993285",false)] {
+            let data = Data("""
+            {"intake_id":"00000000-0000-0000-0000-000000000001","state":"DISCONNECTED","updated_at":"2026-11-17T00:00:00Z","credential_retained":false,"observation_active":false,"trade_authorized":false,"capabilities":{},"native_account_id":"\(login)","canonical_account_id":"00000000-0000-0000-0000-000000000002","connection_id":"00000000-0000-0000-0000-000000000003"}
+            """.utf8)
+            let row = try JSONDecoder().decode(AquaAPIIntake.self, from: data)
+            XCTAssertEqual(row.canReconnect, allowed)
+            XCTAssertFalse(row.canResetRegistration)
+            XCTAssertFalse(row.canRetry)
+        }
+    }
+}

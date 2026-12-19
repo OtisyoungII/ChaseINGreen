@@ -39,6 +39,14 @@ struct AquaAPIIntake: Decodable, Identifiable {
         state == "BOUND" && canonical_account_id != nil && !(native_account_id ?? "").isEmpty
     }
 
+    var canResetRegistration: Bool {
+        canonical_account_id == nil && connection_id == nil && native_account_id == nil &&
+        !["BOUND", "DISCONNECTED", "VALIDATING", "REVOKED"].contains(state)
+    }
+    var canReconnect: Bool {
+        state == "DISCONNECTED" && canonical_account_id != nil && connection_id != nil &&
+        native_account_id?.isEmpty == false && native_account_id?.hasSuffix("3285") == false
+    }
     var canValidate: Bool {
         state == "BOUND" || credential_retained && ["RECEIVED", "PROVIDER_UNAVAILABLE", "UNKNOWN_FAILURE", "PERSISTENCE_FAILED", "RECOVERY_REQUIRED"].contains(state)
     }
@@ -71,6 +79,9 @@ struct AquaAPIIntake: Decodable, Identifiable {
         case "VALIDATING": return "Checking saved connection…"
         case "VALIDATION_INTERRUPTED": return "Interrupted. Refresh before retrying."
         case "VALID": return state == "BOUND" ? "Read access verified" : "Refresh connection status"
+        case "BEARER_INVALID_TOKEN": return "Match-Trader rejected this token. Reset registration to start again."
+        case "BEARER_INVALID_REQUEST": return "Match-Trader rejected the authentication request."
+        case "BEARER_INSUFFICIENT_SCOPE": return "Match-Trader reported insufficient permissions."
         case "PROVIDER_AUTH_FAILED", "UNAUTHORIZED":
             guard let diagnostic = capabilities.validation_diagnostic,
                   diagnostic.stage == "PROVIDER_READ", diagnostic.http_status == 401 else {
