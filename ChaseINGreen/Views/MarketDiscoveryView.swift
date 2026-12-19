@@ -53,7 +53,7 @@ struct MarketDiscoveryView: View {
     @State private var failed = false
     @State private var cashOnly = false
     @State private var ascending = false
-    @State private var order = MarketScan.Order.change
+    @State private var order = MarketScan.Order.focus
     @State private var now = Date()
     @State private var expanded = false
     @State private var showHistory = false
@@ -76,16 +76,26 @@ struct MarketDiscoveryView: View {
                 List {
                     Section {
                         HStack {
-                            Label("Market movers", systemImage: "waveform.path.ecg").font(.title2.bold()).foregroundStyle(AppTheme.gold)
+                            Label("OES Discover", systemImage: "waveform.path.ecg").font(.headline).foregroundStyle(AppTheme.gold)
                             Spacer()
                             if loading { ProgressView().controlSize(.small) }
+                            if let scan { Text(stamp(scan.evaluatedAt)).font(.caption2).foregroundStyle(.secondary) }
                         }
-                        if let scan {
-                            Text("\(scan.candidates.count) instruments  ·  \(scan.candidates.filter(\.premarket).count) premarket  ·  \(stamp(scan.evaluatedAt))")
-                                .font(.subheadline.monospacedDigit())
-                            if !scan.missing.isEmpty { Text("Partial coverage · " + scan.missing.joined(separator: ", ")).foregroundStyle(.orange) }
-                            Text("Active stocks and small-cap gainers. Prices are observations only. Regular volume can be from the previous session.").font(.caption).foregroundStyle(.secondary)
+                        Picker("Direction", selection: $filters.direction) {
+                            Text("Long").tag("LONG")
+                            Text("Short").tag("SHORT")
+                            Text("Both").tag("BOTH")
+                        }.pickerStyle(.segmented).accessibilityIdentifier("discover-direction")
+                        HStack {
+                            field("Min $", $filters.minimum)
+                            field("Max $", $filters.maximum)
                         }
+                        Picker("Session", selection: $filters.session) {
+                            Text("All sessions").tag("ALL")
+                            Text("Premarket").tag("PRE")
+                            Text("Regular").tag("REGULAR")
+                            Text("After hours").tag("POST")
+                        }.pickerStyle(.menu)
                         if !accounts.isEmpty {
                             Picker("Account", selection: $selected) {
                                 Text("Market only").tag(UUID?.none)
@@ -96,6 +106,12 @@ struct MarketDiscoveryView: View {
                             Text("Cash screen · " + budget.formatted(.currency(code: "USD")) + " before costs. Verify size and terms in the ticket.").font(.caption)
                         } else { Text("Buying capacity unverified · market data only").font(.caption).foregroundStyle(.secondary) }
                     }
+                    if let scan {
+                        sections(scan)
+                    } else if !loading {
+                        ContentUnavailableView("Market feed unavailable", systemImage: "antenna.radiowaves.left.and.right.slash",
+                            description: Text("The connected service did not return broad market data. Refresh to retry."))
+                    }
                     Section {
                         NavigationLink {
                             RecentDiscoverView(token: accessToken, account: account, scans: localScans)
@@ -104,12 +120,6 @@ struct MarketDiscoveryView: View {
                             Label("Recent opportunities", systemImage: "clock.arrow.circlepath")
                                 .foregroundStyle(AppTheme.gold)
                         }
-                    }
-                    if let scan {
-                        sections(scan)
-                    } else if !loading {
-                        ContentUnavailableView("Market feed unavailable", systemImage: "antenna.radiowaves.left.and.right.slash",
-                            description: Text("The connected service did not return broad market data. Refresh to retry."))
                     }
                     DiscoveryBrokerSection(token: accessToken, account: account)
                     Section { NavigationLink("Ranked setups") { OpportunityScreenerView(accessToken: accessToken) } }
@@ -167,32 +177,20 @@ struct MarketDiscoveryView: View {
             .filter { row in buyingLimit.map { row.observation.price <= $0 } ?? true }
         let history = batch.candidates.filter { $0.market.source != "Founder" && filters.matches($0) &&
             ["Historical","Stale"].contains($0.delivery(at: now, expired: stale)) }
-        Section("Pinned") {
-            ForEach(pinned) { row in quote(row, stale) }
-            if !pinned.contains(where: \.gold) { Text("Gold futures unavailable") }
-            if !pinned.contains(where: { $0.instrument.symbol == "SKM" }) { Text("SKM unavailable") }
-            if !saved.isEmpty {
-                DisclosureGroup("Watchlist · \(watched.count) additional matches") {
-                    ForEach(watched) { row in quote(row, stale) }
-                    Text("Matches from your selected list within this scan.").font(.caption)
-                }
-            }
-        }
         Section {
             if budget != nil {
                 Toggle("One share within cash screen", isOn: $cashOnly)
             }
-            Toggle("Premarket only", isOn: $filters.premarket)
-            DisclosureGroup("Filters", isExpanded: $expanded) {
-                field("Min price", $filters.minimum)
-                field("Max price", $filters.maximum)
+            DisclosureGroup("Advanced filters", isExpanded: $expanded) {
+                Text("Relative volume compares activity at the same time on earlier days. Float is the estimated number of shares available to trade. Missing values are excluded when filtered.").font(.caption)
+                Text(coverage(batch, stale: stale)).font(.caption)
                 field("Min change %", $filters.momentum)
                 field("Min gap %", $filters.gap)
                 field("Min regular volume", $filters.shares)
                 field("Min 10-day average volume", $filters.liquidity)
                 field("Max float · shares", $filters.floatLimit)
                 field("Min same-time RVOL", $filters.relative)
-                Button("Clear filters") { filters = MarketFilters(); cashOnly = false }
+                Button("Clear filters") { filters = MarketFilters(); cashOnly = false; order = .focus; ascending = false }
             }
             if !filters.valid { Text("Check the numeric limits and price range.").foregroundStyle(.orange) }
             HStack {
@@ -204,12 +202,32 @@ struct MarketDiscoveryView: View {
                 }.buttonStyle(.borderless).labelStyle(.iconOnly)
             }
         } footer: {
-            Text("Missing metrics are excluded when filtered. " + coverage(batch, stale: stale))
+            if !batch.missing.isEmpty { Text("Partial market coverage").foregroundStyle(.orange) }
         }
-        Section("Movers · \(matches.count)") {
+        Section {
             if stale { Text("Snapshot expired or disconnected. Refresh to rank again.").foregroundStyle(.orange) }
-            else if matches.isEmpty { Text("No current observations match the selected filters.") }
-            ForEach(matches) { row in quote(row, false) }
+            else if matches.isEmpty { Text("No current observations match. Try Both or widen the price range.") }
+            ForEach(matches.prefix(5)) { row in quote(row, false) }
+        } header: {
+            Text(matches.contains { $0.insight != nil } || order != .focus ? "Opportunities · \(matches.count)" : "Movers by size of change · \(matches.count)")
+        } footer: {
+            Text("Direction describes movement. Verify price and permissions in New Trade.")
+        }
+        Section("Pinned") {
+            ForEach(pinned) { row in quote(row, stale) }
+            if !pinned.contains(where: \.gold) { Text("Gold futures unavailable") }
+            if !pinned.contains(where: { $0.instrument.symbol == "SKM" }) { Text("SKM unavailable") }
+            if !saved.isEmpty {
+                DisclosureGroup("Watchlist · \(watched.count) additional matches") {
+                    ForEach(watched) { row in quote(row, stale) }
+                    Text("Matches from your selected list within this scan.").font(.caption)
+                }
+            }
+        }
+        if matches.count > 5 {
+            Section("More opportunities") {
+                ForEach(matches.dropFirst(5)) { row in quote(row, false) }
+            }
         }
         if !history.isEmpty {
             Section {
@@ -258,7 +276,7 @@ struct MarketDiscoveryView: View {
                 HStack(alignment: .firstTextBaseline) {
                     VStack(alignment: .leading, spacing: 3) {
                         Text(row.gold ? "Gold · GC=F" : i.symbol).font(.headline)
-                        Text(o.session + " · " + delivery).font(.caption).foregroundStyle(.secondary)
+                        Text((o.session == "PRE" ? "Premarket" : o.session == "POST" ? "After hours" : o.session.capitalized) + " · " + delivery).font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer()
                     VStack(alignment: .trailing, spacing: 3) {
@@ -271,10 +289,12 @@ struct MarketDiscoveryView: View {
             }.buttonStyle(.plain)
             if row.gold { Text("Continuous futures series · verify the contract separately").font(.caption) }
             else {
-                Text("Gap \(percent(m.gap))   ·   Reg vol \(number(m.volume))").font(.caption)
                 if current {
-                    Text(m.rvol.map { "Same-time RVOL " + number($0) + "×" } ?? "Current RVOL unavailable")
-                        .font(.caption).foregroundStyle(.secondary)
+                    Text(row.explanation).font(.caption).foregroundStyle(.secondary)
+                    if row.exactStock, let account, account.isActive, account.isIBKRBridgeAccount {
+                        NewTradeButton(accessToken: accessToken, accountID: account.id,
+                            symbol: i.symbol, discoveryRow: row, discoveryAccount: account)
+                    }
                 }
                 if current, let budget {
                     Text(o.price <= budget ? "One share within cash screen · broker unverified" : "One share above cash screen")
@@ -282,6 +302,8 @@ struct MarketDiscoveryView: View {
                 }
             }
             DisclosureGroup("Setup & activity") {
+                Text("Gap " + percent(m.gap) + " · Regular volume " + number(m.volume))
+                Text("Same-time relative volume " + (m.rvol.map { number($0) + "×" } ?? "unavailable"))
                 VStack(alignment: .leading, spacing: 5) {
                     Text([m.name, i.venue, stamp(o.observedAt)].compactMap { $0 }.joined(separator: " · "))
                     Text("Regular range \(number(m.low)) – \(number(m.high))")

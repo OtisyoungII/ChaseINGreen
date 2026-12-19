@@ -384,7 +384,12 @@ struct MarketScan: Decodable, Sendable {
         let price: Double
         let session, observedAt, delivery: String
     }
+    struct Insight: Decodable, Sendable {
+        let version, direction, phase, reason, risk: String
+        let rank: Int?
+    }
     struct Market: Decodable, Sendable {
+        let oes: Insight?
         let source: String
         let phase: String?
         let families: [String]?
@@ -407,7 +412,32 @@ struct MarketScan: Decodable, Sendable {
     }
 }
 
+extension MarketScan.Row {
+    var insight: MarketScan.Insight? {
+        guard let value = market.oes, value.version == "oes.discover/1" else { return nil }
+        return value
+    }
+    var bias: String {
+        if let value = insight?.direction { return value }
+        guard let change = market.momentumPct, change.isFinite, change != 0 else { return "NEUTRAL" }
+        return change > 0 ? "LONG" : "SHORT"
+    }
+    var exactStock: Bool {
+        instrument.assetClass == "STOCK" && instrument.provider == "yahoo" &&
+        instrument.currency == "USD" && instrument.canonicalId == "yahoo:" + instrument.symbol &&
+        instrument.venue?.isEmpty == false && instrument.contractIdentity == nil && !executionAuthority
+    }
+    var explanation: String {
+        if let insight { return insight.reason + " · " + insight.risk }
+        let move = bias == "LONG" ? "Rising" : bias == "SHORT" ? "Falling" : "Flat or unclear"
+        let reference = observation.session == "REGULAR" ? "previous close" : "regular close"
+        return move + " vs " + reference + " · setup unconfirmed"
+    }
+}
+
 struct MarketFilters: Equatable {
+    var direction = "BOTH"
+    var session = "ALL"
     var minimum = "", maximum = "", shares = "", floatLimit = "", momentum = "", gap = "", relative = ""
     var liquidity = ""
     var premarket = false
@@ -429,6 +459,8 @@ struct MarketFilters: Equatable {
     }
     func matches(_ row: MarketScan.Row) -> Bool {
         let m = row.market
+        guard direction == "BOTH" || direction == row.bias,
+              session == "ALL" || session == row.observation.session else { return false }
         return accepts(price: row.observation.price, volume: m.volume, float: m.float,
                        move: m.momentumPct, gapPct: m.gap, rvol: m.rvol, average: m.avg, pre: row.premarket)
     }
@@ -458,10 +490,14 @@ extension MarketScan {
         candidates[i].market.rvol = ratio
     }
     enum Order: String, CaseIterable {
+        case focus = "OES priority"
         case change = "Change", gap = "Gap", volume = "Regular volume", average = "Avg volume"
         case price = "Price", float = "Float", relative = "RVOL"
         func metric(_ row: Row) -> Double? {
             switch self {
+            case .focus:
+                if let rank = row.insight?.rank, rank > 0 { -Double(rank) }
+                else { nil }
             case .price: row.observation.price
             case .gap: row.market.gap
             case .volume: row.market.volume
@@ -479,6 +515,10 @@ extension MarketScan {
                 !["Historical","Stale"].contains($0.delivery(at: now, expired: false))
         }.sorted { a,b in
             let x = order.metric(a), y = order.metric(b)
+            if order == .focus, x == nil, y == nil {
+                let aMove = abs(a.market.momentumPct ?? 0), bMove = abs(b.market.momentumPct ?? 0)
+                if aMove != bMove { return ascending ? aMove < bMove : aMove > bMove }
+            }
             if x == y { return a.id < b.id }
             guard let x else { return false }
             guard let y else { return true }
