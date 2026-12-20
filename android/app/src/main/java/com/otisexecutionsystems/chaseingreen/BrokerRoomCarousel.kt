@@ -352,7 +352,7 @@ internal fun BrokerRoomCarousel(model: ChaseModel, navigate: (ChaseDestination) 
                                     LaunchedEffect(account.key(), account.status, account.participation, model.reading, model.busy) {
                                         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
                                             while (true) {
-                                                if (!model.busy && model.reading == null) model.readAqua(account)
+                                                if (ChaseAccessPolicy.internal(model.customer) && !model.busy && model.reading == null) model.readAqua(account)
                                                 delay(30_000)
                                             }
                                         }

@@ -34,7 +34,7 @@ internal fun OfficialOrderDraftPane(model: ChaseModel, account: BrokerAccount, i
         Text("Selected account: ${safeAccountLabel(account.displayName ?: account.name)}")
         Text("Exact account and connection scope retained. Copy Trader is off.", color = Color.LightGray)
         OutlinedTextField(symbol, { symbol = it.take(32).uppercase() }, label = { Text("Instrument") }, singleLine = true)
-        if (model.selectedBroker == account.key() && account.aquaEligible(model.customer?.userId)) {
+        if (ChaseAccessPolicy.internal(model.customer) && model.selectedBroker == account.key() && account.aquaEligible(model.customer?.userId)) {
             val now by produceState(java.time.Instant.now(), account.key()) {
                 while (true) { value = java.time.Instant.now(); kotlinx.coroutines.delay(1000) }
             }

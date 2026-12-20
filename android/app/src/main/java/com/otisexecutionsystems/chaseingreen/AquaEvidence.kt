@@ -25,6 +25,16 @@ internal fun BrokerAccount.aquaEligible(subject: String?) =
     validId(id) && id.equals(canonicalId, true) && validId(connectionId) && !number.isNullOrBlank() &&
     !currency.isNullOrBlank()
 
+internal data class IntakeBinding(val state: String, val native: String?, val canonical: String?,
+    val connection: String?, val readOnly: Boolean)
+
+internal fun BrokerAccount.ownedSyncPath(subject: String, bindings: List<IntakeBinding>): String {
+    require(aquaEligible(subject))
+    val match = bindings.single { it.state == "BOUND" && it.canonical.equals(id, true) }
+    require(match.readOnly && match.native == number && match.connection.equals(connectionId, true))
+    return "/match-trader/readonly/connections/$connectionId/accounts/$id/sync"
+}
+
 internal data class AquaItem(val id: String, val title: String, val volume: Double?, val stop: Double?, val target: Double?)
 internal data class Limits(val at: Instant, val expiry: Instant, val reset: Instant?, val currency: String,
     val rule: String, val total: Double, val allowance: Double?, val exempt: Boolean,
@@ -37,7 +47,7 @@ internal data class Limits(val at: Instant, val expiry: Instant, val reset: Inst
 
 internal data class AquaSnapshot(val key: AccountKey, val observed: Instant, val currency: String,
     val balance: Double, val equity: Double, val positions: List<AquaItem>, val orders: List<AquaItem>,
-    val limits: Limits?) {
+    val limits: Limits?, val freeMargin: Double? = null) {
     fun current(row: BrokerAccount, owner: String?, now: Instant): Boolean =
         row.aquaEligible(owner) && key == row.key() && row.currency == currency &&
         observed <= now && now < observed.plusSeconds(120) &&
@@ -109,7 +119,7 @@ internal suspend fun decodeAqua(json: JSONObject, row: BrokerAccount, subject: S
     require(binding.getString("account_uuid").equals(row.id, true) && binding.getString("account_id") == row.number &&
         binding.get("available") == true && binding.getInt("count") == positions.size)
     val read = AquaSnapshot(row.key(), Instant.parse(getString("observed_at")), getString("currency"),
-        getDouble("balance"), getDouble("equity"), positions, items("pending_orders"), limits())
+        getDouble("balance"), getDouble("equity"), positions, items("pending_orders"), limits(), amount("free_margin"))
     val received = Instant.now()
     if (BuildConfig.DEBUG) android.util.Log.d("CigPerf", "aqua_observation_lead " +
         java.time.Duration.between(received, read.observed).toMillis() + "ms")
@@ -154,6 +164,7 @@ internal fun AquaEvidence(model: ChaseModel, account: BrokerAccount) {
             (account.snapshotAt ?: account.lastSync)?.let { Text("Roster observation · " + it, color = Color.LightGray) }
             Text(account.balanceLabel() + "  " + accountMoney(direct.balance, currency))
             Text("Equity  " + accountMoney(direct.equity, currency))
+            Text("Free margin  " + (direct.freeMargin?.let { accountMoney(it, currency) } ?: "Unavailable"))
             listOf("Open positions" to direct.positions, "Pending orders" to direct.orders).forEach { (title, rows) ->
                 Text(title + " · " + rows.size, color = accent)
                 rows.forEach { item ->

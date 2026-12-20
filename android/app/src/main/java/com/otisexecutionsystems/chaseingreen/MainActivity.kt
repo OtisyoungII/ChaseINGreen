@@ -430,6 +430,7 @@ internal class ChaseModel(application: Application) : AndroidViewModel(applicati
                 val expected = api.playAccountId(token)
                 if (generation != storeGeneration || customer?.userId != owner) return@launch
                 if (!matchesPlayAccount(expected, receipt.account)) {
+                    pendingVerification(false)
                     storeMessage = StoreOutcome.WRONG_ACCOUNT.text
                     return@launch
                 }
@@ -449,8 +450,16 @@ internal class ChaseModel(application: Application) : AndroidViewModel(applicati
                 }
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (error: Exception) {
-                storeMessage = if (error is ApiStatus && error.code == 409) StoreOutcome.WRONG_ACCOUNT.text
-                    else "Verification could not finish. Restore your purchase before trying to buy again."
+                if (generation != storeGeneration || customer?.userId != owner) return@launch
+                storeMessage = when ((error as? ApiStatus)?.code) {
+                    409 -> "Account or subscription status changed. Refresh access, then restore. Do not purchase again."
+                    422 -> {
+                        pendingVerification(false)
+                        "This transaction is not eligible for Gold. Check the subscription in Google Play."
+                    }
+                    503 -> "Verification is temporarily unavailable. Restore later without purchasing again."
+                    else -> "Verification could not finish. Restore your purchase before trying to buy again."
+                }
             } finally {
                 if (generation == storeGeneration) storeBusy = false
             }
@@ -567,7 +576,7 @@ internal class ChaseModel(application: Application) : AndroidViewModel(applicati
     }
     suspend fun connectionStatus(room: RoomBroker, owner: String): BrokerInventory {
         val token = credentials?.awaitCredentials()?.accessToken ?: throw Unauthorized()
-        require(customer?.userId == owner && ChaseAccessPolicy.brokerRoom(customer) && tokenAudienceMatches(token))
+        require(customer?.userId == owner && ChaseAccessPolicy.brokerRoom(customer) && ownerToken(token, owner))
         return api.connectionStatus(token, room).also {
             require(customer?.userId == owner && ChaseAccessPolicy.brokerRoom(customer))
         }
@@ -576,7 +585,7 @@ internal class ChaseModel(application: Application) : AndroidViewModel(applicati
     val connectionResults = mutableStateMapOf<RoomBroker, String>()
     fun connectBroker(room: RoomBroker, owner: String, body: org.json.JSONObject) = run {
         val token = credentials?.awaitCredentials()?.accessToken ?: throw Unauthorized()
-        fun allowed() = customer?.userId == owner && ChaseAccessPolicy.brokerRoom(customer) && tokenAudienceMatches(token)
+        fun allowed() = customer?.userId == owner && ChaseAccessPolicy.brokerRoom(customer) && ownerToken(token, owner)
         require(allowed())
         connectionResults[room] = "Awaiting broker confirmation…"
         try {
@@ -666,7 +675,7 @@ internal class ChaseModel(application: Application) : AndroidViewModel(applicati
         val owner = customer?.userId ?: throw Unauthorized()
         val epoch = selectionEpoch
         fun accepts() = epoch == selectionEpoch && selectedBroker == key && customer?.userId == owner &&
-            ChaseAccessPolicy.brokerRoom(customer) && resolveSelection(brokers.orEmpty(), key)?.aquaEligible(owner) == true
+            ChaseAccessPolicy.internal(customer) && resolveSelection(brokers.orEmpty(), key)?.aquaEligible(owner) == true
         if (!accepts() || reading != null || key in recheckBinding) return@run
         if (catalog?.current(row, owner, Instant.now()) == true) return@run
         val wait = maxOf(catalogRetry[key] ?: 0L, brokerRetry[key] ?: 0L) - elapsed()
@@ -720,6 +729,8 @@ internal class ChaseModel(application: Application) : AndroidViewModel(applicati
         val owner = customer?.userId ?: return
         if (selectedBroker != key || !ChaseAccessPolicy.brokerRoom(customer) || !row.aquaEligible(owner) ||
             resolveSelection(brokers.orEmpty(), key) == null || reading != null) return
+        val internalAccess = ChaseAccessPolicy.internal(customer)
+        if (!explicit && !internalAccess) return
         if (busy && explicit) return
         if (key in recheckBinding) {
             if (explicit) refresh(3)
@@ -743,7 +754,9 @@ internal class ChaseModel(application: Application) : AndroidViewModel(applicati
             try {
                 val token = credentials?.awaitCredentials()?.accessToken ?: throw Unauthorized()
                 if (!stillSelected() || resolveSelection(brokers.orEmpty(), key)?.aquaEligible(owner) != true) return@launch
-                val read = withContext(Dispatchers.IO) { api.readAqua(token, row, owner, explicit) }
+                val read = withContext(Dispatchers.IO) { api.readAqua(token, row, owner, explicit, internalAccess) {
+                    stillSelected() && internalAccess == ChaseAccessPolicy.internal(customer)
+                } }
                 if (!stillSelected()) return@launch
                 if (explicit) {
                     // A receipt alone does not establish that AWS saved the observation.

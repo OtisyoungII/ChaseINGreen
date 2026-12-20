@@ -16,7 +16,8 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import org.json.JSONObject
 import java.util.UUID
 
-internal data class BrokerInventory(val records: List<String>, val onboardingOwner: String? = null)
+internal data class BrokerInventory(val records: List<String>, val onboardingOwner: String? = null,
+    val retries: Map<Int, String> = emptyMap(), val verified: Boolean = false)
 
 internal val RoomBroker.inventoryPath get() = when (this) {
     RoomBroker.KRAKEN -> "/crypto-brokers/kraken/connections"
@@ -56,6 +57,11 @@ internal fun BrokerConnections(model: ChaseModel, room: RoomBroker) {
             Text("${index + 1} / ${lines.size}", color = room.accent)
             TextButton(enabled = index < lines.lastIndex, onClick = { index++ }) { Text("Next ›") }
         }
+        status?.retries?.get(index)?.let { id ->
+            TextButton(enabled = !model.busy, onClick = {
+                model.connectBroker(room, owner, JSONObject().put("intake_id", id).put("retry", true))
+            }) { Text("Retry saved verification") }
+        }
         TextButton(onClick = { refresh++ }) { Text("Refresh saved status") }
     }
     when (room) {
@@ -67,8 +73,8 @@ internal fun BrokerConnections(model: ChaseModel, room: RoomBroker) {
                 return
             }
             var adding by remember { mutableStateOf(false) }
-            TextButton(onClick = { adding = !adding }) { Text(if (adding) "Cancel" else "Add connection") }
-            if (adding) ConnectionForm(room, binding, !model.busy && status != null) {
+            TextButton(enabled = adding || status?.verified == true, onClick = { adding = !adding }) { Text(if (adding) "Cancel" else "Add connection") }
+            if (adding) ConnectionForm(room, binding, !model.busy && status?.verified == true) {
                 adding = false
                 model.connectBroker(room, owner, it)
             }

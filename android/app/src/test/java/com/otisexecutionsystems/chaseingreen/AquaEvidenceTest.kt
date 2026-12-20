@@ -15,6 +15,18 @@ class AquaEvidenceTest {
     private val limits = Limits(at, at.plusSeconds(120), at.plusSeconds(100), "USD", "TRAILING",
         30.0, 60.0, false, 10.0, 12.0, null, null, null)
 
+    @Test fun ordinarySyncRequiresOneExactOwnerBinding() {
+        val b = IntakeBinding("BOUND", row.number, uuid, row.connectionId, true)
+        assertEquals("/match-trader/readonly/connections/" + row.connectionId + "/accounts/$uuid/sync",
+            row.ownedSyncPath("user", listOf(b)))
+        for (bad in listOf(emptyList(), listOf(b, b), listOf(b.copy(native = "other")),
+            listOf(b.copy(canonical = null)), listOf(b.copy(connection = uuid)),
+            listOf(b.copy(readOnly = false)), listOf(b.copy(state = "DISCONNECTED")))) {
+            assertTrue(runCatching { row.ownedSyncPath("user", bad) }.isFailure)
+        }
+        assertTrue(runCatching { row.ownedSyncPath("other", listOf(b)) }.isFailure)
+    }
+
     @Test fun passiveAndExplicitRoutesAreSeparate() {
         assertEquals("/match-trader/positions", aquaPath(false))
         assertEquals("/match-trader/accounts/sync", aquaPath(true))

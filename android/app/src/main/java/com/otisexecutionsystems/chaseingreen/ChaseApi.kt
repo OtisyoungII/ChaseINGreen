@@ -41,6 +41,10 @@ internal fun tokenAudienceMatches(accessToken: String): Boolean = runCatching {
     }
 }.getOrDefault(false)
 
+internal fun ownerToken(token: String, owner: String): Boolean = tokenAudienceMatches(token) && runCatching {
+    JSONObject(String(Base64.decode(token.split('.')[1], Base64.URL_SAFE or Base64.NO_WRAP))).getString("sub") == owner
+}.getOrDefault(false)
+
 /** Owner-scoped AWS requests. Redirects are disabled for bearer-authenticated traffic. */
 internal class ChaseApi {
     private suspend fun request(path: String, accessToken: String, method: String, body: String? = null): String = withContext(Dispatchers.IO) {
@@ -203,8 +207,14 @@ internal class ChaseApi {
         val items = response.getJSONArray(if (room == RoomBroker.AQUA) "intakes" else "connections")
         val binding = if (room == RoomBroker.ROBINHOOD)
             response.text("onboarding_owner")?.takeIf(::validPlayBinding) else null
+        val retries = mutableMapOf<Int, String>()
         val records = List(items.length()) { index ->
             val item = items.getJSONObject(index)
+            if (room == RoomBroker.AQUA && item.opt("credential_retained") == true &&
+                item.optString("state") in setOf("RECEIVED", "PROVIDER_UNAVAILABLE", "UNKNOWN_FAILURE",
+                    "PERSISTENCE_FAILED", "RECOVERY_REQUIRED", "PROVIDER_AUTH_FAILED", "PERMISSION_FAILED")) {
+                item.getString("intake_id").takeIf(::validId)?.let { retries[index] = it }
+            }
             when (room) {
                 RoomBroker.AQUA -> "••••" + item.getString("intake_id").takeLast(6) + " · " + item.getString("state")
                 RoomBroker.KRAKEN -> safeAccountLabel(item.getString("connection_name")) + " · " +
@@ -214,7 +224,7 @@ internal class ChaseApi {
                 RoomBroker.ROBINHOOD -> safeAccountLabel(item.getString("name")) + " · " + item.getString("status")
             }
         }
-        return BrokerInventory(records, binding)
+        return BrokerInventory(records, binding, retries, true)
     }
 
     suspend fun connectBroker(token: String, room: RoomBroker, body: JSONObject, allowed: () -> Boolean): String {
@@ -222,6 +232,11 @@ internal class ChaseApi {
         return when (room) {
             RoomBroker.AQUA -> {
                 val id = java.util.UUID.fromString(body.getString("intake_id"))
+                if (body.opt("retry") == true) {
+                    val saved = JSONObject(request("/match-trader/readonly/intakes/$id/validate?retry=true", token, "POST"))
+                    require(java.util.UUID.fromString(saved.getString("intake_id")) == id)
+                    return "Aqua verification · " + saved.getString("state")
+                }
                 var receipt = JSONObject(request("/match-trader/readonly/connect", token, "POST", body.toString()))
                 require(java.util.UUID.fromString(receipt.getString("intake_id")) == id)
                 if (receipt.getString("state") == "RECEIVED" && receipt.getBoolean("credential_retained")) {
@@ -302,9 +317,20 @@ internal class ChaseApi {
         }
     }
 
-    suspend fun readAqua(token: String, row: BrokerAccount, subject: String, sync: Boolean): AquaSnapshot {
+    suspend fun readAqua(token: String, row: BrokerAccount, subject: String, sync: Boolean, internalAccess: Boolean, selected: () -> Boolean): AquaSnapshot {
         val body = aquaIdentity(token, row, subject)
             .put("symbols", JSONArray()).put("include_empty_accounts", false)
+        if (!internalAccess) {
+            require(sync)
+            val list = JSONObject(get(RoomBroker.AQUA.inventoryPath, token)).getJSONArray("intakes")
+            val path = row.ownedSyncPath(subject, List(list.length()) {
+                val item = list.getJSONObject(it)
+                IntakeBinding(item.getString("state"), item.text("native_account_id"),
+                    item.text("canonical_account_id"), item.text("connection_id"), item.opt("trade_authorized") == false)
+            })
+            require(selected())
+            return decodeAqua(JSONObject(request(path, token, "POST")), row, subject)
+        }
         return decodeAqua(JSONObject(request(aquaPath(sync), token, "POST", body.toString())), row, subject)
     }
 
