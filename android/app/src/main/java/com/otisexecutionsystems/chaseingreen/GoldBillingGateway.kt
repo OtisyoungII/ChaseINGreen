@@ -22,6 +22,22 @@ internal data class PlayVerification(val success: Boolean, val gold: Boolean,
             !profile.isBanned && !ChaseAccessPolicy.internal(profile)
 }
 
+internal fun recurringPeriod(plan: String, period: String, recurring: Boolean): String? = when {
+    !recurring -> null
+    plan == "monthly" && period == "P1M" -> "month"
+    plan == "yearly" && period == "P1Y" -> "year"
+    else -> null
+}
+
+internal fun ProductDetails.SubscriptionOfferDetails.renewalLabel(): String? {
+    if (offerId != null) return null
+    val phase = pricingPhases.pricingPhaseList.singleOrNull() ?: return null
+    val unit = recurringPeriod(basePlanId, phase.billingPeriod,
+        phase.recurrenceMode == ProductDetails.RecurrenceMode.INFINITE_RECURRING) ?: return null
+    if (phase.priceAmountMicros <= 0 || phase.formattedPrice.isBlank()) return null
+    return phase.formattedPrice + " per " + unit
+}
+
 internal class PlayReceipt(val token: String, val account: String?)
 internal fun storeFailure(code: Int) = when (code) {
     BillingClient.BillingResponseCode.USER_CANCELED -> StoreOutcome.CANCELED
@@ -110,7 +126,7 @@ internal class GoldBillingGateway(context: Context,
         if (closed || !validPlayBinding(account) || !BuildConfig.PLAY_PURCHASES_ENABLED || !client.isReady || activity.isFinishing || activity.isDestroyed) return null
         if (product.productId != BuildConfig.GOLD_PRODUCT_ID || basePlanId !in setOf("monthly", "yearly")) return null
         val offer = product.subscriptionOfferDetails.orEmpty()
-            .singleOrNull { it.basePlanId == basePlanId && it.offerId == null } ?: return null
+            .singleOrNull { it.basePlanId == basePlanId && it.renewalLabel() != null } ?: return null
         val params = BillingFlowParams.ProductDetailsParams.newBuilder()
             .setProductDetails(product).setOfferToken(offer.offerToken).build()
         return client.launchBillingFlow(activity, BillingFlowParams.newBuilder()

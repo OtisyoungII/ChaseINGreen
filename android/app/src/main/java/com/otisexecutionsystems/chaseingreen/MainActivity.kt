@@ -2607,14 +2607,14 @@ private fun GoldAccess(activity: Activity, model: ChaseModel) {
     ChaseCard {
         Text("Your access", color = SoftGold, fontWeight = FontWeight.Bold)
         Text("Current server plan: ${model.customer?.plan ?: "Unknown"}")
-        Text("Gold entitlement: ${if (model.customer?.isGold == true) "Active" else "Not active"}",
+        if (!ChaseAccessPolicy.internal(model.customer)) Text("Gold entitlement: ${if (model.customer?.isGold == true) "Active" else "Not active"}",
             color = if (model.customer?.isGold == true) Success else Color.LightGray)
         Text(if (ChaseAccessPolicy.internal(model.customer)) "Internal access is managed separately from Google Play billing."
             else "ChaseINGreen verifies your access. Google Play billing status is shown separately.", color = Color.LightGray, fontSize = 12.sp)
     }
     ChaseCard {
         Text("Trade intelligence", color = SoftGold, fontWeight = FontWeight.Bold)
-        Text("Gold features include market context, alerts and profit-protection research where supported by the existing service. Live availability depends on your account and current provider evidence.")
+        Text("Gold includes market context and supported broker account views. Availability depends on your broker and account permissions. Gold does not include Auto Trader.")
     }
     model.storeMessage?.let { Text(it, color = SoftGold) }
     if (model.storeBusy) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -2622,15 +2622,18 @@ private fun GoldAccess(activity: Activity, model: ChaseModel) {
     if (billing != null && !ChaseAccessPolicy.internal(model.customer)) {
         if (model.customer?.isGold == false && model.mayBuy) {
             val offers = product?.subscriptionOfferDetails.orEmpty().filter {
-                it.basePlanId in setOf("monthly", "yearly") && it.offerId == null
+                it.renewalLabel() != null
             }
             if (loading) Text("Checking Google Play prices…")
             else if (offers.isEmpty()) {
                 Text("Google Play prices are unavailable.")
                 TextButton(onClick = { attempt++ }) { Text("Retry prices") }
             }
+            if (!loading && offers.isNotEmpty()) {
+                Text("Each plan renews automatically at the price and interval shown until canceled. Cancel in Google Play before the next renewal to avoid another charge.")
+            }
             offers.forEach { offer ->
-                val price = offer.pricingPhases.pricingPhaseList.lastOrNull()?.formattedPrice
+                val price = offer.renewalLabel()
                 if (!price.isNullOrBlank()) Button(onClick = {
                     product?.let { model.startPlayPurchase(activity, it, offer.basePlanId) }
                 }, enabled = !model.busy && !model.storeBusy) {
@@ -2645,6 +2648,15 @@ private fun GoldAccess(activity: Activity, model: ChaseModel) {
             Text("Restore Google Play purchase")
         }
     } else if (!BuildConfig.PLAY_PURCHASES_ENABLED) Text("Google Play purchases and restoration are unavailable in this build. Refresh access to check an existing subscription.")
+    if (!ChaseAccessPolicy.internal(model.customer)) {
+        var unavailable by remember { mutableStateOf(false) }
+        TextButton(onClick = {
+            val url = Uri.parse("https://play.google.com/store/account/subscriptions")
+            try { activity.startActivity(Intent(Intent.ACTION_VIEW, url)) }
+            catch (_: android.content.ActivityNotFoundException) { unavailable = true }
+        }) { Text("Manage or cancel Google Play subscriptions") }
+        if (unavailable) Text("Open Google Play and select Payments & subscriptions, then Subscriptions.")
+    }
     Text("Automated trading remains disabled.", color = Warning)
     TextButton(onClick = {
         activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://otisexecutionsystems.com/privacy")))
@@ -2653,7 +2665,7 @@ private fun GoldAccess(activity: Activity, model: ChaseModel) {
     }
     if (confirmDelete) AlertDialog(onDismissRequest = { confirmDelete = false },
         title = { Text("Delete account?") },
-        text = { Text("This permanently removes your ChaseINGreen application account and associated data. Your identity-provider login may still exist.") },
+        text = { Text("Deleting your ChaseINGreen account does not cancel store subscriptions. Cancel them in the store first to avoid renewal charges. Account deletion is permanent. Your identity-provider login may remain.") },
         confirmButton = { TextButton(onClick = { confirmDelete = false; model.deleteAccount() }) { Text("Delete permanently") } },
         dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } })
 }

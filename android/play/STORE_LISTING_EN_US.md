@@ -9,13 +9,13 @@
 
 ## Short description
 
-View your trading account context, watchlists, and ChaseINGreen access in one place.
+Review connected broker accounts, market charts and watchlists.
 
 ## Full description
 
-ChaseINGreen helps you review your connected account context and watchlists with secure OES sign-in. See your account summary, check read-only broker connection status, and keep your market watchlists close at hand.
+Sign in to ChaseINGreen to follow your watchlists and explore market charts. With eligible access, enter the Broker Room, choose your broker and swipe between connected accounts. Tap an account to review its reported balances, positions and pending orders where supported. Check the observation time before using a figure. Funded allocations are separate from personal cash.
 
-ChaseINGreen Gold is an optional subscription for eligible premium features. Availability and pricing are shown by Google Play when subscriptions are configured. The Android app does not place trades, move money, or enable automated trading.
+Google Play purchases are disabled in this test build. Existing access is checked against your ChaseINGreen account. Gold does not include Auto Trader. The Android app does not place trades, move money, or enable automated trading.
 
 Trading and market information may be delayed or incomplete. Verify balances, prices, and decisions with your broker. ChaseINGreen does not guarantee investment results.
 

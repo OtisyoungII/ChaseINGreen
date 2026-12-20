@@ -17,7 +17,7 @@ The Play subscription product ID is `chaseingreen_gold` with base plans `monthly
 
 ## Internal test checklist
 
-1. Locate the existing app by package ID, opts into Play App Signing, and reviews the app content and policy declarations.
+1. Check for the package again before registration. Complete the first OES listing only after the founder certifies the declarations. Check Play App Signing and the upload certificate before using the internal track.
 2. Verify Auth0 and test sign-in and read-only API views on a physical Android device. Preserve existing Apple clients and Auth0 audience.
 3. Confirm the in-app privacy link and account deletion flow, and review whether the existing web privacy page is a sufficiently prominent external deletion request resource. Clarify Auth0 identity deletion and subscription cancellation after app account deletion.
 4. Finish Data safety inventory for Auth0, backend, Play Billing, financial account data, diagnostics, retention, and any SDK transmission. The production privacy page currently mentions Apple but not Google Play explicitly; update its disclosures before enabling Play subscriptions.
@@ -35,7 +35,7 @@ The Play subscription product ID is `chaseingreen_gold` with base plans `monthly
 | Play purchase token and obfuscated account ID | Billing verification through Google Play and existing API | Purchase history and identifiers; do not disclose raw token |
 | IP address, request timing, diagnostics | Backend / provider operational logs per privacy policy | Confirm exact retention, SDK behavior, and any diagnostics sharing |
 
-Android manifest requests only `INTERNET`; app backup and cleartext traffic are disabled. Review merged SDK behavior and actual backend data flows before certifying any Data safety answers. The current privacy URL is public and has an account-deletion section, but the external deletion path should be reviewed for prominence, Auth0 identity handling, and subscription cancellation instructions.
+The base app declares INTERNET. The merged release also includes network state, biometric and fingerprint permissions, Play billing and a package-specific receiver permission. Backup and cleartext traffic are disabled. See [the evidence review](PLAY_COMPLIANCE_REVIEW.md). Review merged SDK behavior and actual backend data flows before certifying any Data safety answers. The current privacy URL is public and has an account-deletion section, but the external deletion path should be reviewed for prominence, Auth0 identity handling, and subscription cancellation instructions.
 
 ## Current status
 

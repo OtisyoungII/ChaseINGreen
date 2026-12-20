@@ -5,6 +5,14 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class CustomerReliabilityTest {
+    @Test fun renewalLabelsRequireExactRecurringPlan() {
+        assertEquals("month", recurringPeriod("monthly", "P1M", true))
+        assertEquals("year", recurringPeriod("yearly", "P1Y", true))
+        assertNull(recurringPeriod("yearly", "P1M", true))
+        assertNull(recurringPeriod("monthly", "P1M", false))
+        assertNull(recurringPeriod("weekly", "P1W", true))
+    }
+
     @Test fun playReceiptMustMatchNonEmptyServerBinding() {
         val binding = "ab".repeat(32)
         assertTrue(matchesPlayAccount(binding, binding))
