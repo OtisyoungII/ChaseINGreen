@@ -31,8 +31,8 @@ android {
         applicationId = "com.otisexecutionsystems.chaseingreen"
         minSdk = 26
         targetSdk = 36
-        versionCode = 18
-        versionName = "0.18.0-internal"
+        versionCode = 19
+        versionName = "0.19.0-internal"
         manifestPlaceholders["auth0Domain"] = authDomain
         manifestPlaceholders["auth0Scheme"] = applicationId!!
         mapOf("AUTH_DOMAIN" to authDomain, "AUTH_CLIENT" to authClient,
@@ -42,6 +42,7 @@ android {
         }
         buildConfigField("boolean", "PLAY_PURCHASES_ENABLED", purchasesEnabled.toString())
     }
+    testOptions { unitTests.isIncludeAndroidResources = true }
     buildFeatures { compose = true; buildConfig = true }
     signingConfigs {
         if (uploadSigningReady) {
@@ -84,4 +85,8 @@ dependencies {
     implementation("com.google.crypto.tink:tink-android:1.24.0")
     implementation("com.android.billingclient:billing-ktx:8.3.0")
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
+    testImplementation("org.robolectric:robolectric:4.14.1")
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
 }

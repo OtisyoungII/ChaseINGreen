@@ -10,7 +10,9 @@ internal object ChaseAccessPolicy {
     fun quantWorkbench(customer: Customer?): Boolean = internal(customer)
     fun basicAI(customer: Customer?): Boolean = customer != null && !customer.isBanned &&
         (customer.isGold || internal(customer))
-    fun discovery(customer: Customer?): Boolean = internal(customer)
+    fun discovery(customer: Customer?): Boolean = customer != null && !customer.userId.isNullOrBlank() &&
+        !customer.isBanned && (customer.isGold || internal(customer))
+    fun discoveryResearch(customer: Customer?): Boolean = discovery(customer) && internal(customer)
     fun paidAlerts(customer: Customer?): Boolean = customer != null && !customer.isBanned &&
         (internal(customer) || customer.plan.lowercase() in setOf("gold", "premium"))
 }

@@ -110,8 +110,8 @@ internal class ChaseApi {
         val claims = JSONObject(String(Base64.decode(token.split('.')[1], Base64.URL_SAFE or Base64.NO_WRAP)))
         if (subject.isBlank() || claims.optString("sub") != subject || !tokenAudienceMatches(token)) throw Unauthorized()
         return Customer(subject, json.text("email"), json.optString("plan", "free"),
-            json.optBoolean("is_gold"), json.optBoolean("is_banned"), json.optBoolean("is_admin"),
-            json.optBoolean("is_secret"))
+            json.opt("is_gold") == true, json.opt("is_banned") != false, json.opt("is_admin") == true,
+            json.opt("is_secret") == true)
     }
 
     suspend fun health(token: String): String = JSONObject(get("/health", token)).text("status") ?: "unavailable"
@@ -360,9 +360,10 @@ internal class ChaseApi {
                 val stamp = instantOf(state.text("snapshot_received_at"))
                 current && stamp != null && state.limits()?.current(stamp, item.text("currency"), java.time.Instant.now()) == true
             }
-            val count = state?.optDoubleOrNull("current_holding_count")?.takeIf {
-                current && state.optBoolean("membership_complete") && it >= 0 && it % 1 == 0.0
-            } ?: item.optDoubleOrNull("positions_count")?.takeIf { it >= 0 && it % 1 == 0.0 }
+            // A retained zero cannot establish flat exposure on an incomplete snapshot.
+            val count = verifiedHoldingCount(state?.optDoubleOrNull("current_holding_count"),
+                current && state?.text("snapshot_received_at") != null,
+                state?.optBoolean("membership_complete") == true)
             BrokerAccount(item.optString("id"), item.optString("broker", "Broker"),
                 item.text("account_name") ?: item.text("account_number") ?: "Account",
                 item.text("connection_status") ?: "Unknown",
@@ -376,7 +377,7 @@ internal class ChaseApi {
                 item.text("participation_state"), item.text("source_mode"), item.text("account_mode"),
                 item.text("ownership_type"), item.text("funding_type"), item.optBoolean("stale") || (state != null && !current),
                 item.text("last_manual_update_at"), item.text("broker_connection_id"),
-                count?.toInt(), item.text("connection_mode"),
+                count, item.text("connection_mode"),
                 capacity?.optDoubleOrNull("balance") ?: item.optDoubleOrNull("balance"),
                 item.optDoubleOrNull("cash_balance"), state?.optDoubleOrNull("current_account_value")?.takeIf { current },
                 state?.optDoubleOrNull("pending_orders_count")?.takeIf {
@@ -425,31 +426,61 @@ internal class ChaseApi {
             json.text("risk_status"), json.text("recovery"))
     }
 
-    suspend fun scan(token: String): List<ScanRow> {
-        val batch = JSONObject(get("/opportunity-screener/market", token))
-        val expiry = java.time.Instant.parse(batch.getString("expires_at"))
-        val rows = batch.getJSONArray("candidates")
-        require(rows.length() in 1..256)
-        val seen = mutableSetOf<String>()
-        return (0 until rows.length()).map { index ->
-            val row = rows.getJSONObject(index)
-            val i = row.getJSONObject("instrument")
-            val o = row.getJSONObject("observation")
-            val m = row.getJSONObject("market")
-            val symbol = i.getString("symbol")
-            val price = o.getDouble("price")
-            require(row.get("execution_authority") == false && i.text("provider") == "yahoo" &&
-                i.text("currency") == "USD" && i.text("canonical_id") == "yahoo:$symbol" &&
-                symbol.isNotBlank() && seen.add(symbol) && price.isFinite() && price > 0)
-            ScanRow(symbol, price, java.time.Instant.parse(o.getString("observed_at")),
-                minOf(expiry, m.text("stale_at")?.let(java.time.Instant::parse) ?: java.time.Instant.EPOCH),
-                row.text("freshness") == "fresh", o.getString("delivery"), m.text("phase"),
-                m.optInt("signal_rank").takeIf { it > 0 }, m.optDoubleOrNull("signal_at"),
-                m.optDoubleOrNull("signal_until"), m.optDoubleOrNull("rvol"), m.optDoubleOrNull("momentum_pct"),
-                i.text("venue"), java.time.Instant.parse(batch.getString("evaluated_at")), expiry,
-                m.optDoubleOrNull("volume"), m.optDoubleOrNull("session_volume"), m.text("source"),
-                o.text("session") == "PRE")
+    suspend fun scan(token: String): DiscoverBatch = withContext(Dispatchers.Default) {
+        decodeMarket(JSONObject(get("$DISCOVER_MARKET?venues=true", token)), java.time.Instant.now())
+    }
+
+    suspend fun instruments(token: String, catalog: VenueSummary, offset: Int, previous: InstrumentPage?) =
+        withContext(Dispatchers.Default) {
+            require(catalog.current(java.time.Instant.now().seconds()))
+            decodePage(JSONObject(get(catalog.path(offset), token)), catalog, offset, previous, java.time.Instant.now().seconds())
         }
+
+    suspend fun discoverAccount(token: String, binding: DiscoverBinding) = withContext(Dispatchers.Default) {
+        require(ownerToken(token, binding.owner))
+        decodeAccount(JSONObject(get(binding.path, token)), binding, java.time.Instant.now().seconds())
+    }
+
+    internal fun decodeMarket(batch: JSONObject, now: java.time.Instant): DiscoverBatch {
+        val expiry = java.time.Instant.parse(batch.getString("expires_at"))
+        val rows = if (batch.has("candidates")) batch.getJSONArray("candidates") else JSONArray()
+        require(rows.length() <= 256)
+        val broad = (0 until rows.length()).mapNotNull { index ->
+            runCatching {
+                val row = rows.getJSONObject(index)
+                val i = row.getJSONObject("instrument")
+                val o = row.getJSONObject("observation")
+                val m = row.getJSONObject("market")
+                val symbol = i.getString("symbol")
+                val price = o.price("price")
+                val bias = row.optJSONObject("insight")?.text("direction") ?: when {
+                    (m.optDoubleOrNull("momentum_pct") ?: 0.0) > 0 -> "LONG"
+                    (m.optDoubleOrNull("momentum_pct") ?: 0.0) < 0 -> "SHORT"
+                    else -> "NEUTRAL"
+                }
+                val provider = i.getString("provider")
+                val identity = i.getString("canonical_id")
+                val native = i.text("provider_symbol")
+                val product = i.text("instrument_type")
+                require(row.get("execution_authority") == false && i.text("currency") == "USD" &&
+                    symbol.isNotBlank() && price.isFinite() && price > 0 && when (provider) {
+                        "yahoo" -> identity == "yahoo:$symbol"
+                        "kraken", "ibkr", "robinhood" -> !native.isNullOrBlank() && !product.isNullOrBlank() &&
+                            identity.startsWith("$provider:") && identity.length > provider.length + 1
+                        else -> false
+                    })
+                ScanRow(symbol, price, java.time.Instant.parse(o.getString("observed_at")),
+                    minOf(expiry, m.text("stale_at")?.let(java.time.Instant::parse) ?: java.time.Instant.EPOCH),
+                    row.text("freshness") == "fresh", o.getString("delivery"), m.text("phase"),
+                    m.optInt("signal_rank").takeIf { it > 0 }, m.optDoubleOrNull("signal_at"),
+                    m.optDoubleOrNull("signal_until"), m.optDoubleOrNull("rvol"), m.optDoubleOrNull("momentum_pct"),
+                    i.text("venue"), java.time.Instant.parse(batch.getString("evaluated_at")), expiry,
+                    m.optDoubleOrNull("volume"), m.optDoubleOrNull("session_volume"), m.text("source"),
+                    o.text("session") == "PRE", provider, o.text("session"), identity, product, i.text("asset_class"), bias,
+                    o.text("retrieved_at")?.let(java.time.Instant::parse))
+            }.getOrNull()
+        }
+        return decodeVenues(batch, broad, now)
     }
 
     suspend fun recent(token: String, before: Int?): ObservationPage {
@@ -465,8 +496,8 @@ internal class ChaseApi {
             val o = evidence.getJSONObject("observation")
             val last = item.getJSONObject("latest")
             val market = evidence.getJSONObject("market")
-            val price = o.getDouble("price")
-            val latest = last.getDouble("price")
+            val price = o.price("price")
+            val latest = last.price("price")
             require(ids.add(item.getInt("id")) && evidence.get("execution_authority") == false &&
                 i.text("provider") == "yahoo" && i.text("currency") == "USD" &&
                 symbol.isNotBlank() && i.text("canonical_id") == "yahoo:$symbol" &&
@@ -508,7 +539,7 @@ internal class ChaseApi {
         val generation = json.optJSONObject("generation")
         val rows = generation?.optJSONArray("candidates") ?: JSONArray()
         return ScreenerSnapshot(json.text("availability") ?: "unavailable", json.text("status") ?: "unavailable",
-            generation?.text("evaluated_at"), (0 until minOf(rows.length(), 40)).mapNotNull { index ->
+            generation?.text("evaluated_at"), discoveryIndices(rows.length()).mapNotNull { index ->
                 val item = rows.optJSONObject(index) ?: return@mapNotNull null
                 val instrument = item.optJSONObject("instrument") ?: return@mapNotNull null
                 ScreenerCandidate(instrument.text("symbol") ?: return@mapNotNull null,
@@ -521,10 +552,14 @@ internal class ChaseApi {
                     instrument.text("currency"), item.optJSONObject("observation")?.optDoubleOrNull("price"),
                     item.optJSONObject("thesis")?.text("why_this"), item.optJSONObject("thesis")?.text("why_now"),
                     item.optJSONObject("thesis")?.text("confirmation"), item.optJSONObject("thesis")?.text("invalidation"),
-                    item.optJSONObject("thesis")?.text("timing_risk"))
+                    item.optJSONObject("thesis")?.text("timing_risk"),
+                    item.optJSONObject("discovery")?.text("delivery"),
+                    item.optJSONObject("discovery")?.optDoubleOrNull("provider_delay_minutes"),
+                    item.optJSONObject("discovery")?.optBoolean("reference_only", false) == true,
+                    item.optJSONObject("observation")?.text("session"), instrument.text("instrument_type"))
             }, generation?.text("expires_at"), generation?.optInt("universe_count"),
             generation?.optInt("observed_count"), generation?.optInt("ranked_count"),
-            generation?.optInt("scanned_count"), generation?.optInt("unavailable_count"))
+            generation?.optInt("scanned_count"), generation?.optInt("unavailable_count"), rows.length())
     }
 
     suspend fun preTradeContext(token: String, symbol: String): PreTradeContext {
@@ -713,14 +748,16 @@ internal data class AutoTraderSnapshot(val generatedAt: String?, val mode: Strin
     val tradingEnabled: Boolean, val riskStatus: String?, val recovery: String?)
 internal data class ScreenerSnapshot(val availability: String, val status: String, val evaluatedAt: String?,
     val candidates: List<ScreenerCandidate>, val expiresAt: String?, val universeCount: Int?,
-    val observedCount: Int?, val rankedCount: Int?, val scannedCount: Int?, val unavailableCount: Int?)
+    val observedCount: Int?, val rankedCount: Int?, val scannedCount: Int?, val unavailableCount: Int?,
+    val returnedCount: Int = candidates.size)
 internal data class ScreenerCandidate(val symbol: String, val name: String?, val qualification: String?,
     val state: String?, val score: Double?, val freshness: String?, val assetClass: String?,
     val direction: String?, val rank: Int?, val reasons: List<String>, val provider: String?,
     val providerSymbol: String?, val canonicalId: String?, val observedAt: String?, val candleObservedAt: String?,
     val currency: String? = null, val observedPrice: Double? = null, val whyThis: String? = null,
     val whyNow: String? = null, val confirmation: String? = null, val invalidation: String? = null,
-    val timingRisk: String? = null)
+    val timingRisk: String? = null, val delivery: String? = null,
+    val delayMinutes: Double? = null, val referenceOnly: Boolean = false, val session: String? = null, val product: String? = null)
 internal data class PreTradeContext(val symbol: String?, val canEnter: Boolean, val setupQuality: String?,
     val plainEnglish: String?, val confirmation: String?, val invalidation: String?, val warnings: List<String>,
     val entryGrade: Int?, val evidenceAvailable: Boolean, val setupBias: String?, val tradeTiming: String?,

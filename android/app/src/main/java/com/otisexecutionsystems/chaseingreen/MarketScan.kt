@@ -8,14 +8,17 @@ internal data class ScanRow(
     val signalAt: Double?, val until: Double?, val relativeVolume: Double?, val momentum: Double?,
     val venue: String? = null, val evaluated: Instant = observed, val batchExpiry: Instant = expires,
     val volume: Double? = null, val sessionVolume: Double? = null, val source: String? = null,
-    val premarket: Boolean = false
+    val premarket: Boolean = false, val provider: String? = null, val session: String? = null,
+    val identity: String = symbol, val product: String? = null,
+    val asset: String? = null, val direction: String? = null, val received: Instant? = null
 ) {
     fun current(now: Instant) = fresh && delivery != "historical" && observed <= now &&
-        now < expires && now < observed.plusSeconds(300)
+        (received == null || observed <= received && received <= now) && now < batchExpiry && now < expires && now < observed.plusSeconds(300)
     fun recent(now: Instant) = current(now) && phase in setOf("WATCH","CONFIRMED") && signalAt != null &&
         until != null && signalAt <= now.epochSecond && now.epochSecond < until && until <= signalAt + 60
     fun label(now: Instant) = when {
         delivery == "historical" -> "Historical"
+        delivery == "informational" && current(now) -> "Reference only"
         !current(now) -> "Stale"
         delivery == "delayed" -> "Delayed"
         delivery == "live" && now < observed.plusSeconds(60) -> "Live observation"
@@ -58,3 +61,7 @@ internal fun estimateRisk(side: String, entry: Double, size: Double, stop: Doubl
     if (loss <= 0 || reward <= 0 || !loss.isFinite() || !reward.isFinite() || !(reward/loss).isFinite()) return null
     return RiskEstimate(loss, reward, reward / loss)
 }
+
+internal fun verifiedHoldingCount(value: Double?, fresh: Boolean, complete: Boolean): Int? =
+    value?.takeIf { fresh && complete && it.isFinite() && it >= 0 &&
+        it <= Int.MAX_VALUE.toDouble() && it % 1.0 == 0.0 }?.toInt()

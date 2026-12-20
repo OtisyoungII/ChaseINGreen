@@ -16,14 +16,14 @@ private fun timeText(at: Instant) = stamp.format(at)
 
 @Composable
 internal fun RecentObservations(model: ChaseModel) {
-    if (!ChaseAccessPolicy.discovery(model.customer)) return
+    if (!ChaseAccessPolicy.discoveryResearch(model.customer)) return
     var query by remember { mutableStateOf("") }
     val page = model.recentPage
     LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
             Text(if (page == null) "Recent opportunities" else if (page.local) "Recent observations · this session"
                 else "Historical observations · last 7 days", color = MaterialTheme.colorScheme.primary)
-            Text("Scanner evidence only. Confirm a fresh broker quote before trading.")
+            Text("OES Scanner observations only. Confirm a fresh broker quote before trading.")
             TextButton(enabled = !model.busy, onClick = { model.loadRecent() }) { Text("Refresh history") }
             OutlinedTextField(query, { query = it.take(24) }, label = { Text("Symbol on this page") }, singleLine = true)
             if (page == null) Text(if (model.busy) "Loading history…" else "Recent observations unavailable")

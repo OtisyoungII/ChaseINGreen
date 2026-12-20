@@ -66,6 +66,7 @@ class CustomerReliabilityTest {
         assertFalse(ChaseAccessPolicy.brokerRoom(user))
         assertFalse(ChaseAccessPolicy.chartTools(user))
         assertTrue(ChaseAccessPolicy.brokerRoom(user.copy(isGold = true)))
-        assertFalse(ChaseAccessPolicy.discovery(user.copy(isGold = true)))
+        assertFalse(ChaseAccessPolicy.discovery(user))
+        assertTrue(ChaseAccessPolicy.discovery(user.copy(isGold = true)))
     }
 }

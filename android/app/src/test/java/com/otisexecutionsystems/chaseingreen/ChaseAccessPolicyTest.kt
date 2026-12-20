@@ -17,14 +17,20 @@ class ChaseAccessPolicyTest {
         assertFalse(ChaseAccessPolicy.discovery(free))
     }
 
-    @Test fun goldGetsAppleBasicAiAndAlertsButNotInternalDiscovery() {
+    @Test fun verifiedGoldGetsPublicDiscoverOnly() {
         val gold = user("gold", gold = true)
         assertTrue(ChaseAccessPolicy.brokerRoom(gold))
         assertTrue(ChaseAccessPolicy.chartTools(gold))
         assertFalse(ChaseAccessPolicy.quantWorkbench(gold))
         assertTrue(ChaseAccessPolicy.basicAI(gold))
         assertTrue(ChaseAccessPolicy.paidAlerts(gold))
-        assertFalse(ChaseAccessPolicy.discovery(gold))
+        assertTrue(ChaseAccessPolicy.discovery(gold))
+        assertFalse(ChaseAccessPolicy.discoveryResearch(gold))
+        assertFalse(ChaseAccessPolicy.discovery(gold.copy(isGold = false)))
+        assertFalse(ChaseAccessPolicy.discovery(gold.copy(userId = "")))
+        assertFalse(ChaseAccessPolicy.discovery(null))
+        assertFalse(ChaseAccessPolicy.discovery(gold.copy(isBanned = true)))
+        assertTrue(ChaseAccessPolicy.discoveryResearch(user("free", admin = true)))
     }
 
     @Test fun adminGetsInternalFeaturesAndBannedUserGetsNone() {

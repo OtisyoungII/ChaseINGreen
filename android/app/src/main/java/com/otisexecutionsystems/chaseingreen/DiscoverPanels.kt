@@ -1,0 +1,144 @@
+package com.otisexecutionsystems.chaseingreen
+
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.CancellationException
+
+internal fun discoverFailure(error: Exception) = when (error) {
+    is Unauthorized -> "Session expired. Sign in again."
+    is AccessDenied -> "Discover access could not be verified. Refresh your account."
+    is ApiStatus -> when (error.code) {
+        429 -> "Rate limit reached. Wait before refreshing."
+        503 -> "The source is unavailable or expired. Refresh markets."
+        404 -> "No verified evidence for this selection."
+        else -> "Market service returned HTTP " + error.code + "."
+    }
+    is java.io.IOException -> "Connection interrupted. Retry when connected."
+    else -> "Evidence changed or could not be verified. Refresh markets."
+}
+
+@Composable
+internal fun DiscoverPicker(label: String, value: String, options: List<String>, select: (String) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        FilterChip(selected = value != options.first(), onClick = { open = true },
+            label = { Text(label + " · " + (if (value in listOf("IBKR", "FX", "ETF")) value else value.lowercase().replaceFirstChar(Char::uppercase)) + " ▾") })
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            options.forEach { option ->
+                DropdownMenuItem(text = { Text(option) }, onClick = { open = false; select(option) })
+            }
+        }
+    }
+}
+
+@Composable
+internal fun SelectedDiscoverAccount(model: ChaseModel, binding: DiscoverBinding, now: Double) {
+    var expanded by remember(binding) { mutableStateOf(false) }
+    TextButton(onClick = { expanded = !expanded }) { Text("Account coverage " + if (expanded) "⌃" else "›") }
+    if (!expanded) return
+    Text("Execution permissions and protection are unverified.")
+    var value by remember(binding) { mutableStateOf<AccountEvidence?>(null) }
+    var error by remember(binding) { mutableStateOf<String?>(null) }
+    var attempt by remember(binding) { mutableIntStateOf(0) }
+    LaunchedEffect(binding, attempt) {
+        try { value = model.readSelected(binding) }
+        catch (cancel: CancellationException) { throw cancel }
+        catch (ex: Exception) {
+            error = discoverFailure(ex)
+            model.discoveryDenied(binding.owner, ex)
+        }
+    }
+    val read = value
+    if (read == null && error == null) {
+        Text("Checking selected account…")
+        return
+    }
+    if (read == null || !read.current(now)) Text(error ?: "Account observation expired")
+    else {
+        Text("Holdings · " + (read.holdings ?: "Unknown") + "   Instruments · " + (read.instruments ?: "Unknown"))
+        Text("Received " + epochLabel(read.received), fontSize = 12.sp)
+        if (binding.key.broker == "robinhood") {
+            val live = read.quotes.filterValues { it.current(now) }
+            Text("Robinhood · " + live.size + " verified quotes in this sample. Coverage is limited.")
+            live.entries.take(8).forEach { (symbol, q) ->
+                Text(symbol + " · " + q.bid + " / " + q.ask + " · reference only")
+                Text("Observed " + epochLabel(q.at) + " · expires " + epochLabel(q.expires), fontSize = 12.sp)
+            }
+        }
+        if (binding.key.broker == "ibkr") Text("Contracts with current evidence · " + read.contracts.count { now < it.value })
+    }
+    TextButton(onClick = { value = null; error = null; attempt++ }) { Text("Refresh selected account") }
+}
+
+@Composable
+internal fun DiscoverCatalog(model: ChaseModel, owner: String, source: VenueSummary, now: Double, query: String) {
+    val name = marketSource(source.provider)
+    if (!source.current(now)) {
+        Text("$name catalog expired. Refresh markets.")
+        return
+    }
+    var offset by remember(owner, source) { mutableIntStateOf(-1) }
+    var previous by remember(owner, source) { mutableStateOf<InstrumentPage?>(null) }
+    var page by remember(owner, source) { mutableStateOf<InstrumentPage?>(null) }
+    var error by remember(owner, source) { mutableStateOf<String?>(null) }
+    fun move(to: Int) {
+        previous = if (to < 0) null else page
+        page = null
+        error = null
+        offset = to
+    }
+    LaunchedEffect(owner, source, offset) {
+        if (offset >= 0) try {
+            page = model.discoverPage(owner, source, offset, previous)
+            previous = null
+        } catch (cancel: CancellationException) { throw cancel }
+        catch (ex: Exception) {
+            error = discoverFailure(ex)
+            model.discoveryDenied(owner, ex)
+        }
+    }
+    TextButton(onClick = { move(if (offset < 0) 0 else -1) }) {
+        Text(name + " · " + source.count + " instruments " + if (offset < 0) "›" else "⌃")
+    }
+    if (offset < 0) return
+    Text("Catalog received " + epochLabel(source.received), fontSize = 12.sp)
+    source.freshAtScan?.let { Text("$it verified tickers at scan time") }
+    val result = page
+    if (result == null) {
+        Text(error ?: "Reading instruments…")
+        if (error != null && offset > 0) TextButton(onClick = { move(0) }) { Text("Restart from first page") }
+        return
+    }
+    result.received?.let { Text("Quotes received " + epochLabel(it), fontSize = 12.sp) }
+    val matches = remember(result, query) { result.rows.filter { it.native.contains(query.trim(), true) } }
+    var index by remember(result, query) { mutableIntStateOf(0) }
+    Row(Modifier.horizontalScroll(rememberScrollState())) {
+        TextButton(enabled = offset > 0, onClick = { move(offset - DISCOVER_PAGE_SIZE) }) { Text("Previous page") }
+        TextButton(enabled = offset + result.rows.size < source.count,
+            onClick = { move(offset + result.rows.size) }) { Text("Next page") }
+    }
+    Text("Instruments " + (offset + 1) + "–" + (offset + result.rows.size) + " of " + source.count)
+    if (matches.isEmpty()) Text("No matches on this page")
+    matches.drop(index).take(8).forEach { item ->
+        val q = item.quote
+        Text(item.native + " · " + item.product, color = MaterialTheme.colorScheme.primary)
+        when {
+            q == null -> Text(item.reason)
+            !q.current(now) -> Text("Quote expired")
+            else -> {
+                Text("Reference bid / ask · " + q.bid + " / " + q.ask)
+                Text("Observed " + epochLabel(q.at) + " · expires " + epochLabel(q.expires), fontSize = 12.sp)
+            }
+        }
+    }
+    if (matches.size > 8) Row {
+        TextButton(enabled = index > 0, onClick = { index -= 8 }) { Text("Earlier") }
+        TextButton(enabled = index + 8 < matches.size, onClick = { index += 8 }) { Text("More instruments") }
+    }
+}
