@@ -17,7 +17,7 @@ The Play subscription product ID is `chaseingreen_gold` with base plans `monthly
 
 ## Internal test checklist
 
-1. Check for the package again before registration. Complete the first OES listing only after the founder certifies the declarations. Check Play App Signing and the upload certificate before using the internal track.
+1. Use the registered ChaseINGreen draft only. Play App Signing is in use. After first upload verify the upload fingerprint against the existing OES upload key. Do not replace the separate Play app signing key.
 2. Verify Auth0 and test sign-in and read-only API views on a physical Android device. Preserve existing Apple clients and Auth0 audience.
 3. Confirm the in-app privacy link and account deletion flow, and review whether the existing web privacy page is a sufficiently prominent external deletion request resource. Clarify Auth0 identity deletion and subscription cancellation after app account deletion.
 4. Finish Data safety inventory for Auth0, backend, Play Billing, financial account data, diagnostics, retention, and any SDK transmission. The production privacy page currently mentions Apple but not Google Play explicitly; update its disclosures before enabling Play subscriptions.
@@ -39,4 +39,4 @@ The base app declares INTERNET. The merged release also includes network state, 
 
 ## Current status
 
-The owner-scoped API session was verified on a Motorola. The existing OES Console inventory did not show this package. Do not target another app. Purchases remain disabled until server verification, Play products and license tests pass.
+The owner-scoped API session was verified on a Motorola. The OES Console lists the package as Draft. See [registration and track evidence](PLAY_COMPLIANCE_REVIEW.md). Purchases remain disabled until server verification, Play products and license tests pass.
