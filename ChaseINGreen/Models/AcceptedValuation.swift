@@ -142,16 +142,15 @@ enum AccountEquityPresentation {
 
 /// Facets describe supplied metadata; they never confer trading authorization.
 enum AccountWorkspaceClassification {
-    static let categories = ["All", "Active", "Funded", "Challenge", "Competition", "Personal", "Business", "Retirement", "Disconnected", "Historical"]
+    static let categories = ["Current", "Active", "Funded", "Challenge", "Competition", "Personal", "Business", "Retirement", "Disconnected"]
     static func historical(status: String?, active: Bool, participation: String?) -> Bool {
-        !active || participation == "ignored" || ["archived", "blocked", "breached", "closed", "disabled", "failed", "inactive", "expired", "deleted", "revoked", "terminated", "violated"].contains(status?.lowercased() ?? "")
+        !active || participation == "ignored" || WorkspaceAccountPolicy.retired(status) || ["archived", "blocked", "breached", "closed", "disabled", "failed", "inactive", "expired", "deleted", "revoked", "terminated", "violated"].contains(status?.lowercased() ?? "")
     }
     static func matches(_ category: String, status: String?, active: Bool, participation: String?, type: String?, ownership: String?, funding: String?, connection: String?) -> Bool {
         let history = historical(status: status, active: active, participation: participation)
         let kind = type?.lowercased() ?? ""
         switch category {
-        case "All": return true
-        case "Historical": return history
+        case "Current": return !history
         case "Active": return !history && status?.lowercased() == "active"
         case "Funded": return !history && (funding?.lowercased() == "funded" || kind == "funded")
         case "Challenge": return !history && ["challenge", "evaluation"].contains(kind)
@@ -159,7 +158,7 @@ enum AccountWorkspaceClassification {
         case "Personal": return !history && ownership?.lowercased() == "personal"
         case "Business": return !history && ownership?.lowercased() == "business"
         case "Retirement": return !history && ["ira", "roth", "roth ira", "retirement"].contains(kind)
-        case "Disconnected": return ["disconnected", "revoked", "reauth_required"].contains(connection?.lowercased() ?? "")
+        case "Disconnected": return !history && ["disconnected", "revoked", "reauth_required"].contains(connection?.lowercased() ?? "")
         default: return false
         }
     }

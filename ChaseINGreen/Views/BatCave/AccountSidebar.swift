@@ -18,7 +18,6 @@ struct AccountSidebar: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             header
-            allAccountsButton
             Divider()
 
             ScrollView {
@@ -43,33 +42,6 @@ struct AccountSidebar: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
-    }
-
-    private var allAccountsButton: some View {
-        Button {
-            Task {
-                await vm.selectAllAccounts(accessToken: accessToken)
-            }
-        } label: {
-            HStack {
-                Image(systemName: "square.grid.2x2.fill")
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("All Accounts")
-                        .font(.subheadline.bold())
-
-                    Text("Unified view")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-
-                Spacer()
-            }
-            .padding()
-            .background(selectedAccountId == nil ? Color.blue.opacity(0.16) : Color.secondary.opacity(0.08))
-            .clipShape(RoundedRectangle(cornerRadius: 16))
-        }
-        .buttonStyle(.plain)
     }
 
     private func accountButton(_ account: UnifiedPortfolioAccount) -> some View {

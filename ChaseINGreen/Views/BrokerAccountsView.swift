@@ -27,7 +27,7 @@ struct BrokerAccountsView: View {
     @State private var renameText = ""
     @State private var isDeleting = false
     @State private var isRenaming = false
-    @State private var selectedCategory = "All"
+    @State private var selectedCategory = "Current"
 
     private var refreshKey: APIRefreshKey {
         APIRefreshKey(
@@ -286,12 +286,6 @@ struct BrokerAccountsView: View {
                 Text("Categories describe retained account metadata, not current trading eligibility.")
                     .font(.caption).foregroundStyle(.secondary)
                 ForEach(classifiedAccounts.filter { !isHistorical($0) }) { account in accountRow(account) }
-                let historical = classifiedAccounts.filter { isHistorical($0) }
-                if !historical.isEmpty {
-                    DisclosureGroup("Historical / ignored accounts (\(historical.count))") {
-                        ForEach(historical) { account in accountRow(account) }
-                    }
-                }
                 if classifiedAccounts.isEmpty { Text("No accounts have verified metadata matching this category.").font(.caption) }
             }
 
@@ -378,19 +372,6 @@ struct BrokerAccountsView: View {
                     }
                     .buttonStyle(.borderedProminent)
                     .tint(.green)
-                }
-                if account.normalizedParticipationState != "ignored" {
-                    Button("Ignore") {
-                        Task { await setParticipation(account, state: "ignored") }
-                    }
-                        .buttonStyle(.bordered)
-                        .tint(AppTheme.danger)
-                } else {
-                    Button("Restore as Available") {
-                        Task { await setParticipation(account, state: "available") }
-                    }
-                    .buttonStyle(.bordered)
-                    .tint(AppTheme.gold)
                 }
                 Spacer()
                 Button("Name") {
@@ -487,7 +468,7 @@ struct BrokerAccountsView: View {
     }
 
     private var filteredAccounts: [BrokerAccountResponse] {
-        accounts.filter { account in
+        accounts.filter { !isHistorical($0) }.filter { account in
             BrokerPreset.from(account.broker) == selectedBroker
             || BrokerPreset.from(account.platform) == selectedBroker
         }
@@ -511,7 +492,7 @@ struct BrokerAccountsView: View {
                 observedAt: account.lastSuccessfulSync ?? account.brokerCurrentState?.snapshotReceivedAt,
                 maxAge: account.brokerCurrentState?.snapshotMaxAgeSeconds,
                 providerFresh: account.brokerCurrentState?.snapshotFresh, stale: account.stale)
-            let scope = account.propFirmName?.isEmpty == false || ["aqua_funded", "trade_the_pool"].contains(account.broker.lowercased())
+            let scope = account.isFundedProviderAccount
                 ? "prop" : (["paper", "demo", "simulation"].contains(account.accountMode?.lowercased() ?? "") ? "simulated" : "brokerage")
             return .init(value: account.brokerReportedEquity, fresh: fresh, currency: account.currency, capitalScope: scope)
         })
@@ -524,7 +505,7 @@ struct BrokerAccountsView: View {
         selectedBroker = BrokerPreset.from(saved.broker) ?? selectedBroker
         didChooseInitialBroker = true
         let loaded = try await AppRefreshCoordinator.shared.brokerAccounts(
-            accessToken: accessToken, force: true, includeInactive: true)
+            accessToken: accessToken, force: true, includeInactive: false)
         try ManualAccountIdentityPolicy.verifyReadBack(savedID: saved.id, listedIDs: loaded.map(\.id))
         accounts = loaded
         hasLoadedAccounts = true
@@ -532,7 +513,7 @@ struct BrokerAccountsView: View {
     }
 
     private func loadAccounts(force: Bool = false) async {
-        if accounts.isEmpty, let cached = AppRefreshCoordinator.shared.cachedBrokerAccounts(accessToken: accessToken, includeInactive: true) {
+        if accounts.isEmpty, let cached = AppRefreshCoordinator.shared.cachedBrokerAccounts(accessToken: accessToken, includeInactive: false) {
             accounts = cached; hasLoadedAccounts = true
         }
         guard APIRefreshGate.shared.shouldRefresh(refreshKey, force: force) else {
@@ -552,7 +533,7 @@ struct BrokerAccountsView: View {
             let loaded = try await AppRefreshCoordinator.shared.brokerAccounts(
                 accessToken: accessToken,
                 force: force,
-                includeInactive: true
+                includeInactive: false
             )
             accounts = loaded
             hasLoadedAccounts = true

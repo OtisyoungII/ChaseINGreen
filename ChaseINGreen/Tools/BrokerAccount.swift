@@ -383,3 +383,14 @@ struct IBKRPositionResponse: Codable, Identifiable, Hashable {
         case realizedPnl = "realized_pnl"
     }
 }
+
+extension BrokerAccountResponse {
+    var isFundedProviderAccount: Bool {
+        BrokerRoomContextPolicy.provider(broker) == "aqua" ||
+            propFirmName?.isEmpty == false || broker.lowercased() == "trade_the_pool"
+    }
+
+    var retiredFundedAccount: Bool {
+        isFundedProviderAccount && WorkspaceAccountPolicy.retired(accountStatus)
+    }
+}

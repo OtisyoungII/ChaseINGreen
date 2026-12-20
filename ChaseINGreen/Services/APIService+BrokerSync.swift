@@ -762,10 +762,18 @@ extension APIService {
             canonical_account_id: canonicalAccountID?.uuidString.lowercased(), connection_id: connectionID),
             label: "fetchMatchTraderInstruments")
 
+        let catalogPath: String
+        if let canonicalAccountID, let connection = connectionID.flatMap(UUID.init(uuidString:)) {
+            catalogPath = "/match-trader/readonly/connections/\(connection.uuidString)/accounts/\(canonicalAccountID.uuidString)/instruments"
+        } else if canonicalAccountID == nil && connectionID == nil {
+            catalogPath = "/match-trader/instruments"
+        } else {
+            throw URLError(.badURL)
+        }
         let data: Data
         do {
             data = try await sendRequest(
-                path: "/match-trader/instruments",
+                path: catalogPath,
                 method: "POST",
                 accessToken: accessToken,
                 body: body,
@@ -1136,7 +1144,7 @@ extension APIService {
         var request = MatchTraderSyncRequest(broker: "Aqua Funding", accountId: number, symbols: [])
         request.canonicalAccountId = account.id
         request.connectionId = connection
-        let data = try await sendRequest(path: BrokerReadback.aquaPath(explicitSync: explicitSync), method: "POST",
+        let data = try await sendRequest(path: BrokerReadback.aquaPath(connection: connection, account: account.id, explicitSync: explicitSync), method: "POST",
             accessToken: accessToken, body: JSONEncoder().encode(request), label: "Aqua account read",
             expectedAuthGeneration: generation)
         let read = try JSONDecoder().decode(AquaRoomRead.self, from: data)

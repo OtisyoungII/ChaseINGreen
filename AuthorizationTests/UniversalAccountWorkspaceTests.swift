@@ -12,17 +12,16 @@ final class UniversalAccountWorkspaceTests: XCTestCase {
         XCTAssertEqual(WorkspaceAccountPolicy.uniqueIndices(ids: ["adapter-a", "adapter-b", "distinct"], verifiedKeys: ["native-proof", "native-proof", nil]), [0, 2])
         XCTAssertEqual(WorkspaceAccountPolicy.uniqueIndices(ids: ["equal-balances-a", "equal-balances-b"], verifiedKeys: [nil, nil]), [0, 1])
     }
-    func testPassedDoesNotMeanUnusableAndStaleDoesNotMeanArchived() {
-        for status in ["active", "passed", "disconnected"] {
-            XCTAssertTrue(WorkspaceAccountPolicy.visible(filter: .active, active: true, status: status, participation: "available", manual: false, connected: true))
+    func testTerminalRecordsAreHiddenAndDisconnectionIsRecoverable() {
+        for status in ["active", "disconnected"] {
+            XCTAssertTrue(WorkspaceAccountPolicy.visible(active: true, status: status, participation: "available", manual: false, connected: true))
         }
-        for status in ["archived", "expired", "closed"] {
-            XCTAssertTrue(WorkspaceAccountPolicy.visible(filter: .archived, active: true, status: status, participation: "active", manual: false, connected: true))
+        for status in ["archived", "expired", "closed", "passed", " breached ", "FAILED", "liquidated", "terminated", "violated"] {
+            XCTAssertFalse(WorkspaceAccountPolicy.visible(active: true, status: status, participation: "active", manual: false, connected: true))
         }
-        XCTAssertFalse(WorkspaceAccountPolicy.visible(filter: .active, active: true, status: "active", participation: "ignored", manual: false, connected: true))
-        XCTAssertTrue(WorkspaceAccountPolicy.visible(filter: .active, active: true, status: "active", participation: "active", manual: true, connected: false))
-        XCTAssertFalse(WorkspaceAccountPolicy.visible(filter: .active, active: true, status: "active", participation: "active", manual: false, connected: false))
-        XCTAssertTrue(WorkspaceAccountPolicy.visible(filter: .all, active: true, status: "active", participation: "active", manual: false, connected: false))
+        XCTAssertFalse(WorkspaceAccountPolicy.visible(active: true, status: "active", participation: "ignored", manual: false, connected: true))
+        XCTAssertTrue(WorkspaceAccountPolicy.visible(active: true, status: "active", participation: "active", manual: true, connected: false))
+        XCTAssertFalse(WorkspaceAccountPolicy.visible(active: true, status: "active", participation: "active", manual: false, connected: false))
     }
     func testGroupsSurviveReloadButNeverCrossOwners() {
         let suite = "workspace-tests-\(UUID())"

@@ -197,16 +197,6 @@ private extension BatCaveView {
                     .font(.headline)
 
                 Spacer()
-
-                Button("All") {
-
-                    Task {
-
-                        await vm.selectAllAccounts(
-                            accessToken: accessToken
-                        )
-                    }
-                }
             }
 
             ForEach(vm.accounts) { account in

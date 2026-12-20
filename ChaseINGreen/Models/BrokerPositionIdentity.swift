@@ -1,17 +1,16 @@
 import Foundation
 
 enum WorkspaceAccountPolicy {
-    enum Filter: String, CaseIterable { case active = "Active", archived = "Archived", all = "All" }
-    static func archived(active: Bool, status: String?, participation: String?) -> Bool {
-        !active || participation == "ignored" || ["archived", "closed", "expired", "deleted", "revoked", "disabled", "failed", "terminated"].contains(status?.lowercased() ?? "")
+    static func retired(_ status: String?) -> Bool {
+        let value = status?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
+        return ["archived", "closed", "expired", "deleted", "failed", "terminated", "historical",
+                "breached", "violated", "liquidated", "passed"].contains(value)
     }
-    static func visible(filter: Filter, active: Bool, status: String?, participation: String?, manual: Bool, connected: Bool) -> Bool {
-        let archived = archived(active: active, status: status, participation: participation)
-        switch filter {
-        case .all: return true
-        case .archived: return archived
-        case .active: return !archived && (manual || connected)
-        }
+
+    static func visible(active: Bool, status: String?, participation: String?, manual: Bool, connected: Bool) -> Bool {
+        let value = status?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
+        return active && participation?.lowercased() != "ignored" && !retired(value)
+            && !["revoked", "disabled", "blocked"].contains(value) && (manual || connected)
     }
     static func uniqueIndices(ids: [String], verifiedKeys: [String?]) -> [Int] {
         var seen = Set<String>()

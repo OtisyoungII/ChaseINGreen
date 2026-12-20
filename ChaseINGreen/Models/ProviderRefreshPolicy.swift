@@ -153,7 +153,8 @@ enum BrokerReadback {
         return persisted == expected
     }
 
-    static func aquaPath(explicitSync: Bool) -> String {
-        explicitSync ? "/match-trader/accounts/sync" : "/match-trader/positions"
+    static func aquaPath(connection: UUID, account: UUID, explicitSync: Bool) -> String {
+        let operation = explicitSync ? "sync" : "account"
+        return "/match-trader/readonly/connections/\(connection.uuidString)/accounts/\(account.uuidString)/\(operation)"
     }
 }

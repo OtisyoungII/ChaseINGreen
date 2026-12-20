@@ -19,8 +19,10 @@ final class RetainedSnapshotStoreTests: XCTestCase {
     }
 
     func testPassiveReadsNeverChoosePersistenceRoute() {
-        XCTAssertEqual(BrokerReadback.aquaPath(explicitSync: false), "/match-trader/positions")
-        XCTAssertEqual(BrokerReadback.aquaPath(explicitSync: true), "/match-trader/accounts/sync")
+        let connection = UUID(), account = UUID()
+        let path = "/match-trader/readonly/connections/\(connection.uuidString)/accounts/\(account.uuidString)"
+        XCTAssertEqual(BrokerReadback.aquaPath(connection: connection, account: account, explicitSync: false), path + "/account")
+        XCTAssertEqual(BrokerReadback.aquaPath(connection: connection, account: account, explicitSync: true), path + "/sync")
     }
 
     func testConcurrentForcedReadsCoalesce() async throws {

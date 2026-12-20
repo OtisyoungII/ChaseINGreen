@@ -34,11 +34,9 @@ struct BrokerRoomView: View {
     @State private var showingMarket = false
     @State private var selectedInstruments: [UUID: String] = [:]
     @State private var selectedTimeframes: [UUID: String] = [:]
-    @State private var accountFilter: WorkspaceAccountPolicy.Filter = .active
     @State private var groups: [String: String] = [:]
     @State private var selectedGroup = "All groups"
     @State private var organizingAccount: BrokerAccountResponse?
-    @State private var archiveAccount: BrokerAccountResponse?
     private var internalAccess: Bool { session.capabilityProfile?.canAccessBatCave == true }
     private var ownerScope: String { APIRefreshKey.ownerScope(accessToken: accessToken) }
     private let brokers = RoomBroker.allCases
@@ -129,13 +127,6 @@ struct BrokerRoomView: View {
                 await load(force: true)
             }
         }
-        .confirmationDialog("Change workspace visibility?", isPresented: Binding(get: { archiveAccount != nil }, set: { if !$0 { archiveAccount = nil } })) {
-            if let account = archiveAccount {
-                Button(account.participationState == "ignored" ? "Restore to workspace" : "Archive from workspace") {
-                    Task { await setArchived(account) }
-                }
-            }
-        } message: { Text("This changes Chase account visibility only. It does not disconnect the broker, close positions or delete history. Restore does not authorize execution.") }
         .sheet(isPresented: $showingUniversal) {
             NavigationStack {
                 if permitted { universal }
@@ -163,9 +154,9 @@ struct BrokerRoomView: View {
         .task(id: "\(session.sessionGeneration):\(scenePhase):\(roomVisible):\(permitted)") {
             if loadedSessionGeneration != session.sessionGeneration {
                 accounts = []; positions = []; selectedAccounts = [:]; aquaReads = [:]; syncMessages = [:]
-                groups = WorkspaceAccountGroups.read(owner: ownerScope); selectedGroup = "All groups"; accountFilter = .active
+                groups = WorkspaceAccountGroups.read(owner: ownerScope); selectedGroup = "All groups"
                 selectedInstruments = [:]; selectedTimeframes = [:]
-                organizingAccount = nil; archiveAccount = nil
+                organizingAccount = nil
                 rosterRequest = nil; lastRead = nil; loaded = false; positionsLoaded = false; error = nil
                 loadedSessionGeneration = session.sessionGeneration
             }
@@ -325,7 +316,7 @@ struct BrokerRoomView: View {
         accountFilters
         let list = brokerAccounts(item)
         if list.isEmpty && loaded {
-            Text("No accounts in this view. Use All to review saved records or connect an account below.").font(.callout)
+            Text("No current accounts in this group. Check your connection below.").font(.callout)
         }
         if !list.isEmpty {
             Picker("Account", selection: Binding<UUID?>(get: { selectedAccounts[item.rawValue] }, set: { chooseAccount($0, for: item) })) {
@@ -417,16 +408,12 @@ struct BrokerRoomView: View {
 
     private var accountFilters: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Picker("Accounts", selection: $accountFilter) {
-                ForEach(WorkspaceAccountPolicy.Filter.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-            }.pickerStyle(.segmented)
             if !groups.values.filter({ !$0.isEmpty }).isEmpty {
                 Picker("Group", selection: $selectedGroup) {
                     Text("All groups").tag("All groups")
                     ForEach(Array(Set(groups.values.filter { !$0.isEmpty })).sorted(), id: \.self) { Text($0).tag($0) }
                 }
             }
-            Text("Active shows connected or manually maintained accounts. Other saved records remain in All.").font(.caption).foregroundStyle(.secondary)
         }
     }
 
@@ -488,9 +475,6 @@ struct BrokerRoomView: View {
                 .buttonStyle(.bordered)
             Text("Recorded history, manual entries and simulated episodes retain their own provenance. Broker performance is unavailable without matching execution and cash-flow evidence.").font(.caption).foregroundStyle(.secondary)
             Button("Name & group", systemImage: "folder") { organizingAccount = account }
-            if account.isActive && !["deleted", "revoked", "closed"].contains(account.accountStatus ?? "") {
-                Button(account.participationState == "ignored" ? "Restore to workspace" : "Archive from workspace", systemImage: "archivebox") { archiveAccount = account }
-            }
             if internalAccess {
                 DisclosureGroup("Account diagnostics") {
                     Text("Canonical account: \(account.id)")
@@ -502,15 +486,6 @@ struct BrokerRoomView: View {
                 }.font(.caption)
             }
         }
-    }
-
-    @MainActor private func setArchived(_ account: BrokerAccountResponse) async {
-        archiveAccount = nil
-        do {
-            _ = try await APIService.shared.updateBrokerAccountParticipation(accountId: account.id,
-                state: account.participationState == "ignored" ? "available" : "ignored", accessToken: accessToken)
-            await load(force: true)
-        } catch { self.error = "Workspace visibility could not be saved. Existing records are unchanged." }
     }
 
     private func valueRow(_ title: String, _ value: String) -> some View {
@@ -567,9 +542,9 @@ struct BrokerRoomView: View {
         let unique = WorkspaceAccountPolicy.uniqueIndices(ids: accounts.map { $0.id.uuidString }, verifiedKeys: accounts.map(\.verifiedIdentityKey)).map { accounts[$0] }
         return unique.filter { account in
             if RoomBroker.aqua.matches(account.broker), AquaSelection.historical(account.accountStatus) {
-                return accountFilter != .active && (selectedGroup == "All groups" || groups[account.id.uuidString] == selectedGroup)
+                return false
             }
-            return WorkspaceAccountPolicy.visible(filter: accountFilter, active: account.isActive,
+            return WorkspaceAccountPolicy.visible(active: account.isActive,
                 status: account.accountStatus, participation: account.participationState,
                 manual: manual(account), connected: !["UNRESOLVED", "UNAVAILABLE"].contains(account.workspaceState ?? "") && (account.brokerConnectionId != nil || account.workspaceState == "BOUND"))
                 && (selectedGroup == "All groups" || groups[account.id.uuidString] == selectedGroup)
@@ -697,7 +672,7 @@ struct BrokerRoomView: View {
             }
             Section("Coverage") {
                 Text("Robinhood is Crypto scope only. Equity/options holdings and whole-portfolio value are not covered.")
-                Text("Historical/inactive account records remain in Account records; they are not counted as current operational accounts here.")
+                Text("Past transactions remain in trading history.")
             }
         }
         .navigationTitle("Universal")
@@ -799,7 +774,7 @@ struct BrokerRoomView: View {
     @MainActor private func load(force: Bool = false) async {
         guard permitted, !Task.isCancelled, force || !loading else { return }
         if !force, let lastRead, Date().timeIntervalSince(lastRead) < 30 { return }
-        if accounts.isEmpty, let cached = AppRefreshCoordinator.shared.cachedBrokerAccounts(accessToken: accessToken, includeInactive: true) {
+        if accounts.isEmpty, let cached = AppRefreshCoordinator.shared.cachedBrokerAccounts(accessToken: accessToken, includeInactive: false) {
             accounts = cached; loaded = true
         }
         let request = UUID()
@@ -808,7 +783,7 @@ struct BrokerRoomView: View {
         let generation = session.sessionGeneration
         // Existing customer GET paths only. No provider synchronization or polling loop.
         do {
-            let result = try await AppRefreshCoordinator.shared.brokerAccounts(accessToken: accessToken, force: force, includeInactive: true)
+            let result = try await AppRefreshCoordinator.shared.brokerAccounts(accessToken: accessToken, force: force, includeInactive: false)
             guard rosterRequest == request, session.isCurrentSession(generation), permitted, !Task.isCancelled else { return }
             accounts = result; loaded = true; error = nil; lastRead = Date()
             let hasExplicitAquaRoute = !appliedInitialHint && initialAccountID != nil &&
@@ -835,7 +810,7 @@ struct BrokerRoomView: View {
                     let prior = selectedAccounts[item.rawValue]
                     let conflict = (hasExplicitAquaRoute && restored != initialAccountID)
                         || (prior != nil && prior != restored)
-                    if conflict || (preference != nil && restored == nil) {
+                    if conflict && restored != nil {
                         UserDefaults.standard.removeObject(forKey: aquaChoiceKey)
                     }
                     selectedAccounts[item.rawValue] = conflict ? nil : restored
