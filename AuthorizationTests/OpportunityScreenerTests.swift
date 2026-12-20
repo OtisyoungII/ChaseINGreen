@@ -137,6 +137,27 @@ final class OpportunityRelativePerformanceTests: XCTestCase {
 }
 
 final class MarketDiscoveryTests: XCTestCase {
+    func testVenueReplay() throws {
+        guard let path = ProcessInfo.processInfo.environment["DISCOVER_VENUE_REPLAY"] else {
+            throw XCTSkip("Supply a public venue-only market capture")
+        }
+        let data = try Data(contentsOf: URL(fileURLWithPath: path))
+        let batch = try MarketScan.decode(data)
+        let at = try XCTUnwrap(screenerDate(batch.evaluatedAt))
+        let rows = try XCTUnwrap(batch.venueObservations)
+        XCTAssertFalse(rows.isEmpty)
+        for row in rows {
+            var filters = MarketFilters()
+            XCTAssertTrue(filters.acceptsVenue(row, at: at))
+            XCTAssertFalse(filters.acceptsVenue(row, at: Date(timeIntervalSince1970: row.expires)))
+            filters.broker = "robinhood"
+            XCTAssertFalse(filters.acceptsVenue(row, at: at))
+            filters.broker = row.broker
+            filters.asset = "STOCK"
+            XCTAssertFalse(filters.acceptsVenue(row, at: at))
+        }
+    }
+
     func testPriceAndLiquidityLimits() {
         var f = MarketFilters()
         func matches() -> Bool {
@@ -212,5 +233,31 @@ final class MarketDiscoveryTests: XCTestCase {
         rows[0]["execution_authority"] = true
         map["candidates"] = rows
         XCTAssertThrowsError(try MarketScan.decode(JSONSerialization.data(withJSONObject: map)))
+    }
+}
+
+extension OpportunityScreenerTests {
+    func testGoldDiscoverAndAccountScope() throws {
+        for gold in [true, false] {
+            for banned in [true, false] {
+                let profile = SessionCapabilityProfile(plan: "gold", isGold: gold, isSecret: false, isAdmin: false, isBanned: banned)
+                XCTAssertEqual(profile.canUseMarketDiscovery, gold && !banned)
+                XCTAssertFalse(profile.canUseDiscovery)
+            }
+        }
+        let account = UUID(), connection = UUID()
+        let data = Data("""
+        {"provider":"ibkr","account_id":"\(account)","connection_id":"\(connection)","available":true,
+        "execution_authority":false,"execution_eligible":false,"action":"NO_TRADE","received_at":100,"expires":160}
+        """.utf8)
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        let read = try decoder.decode(DiscoverAccountRead.self, from: data)
+        let now = Date(timeIntervalSince1970: 120)
+        XCTAssertTrue(read.matches(account: account, connection: connection, broker: "ibkr", now: now))
+        XCTAssertFalse(read.matches(account: UUID(), connection: connection, broker: "ibkr", now: now))
+        XCTAssertFalse(read.matches(account: account, connection: UUID(), broker: "ibkr", now: now))
+        XCTAssertFalse(read.matches(account: account, connection: connection, broker: "kraken", now: now))
+        XCTAssertFalse(read.matches(account: account, connection: connection, broker: "ibkr", now: now.addingTimeInterval(40)))
     }
 }

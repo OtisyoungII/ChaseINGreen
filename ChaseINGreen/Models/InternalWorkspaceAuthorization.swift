@@ -33,6 +33,7 @@ struct SessionCapabilityProfile: Equatable {
     var canUseCustomerChartTools: Bool { hasGold || canAccessBatCave }
     var canUseBasicAI: Bool { hasGold || canAccessBatCave }
     var canReviewCopyQualification: Bool { !isBanned && isAdmin }
+    var canUseMarketDiscovery: Bool { hasGold || canAccessBatCave }
     var canUseDiscovery: Bool { canAccessBatCave }
     var canUseAdvancedAI: Bool { canAccessBatCave }
     var canUseQuantChartWorkbench: Bool { canAccessBatCave }

@@ -13,6 +13,11 @@ struct DiscoveryBrokerSection: View {
                     LabeledContent("Available funds", value: account.availableFunds?.formatted() ?? "Unknown")
                     Text("Account snapshot · \(account.currency ?? "Currency unknown") · \(account.lastSuccessfulSync ?? "Time unknown")").font(.caption)
                 } else { Text("Capital unverified. Discovery remains available.") }
+                if account.isActive, ["ibkr","kraken","robinhood"].contains(account.broker.lowercased()) {
+                    DiscoverAccountDetails(account: account.id, connection: connection,
+                        broker: account.broker.lowercased(), token: token, generation: session.sessionGeneration)
+                        .id("discovery|\(session.sessionGeneration)|\(account.id)|\(connection)")
+                }
                 if EpisodeReplayAccess.permits(session.capabilityProfile) {
                     NavigationLink("Qualification & reentry") {
                         RossAccountEvidence(account: account, connection: connection, token: token, generation: session.sessionGeneration, diagnostics: false)
@@ -60,10 +65,10 @@ struct MarketDiscoveryView: View {
     @State private var context: [String: MarketContextRead] = [:]
     @State private var reading: String?
     @State private var errorID: String?
-    private var permitted: Bool { session.capabilityProfile?.canUseDiscovery == true }
+    private var permitted: Bool { session.capabilityProfile?.canUseMarketDiscovery == true }
     private var account: BrokerAccountResponse? { accounts.first { $0.id == selected && $0.isActive } }
     private var budget: Double? {
-        guard let a = account, a.stale == false, a.currency == "USD",
+        guard let a = account, filters.broker == "ALL" || filters.broker == a.broker.lowercased(), a.stale == false, a.currency == "USD",
               a.accountMode?.lowercased() == "live", a.brokerConnectionId.flatMap(UUID.init(uuidString:)) != nil,
               let stamp = screenerDate(a.lastSuccessfulSync), (0...120).contains(now.timeIntervalSince(stamp)),
               let power = a.buyingPower, let funds = a.availableFunds else { return nil }
@@ -90,11 +95,26 @@ struct MarketDiscoveryView: View {
                             field("Min $", $filters.minimum)
                             field("Max $", $filters.maximum)
                         }
+                        Picker("Broker", selection: $filters.broker) {
+                            Text("All sources").tag("ALL")
+                            Text("Kraken").tag("kraken")
+                            Text("Interactive Brokers").tag("ibkr")
+                            Text("Robinhood").tag("robinhood")
+                        }
+                        Picker("Asset", selection: $filters.asset) {
+                            Text("All assets").tag("ALL")
+                            Text("Stocks & ETFs").tag("STOCK")
+                            Text("Spot crypto").tag("CRYPTO")
+                            Text("Futures").tag("FUTURE")
+                            Text("Currencies").tag("FX")
+                            Text("Commodities").tag("COMMODITY")
+                        }
                         Picker("Session", selection: $filters.session) {
                             Text("All sessions").tag("ALL")
                             Text("Premarket").tag("PRE")
                             Text("Regular").tag("REGULAR")
                             Text("After hours").tag("POST")
+                            Text("Continuous market").tag("24h")
                         }.pickerStyle(.menu)
                         if !accounts.isEmpty {
                             Picker("Account", selection: $selected) {
@@ -106,23 +126,31 @@ struct MarketDiscoveryView: View {
                             Text("Cash screen · " + budget.formatted(.currency(code: "USD")) + " before costs. Verify size and terms in the ticket.").font(.caption)
                         } else { Text("Buying capacity unverified · market data only").font(.caption).foregroundStyle(.secondary) }
                     }
+                    if let account, filters.broker != "ALL", account.broker.lowercased() != filters.broker {
+                        Text("Broker filter differs from your selected account. Your account has not changed.").font(.caption)
+                    }
+                    connectedExposure
                     if let scan {
                         sections(scan)
                     } else if !loading {
                         ContentUnavailableView("Market feed unavailable", systemImage: "antenna.radiowaves.left.and.right.slash",
                             description: Text("The connected service did not return broad market data. Refresh to retry."))
                     }
-                    Section {
-                        NavigationLink {
-                            RecentDiscoverView(token: accessToken, account: account, scans: localScans)
-                                .id(session.sessionGeneration)
-                        } label: {
-                            Label("Recent opportunities", systemImage: "clock.arrow.circlepath")
-                                .foregroundStyle(AppTheme.gold)
+                    if session.capabilityProfile?.canUseDiscovery == true {
+                        Section {
+                            NavigationLink {
+                                RecentDiscoverView(token: accessToken, account: account, scans: localScans)
+                                    .id(session.sessionGeneration)
+                            } label: {
+                                Label("Recent opportunities", systemImage: "clock.arrow.circlepath")
+                                    .foregroundStyle(AppTheme.gold)
+                            }
                         }
                     }
                     DiscoveryBrokerSection(token: accessToken, account: account)
-                    Section { NavigationLink("Ranked setups") { OpportunityScreenerView(accessToken: accessToken) } }
+                    if session.capabilityProfile?.canUseDiscovery == true {
+                        Section { NavigationLink("Ranked setups") { OpportunityScreenerView(accessToken: accessToken) } }
+                    }
                 }
                 .refreshable { await refresh() }
                 .toolbar {
@@ -167,6 +195,41 @@ struct MarketDiscoveryView: View {
         } catch { if !Task.isCancelled { failed = true } }
     }
 
+    private var connected: [BrokerAccountResponse] {
+        accounts.filter { a in
+            a.isActive && a.brokerConnectionId.flatMap(UUID.init(uuidString:)) != nil
+            && ["kraken", "robinhood", "ibkr"].contains(a.broker.lowercased())
+            && (filters.broker == "ALL" || a.broker.lowercased() == filters.broker)
+        }
+    }
+
+    @ViewBuilder private var connectedExposure: some View {
+        if !connected.isEmpty {
+            DisclosureGroup("Connected accounts · holdings") {
+                ForEach(connected) { a in
+                    Text(a.ticketAccountLabel).font(.headline)
+                    if !failed, a.stale == false, let state = a.brokerCurrentState,
+                       state.snapshotFresh == true, state.membershipComplete == true,
+                       let stamp = screenerDate(state.snapshotReceivedAt),
+                       let ttl = state.snapshotMaxAgeSeconds, let count = state.currentHoldingCount,
+                       count >= 0, now >= stamp, now.timeIntervalSince(stamp) < min(120, ttl) {
+                        Text("Holdings · " + String(count))
+                        if count > 0, let value = state.currentHoldingsMarketValue,
+                           value.isFinite, let currency = a.currency, currency.count == 3 {
+                            Text("Market value · " + value.formatted(.currency(code: currency)))
+                        }
+                        ForEach(Array((state.acceptedValuations ?? []).prefix(8).enumerated()), id: \.offset) { _, item in
+                            if item.state(at: now) == "fresh", let name = item.instrument, let price = item.price {
+                                Text(name + " · " + price.formatted() + " · reference only").font(.caption)
+                            }
+                        }
+                    } else { Text("Current holdings unverified") }
+                }
+                Text("Account totals are separate. Check instrument permission in the ticket.").font(.caption)
+            }
+        }
+    }
+
     @ViewBuilder private func sections(_ batch: MarketScan) -> some View {
         let stale = failed || (screenerDate(batch.expiresAt) ?? .distantPast) <= now
         let pinned = batch.candidates.filter { $0.gold || $0.instrument.symbol == "SKM" }
@@ -203,7 +266,41 @@ struct MarketDiscoveryView: View {
             }
         } footer: {
             if !batch.missing.isEmpty { Text("Partial market coverage").foregroundStyle(.orange) }
+            if !stale, let count = batch.krakenCatalog?.count(at: now, for: "kraken") {
+                Text("Kraken · \(count) USD spot pairs listed. Recent trades shown for a sample.")
+            }
+            if !stale, let catalog = batch.venueCatalog, let count = catalog.count(at: now, for: "crypto_com"),
+               let quoted = catalog.freshTickers, let unknown = catalog.withoutVerifiedQuote,
+               quoted >= 0, quoted <= count, unknown == count - quoted {
+                Text("Crypto.com · \(count) listed. At last scan, \(quoted) had verified quotes and \(unknown) did not.")
+            }
         }
+        let venues = (batch.venueObservations ?? []).filter { filters.acceptsVenue($0, at: now) }
+        if !venues.isEmpty && !failed && !(cashOnly && budget != nil) {
+            Section("Venue activity · informational") {
+                ForEach(venues) { row in
+                    VStack(alignment: .leading) {
+                        Text(row.symbol + " · " + row.broker.capitalized + " · spot").font(.headline)
+                        Text(row.price.formatted(.currency(code: row.currency)) + " · last trade " +
+                             Date(timeIntervalSince1970: row.observed).formatted(date: .omitted, time: .standard))
+                        if let move = row.changePct {
+                            Text(move.formatted(.number.precision(.fractionLength(2))) + "% since midnight UTC")
+                        }
+                        if let volume = row.volume24H {
+                            Text("24h volume · " + volume.formatted()).font(.caption)
+                        }
+                        if let relative = row.relativePp, let until = row.relativeUntil,
+                           until > now.timeIntervalSince1970, let benchmark = row.benchmark {
+                            Text(relative.formatted(.number.precision(.fractionLength(2))) + " percentage points vs " + benchmark).font(.caption)
+                        }
+                        Text("No executable quote. Account support unverified.").font(.caption)
+                    }
+                }
+            }
+        } else if filters.broker != "ALL" || filters.asset == "CRYPTO" || filters.session == "24h" {
+            Text("No verified venue observations match. Account permissions remain unverified.")
+        }
+        if filters.broker == "ALL" && filters.asset != "CRYPTO" && filters.session != "24h" && !batch.candidates.isEmpty {
         Section {
             if stale { Text("Snapshot expired or disconnected. Refresh to rank again.").foregroundStyle(.orange) }
             else if matches.isEmpty { Text("No current observations match. Try Both or widen the price range.") }
@@ -213,6 +310,7 @@ struct MarketDiscoveryView: View {
         } footer: {
             Text("Direction describes movement. Verify price and permissions in New Trade.")
         }
+        if filters.asset == "ALL" && filters.session == "ALL" {
         Section("Pinned") {
             ForEach(pinned) { row in quote(row, stale) }
             if !pinned.contains(where: \.gold) { Text("Gold futures unavailable") }
@@ -223,6 +321,7 @@ struct MarketDiscoveryView: View {
                     Text("Matches from your selected list within this scan.").font(.caption)
                 }
             }
+        }
         }
         if matches.count > 5 {
             Section("More opportunities") {
@@ -235,6 +334,7 @@ struct MarketDiscoveryView: View {
                     ForEach(history) { row in quote(row, stale) }
                 }
             }
+        }
         }
     }
 
@@ -470,7 +570,7 @@ private struct RecentDiscoverView: View {
     }
 
     @MainActor private func load(_ stack: [Int]) async {
-        guard !busy, session.capabilityProfile?.canUseDiscovery == true else { return }
+        guard !busy, session.capabilityProfile?.canUseMarketDiscovery == true else { return }
         busy = true
         defer { busy = false }
         let generation = session.sessionGeneration
@@ -517,6 +617,46 @@ private struct RecentDiscoverView: View {
             }
             cursors = []
             page = Page(items: records, before: nil)
+        }
+    }
+}
+
+
+private struct DiscoverAccountDetails: View {
+    let account, connection: UUID
+    let broker, token: String
+    let generation: UInt64
+    @State private var expanded = false
+    @State private var evidence: DiscoverAccountRead?
+    @State private var loading = false
+    @ObservedObject private var session = AuthSessionCoordinator.shared
+
+    var body: some View {
+        DisclosureGroup("Account coverage", isExpanded: $expanded) {
+            if loading {
+                ProgressView()
+            } else if let evidence, session.isCurrentSession(generation),
+                      evidence.matches(account: account, connection: connection, broker: broker, now: Date()) {
+                LabeledContent("Holdings", value: evidence.holdingsCount.map(String.init) ?? "Unknown")
+                LabeledContent("Listed instruments", value: evidence.instrumentCount.map(String.init) ?? "Unknown")
+                Text("Execution permissions and protection remain unverified.").font(.caption)
+            } else {
+                Text("Current account coverage unavailable.").font(.caption)
+            }
+        }
+        .task(id: expanded) {
+            guard expanded, session.isCurrentSession(generation) else { return }
+            loading = true
+            evidence = nil
+            let read = try? await APIService.shared.discoverAccount(account, connection: connection,
+                                                                     token: token, session: generation)
+            guard !Task.isCancelled, session.isCurrentSession(generation) else { return }
+            loading = false
+            guard let read, read.matches(account: account, connection: connection, broker: broker, now: Date()),
+                  let expires = read.expires else { return }
+            evidence = read
+            try? await Task.sleep(for: .seconds(max(0, expires - Date().timeIntervalSince1970)))
+            if !Task.isCancelled { evidence = nil }
         }
     }
 }

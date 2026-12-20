@@ -486,7 +486,7 @@ struct DashboardView: View {
     @ObservedObject private var discoverySession = AuthSessionCoordinator.shared
     @State private var showingDiscover = false
     var body: some View {
-        if discoverySession.capabilityProfile?.canUseDiscovery == true {
+        if discoverySession.capabilityProfile?.canUseMarketDiscovery == true {
             TabView(selection: $showingDiscover) {
                 Tab("Trade Home", systemImage: "chart.line.uptrend.xyaxis", value: false) { tradeHome }
                 Tab("Discover", systemImage: "binoculars", value: true) {
@@ -1202,7 +1202,7 @@ struct DashboardView: View {
     
     private var selectedWatchlistShortcutSection: some View {
         VStack(alignment: .leading, spacing: 12) {
-            if AuthSessionCoordinator.shared.capabilityProfile?.canUseDiscovery == true {
+            if AuthSessionCoordinator.shared.capabilityProfile?.canUseMarketDiscovery == true {
             Button { showingDiscover = true } label: {
                 Label("Discover opportunities", systemImage: "binoculars")
             }

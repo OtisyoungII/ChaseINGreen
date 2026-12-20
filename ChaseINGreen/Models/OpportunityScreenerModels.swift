@@ -355,6 +355,38 @@ func screenerDate(_ string: String?) -> Date? {
 }
 
 struct MarketScan: Decodable, Sendable {
+    struct Venue: Decodable, Identifiable, Sendable {
+        let id, broker, venue, product, native, currency, symbol, asset, session: String
+        let direction, quote, action, state: String
+        let executionAuthority: Bool
+        let price, observed, expires: Double
+        let changePct, volume24H, relativePp, relativeUntil: Double?
+        let benchmark: String?
+        var valid: Bool {
+            broker == "kraken" && venue == broker && product == "spot" && asset == "CRYPTO"
+                && currency == "USD" && session == "24h" && !native.isEmpty && !symbol.isEmpty
+                && id == broker + ":" + native + ":" + product && price > 0 && observed > 0
+                && expires > observed && expires - observed <= 300.001
+                && !executionAuthority && action == "NO_TRADE" && quote == "informational"
+        }
+    }
+    struct Catalog: Decodable, Sendable {
+        let provider: String
+        let count, freshTickers, withoutVerifiedQuote: Int?
+        let receivedAt, expires: Double?
+        let executionAuthority: Bool
+
+        func count(at date: Date, for source: String) -> Int? {
+            guard !executionAuthority, provider == source, let count, count > 0,
+                  let receivedAt, let expires, expires - receivedAt <= 300.001,
+                  receivedAt <= date.timeIntervalSince1970, date.timeIntervalSince1970 < expires else { return nil }
+            return count
+        }
+    }
+    var krakenCatalog: Catalog? = nil
+    var venueCatalog: Catalog? = nil
+    var venueObservations: [Venue]? = nil
+
     struct Row: Decodable, Identifiable, Sendable {
         let instrument: Instrument
         let observation: Observation
@@ -406,7 +438,12 @@ struct MarketScan: Decodable, Sendable {
     let news: Bool
     let expiresAt, evaluatedAt: String
     var valid: Bool {
-        !candidates.isEmpty && candidates.count <= 256 && Set(candidates.map(\.id)).count == candidates.count &&
+        let rows = venueObservations ?? []
+        guard rows.count <= 16, rows.allSatisfy({ $0.valid }),
+              Set(rows.map(\.id)).count == rows.count else { return false }
+        let hasCatalog = krakenCatalog?.count(at: Date(), for: "kraken") != nil ||
+            venueCatalog?.count(at: Date(), for: "crypto_com") != nil
+        return (!candidates.isEmpty || ((!rows.isEmpty || hasCatalog) && missing.contains("broad_market"))) && candidates.count <= 256 && Set(candidates.map(\.id)).count == candidates.count &&
         candidates.allSatisfy { !$0.executionAuthority && $0.instrument.provider == "yahoo" && $0.instrument.currency == "USD" &&
             $0.id == "yahoo:" + $0.instrument.symbol && !$0.instrument.symbol.isEmpty && $0.observation.price > 0 }
     }
@@ -436,6 +473,18 @@ extension MarketScan.Row {
 }
 
 struct MarketFilters: Equatable {
+    var broker = "ALL"
+    var asset = "ALL"
+
+    func acceptsVenue(_ row: MarketScan.Venue, at now: Date) -> Bool {
+        row.valid && row.observed <= now.timeIntervalSince1970 && now.timeIntervalSince1970 < row.expires
+            && (broker == "ALL" || broker == row.broker) && (asset == "ALL" || asset == row.asset)
+            && (direction == "BOTH" || direction == row.direction)
+            && (session == "ALL" || session == row.session)
+            && accepts(price: row.price, volume: nil, float: nil, move: row.changePct,
+                       gapPct: nil, rvol: nil, average: nil, pre: false)
+    }
+
     var direction = "BOTH"
     var session = "ALL"
     var minimum = "", maximum = "", shares = "", floatLimit = "", momentum = "", gap = "", relative = ""
@@ -459,7 +508,8 @@ struct MarketFilters: Equatable {
     }
     func matches(_ row: MarketScan.Row) -> Bool {
         let m = row.market
-        guard direction == "BOTH" || direction == row.bias,
+        guard broker == "ALL", asset == "ALL" || asset == row.instrument.assetClass,
+              direction == "BOTH" || direction == row.bias,
               session == "ALL" || session == row.observation.session else { return false }
         return accepts(price: row.observation.price, volume: m.volume, float: m.float,
                        move: m.momentumPct, gapPct: m.gap, rvol: m.rvol, average: m.avg, pre: row.premarket)
@@ -531,5 +581,21 @@ extension MarketScan {
         let value = try decoder.decode(Self.self, from: data)
         guard value.valid else { throw URLError(.cannotParseResponse) }
         return value
+    }
+}
+
+struct DiscoverAccountRead: Decodable {
+    let accountId, connectionId: UUID
+    let provider, action: String
+    let available, executionEligible, executionAuthority: Bool
+    let receivedAt, expires: Double?
+    let holdingsCount, instrumentCount: Int?
+
+    func matches(account: UUID, connection: UUID, broker: String, now: Date) -> Bool {
+        guard available, accountId == account, connectionId == connection, broker == provider,
+              ["ibkr", "kraken", "robinhood"].contains(provider), !executionAuthority, !executionEligible,
+              action == "NO_TRADE", let receivedAt, let expires, expires - receivedAt <= 60.001,
+              receivedAt <= now.timeIntervalSince1970, now.timeIntervalSince1970 < expires else { return false }
+        return (holdingsCount ?? 0) >= 0 && (instrumentCount ?? 0) >= 0
     }
 }
