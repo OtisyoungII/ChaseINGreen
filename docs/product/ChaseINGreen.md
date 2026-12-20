@@ -118,3 +118,29 @@ Build 14 removed the tap ripple and kept neighboring surfaces at their original 
 2. Require the execution owner to identify the qualified backend commit, ECS revision, approved ordinary broker capabilities and clearance in [issue 6](https://github.com/OtisyoungII/ChaseINGreenPY/issues/6). Review [the route findings](https://github.com/OtisyoungII/ChaseINGreenPY/issues/6#issuecomment-7854955137). Preserve restricted enrollment and execution permissions.
 3. After clearance use an existing ordinary Auth0 Gold test identity on both devices. Confirm the same subject privately and require is_gold true, is_admin false, is_secret false and is_banned false from /me. Stop on any mismatch. Record redacted route status and latency for roster, provider inventory and authorized selected-account reads. Check Active, Archived and All, swipe without substitution, one expanded record, matching direct and retained timestamps, balance class, open positions, orders, capacity and history. Confirm no execution during review. Repeat with ordinary Free to verify denied access. Do not store credentials, raw account identifiers or payloads.
 4. Build 15 has Play purchases disabled. Before any store test obtain separate owner confirmation of qualified GET /me/google-play-subscription/context and POST /me/google-play-subscription/sync, license tester setup and founder approval for the test pathway. Follow [Play readiness](../../android/play/PLAY_INTERNAL_READINESS.md). Verify an eligible ordinary Free tester starts without Gold. Check cancellation and pending outcomes before successful test checkout. Require server verification and matching /me Gold after purchase, restart and restore. Confirm restore is idempotent and cannot transfer access to another subject. No real charge, customer invitation or distribution during the hold.
+
+## Android commercial qualification • builds 16 through 18
+
+| Version | Published source | Scope |
+| --- | --- | --- |
+| 0.16.0-internal | 4c88070720f541fbe6f9435a2de53cb3ea8497c6 | Owner-bound verification, receipt freshness, Robinhood pairing |
+| 0.17.0-internal | b347cdc13a188cf1b1ea66b78d5305387f38d453 | Ordinary Gold read-only sync, retained intake retries, free margin, Play errors |
+| 0.18.0-internal | 6d2906360a8523f1d0366e824fe28a7617e4fbd8 | Device-derived Baseline Profile, renewal terms, subscription management and deletion warning |
+
+Build 18 signed AAB SHA-256 8DC90B1403E5DB7F8F4C0A03DBC42B5F97EE45ED8E41513906DE5A48184528E8. The upload certificate matches the release record. JAR verification succeeded for 519 payload entries. The signer is self-signed without a timestamp. Both baseline profile files are included. The Motorola uses the locally signed release APK for in-place updates, distinct from a Play installation. Build 18 passed release lint and 57 JVM tests. No Play upload, licensing transaction, customer invitation or distribution.
+
+### Physical observations
+
+Moto g play (2023), Android 13, internal role only. No customer acceptance. All timings are individual Android activity manager or gfxinfo samples. Activity launch excludes time to authenticated data. Different frame counts and compilation conditions preclude a causal comparison.
+
+* Build 16 restored a session, displayed the one-hour chart with 80 OHLC candles and opened a review-only Aqua ticket. The instrument request returned 429. Direct Aqua evidence was newer than the saved roster. No server persistence claim follows from that read.
+* Build 17 cold 844 ms. Batcave first-open p95 400 ms on just six frames. Rotation to Aqua had 3 janky frames of 67. Kraken entry had 1 of 51, p95 29 ms. Active and All views distinguished historical records. Subscriptions had 2 of 11, p95 150 ms.
+* Build 18 cold 808 ms after installation. After explicit app-only ProfileInstaller and speed-profile compilation, cold 645 ms, warm Activity recreation 152 ms with unchanged process and hot resume 86 ms. Subscriptions separated internal access from payment, with 2 of 11 janky frames, p95 73 ms. Batcave navigation had 3 of 92, p95 77 ms. Kraken entry had 1 of 50, p95 27 ms. Further repeated first-entry and ordinary customer measurements are needed.
+* Android profile rules contain only app method and class descriptors from Motorola build 17. Re-capture after material navigation changes. Do not use local profile compilation as evidence of Play delivery.
+
+### Shared acceptance
+
+* RAZER owns Android phone and tablet. Only the phone was attached. Verify a non-privileged account, signup, login, enrollment, explicit owner sync, exact persisted observation, subscription purchase and restore after clearance. Manual tickets remain review-only. No live latency measured.
+* MACBOOK owns iPhone, iPad and macOS. Apple reference 40ed855 includes 1.1.1 archive inputs. Broker recovery reference 19ffa82 separates roster lifetime and sync receipts. Compare the same account and timestamps side by side after clearance. Physical Apple comparison pending.
+* Web uses the same identity and subscription contract. Web owner and device evidence pending through the release owner. No separate entitlement grant or provider workaround.
+* Shared service owner coordination is in [issue 6](https://github.com/OtisyoungII/ChaseINGreenPY/issues/6#issuecomment-7880053247). [Review e7cb346](https://github.com/OtisyoungII/ChaseINGreenPY/blob/e7cb34699f0b8a600b06148aea3d95dd88b3e34c/docs/COMMERCIAL_RECOVERY_ACTIVE13.md) excludes AquaPerps. No credential collection or dispatch pending provider approval and a new shared contract. Wait for live release and billing test clearance. Gold never grants Auto Trader.
