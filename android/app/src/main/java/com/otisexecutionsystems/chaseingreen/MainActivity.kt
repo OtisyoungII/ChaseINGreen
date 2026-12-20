@@ -316,6 +316,25 @@ internal class ChaseModel(application: Application) : AndroidViewModel(applicati
     var storeBusy by mutableStateOf(false)
         private set
     private var storeJob: Job? = null
+    private var checkoutOpen = false
+    private val storeRecovery by lazy {
+        getApplication<Application>().getSharedPreferences("play_recovery", Context.MODE_PRIVATE)
+    }
+    private fun pendingVerification(value: Boolean) {
+        // Persist only a retry hint. Play holds the receipt and AWS owns entitlements.
+        storeRecovery.edit().putBoolean("pending", value).apply()
+    }
+
+    fun resumeStoreIfNeeded() {
+        if (!BuildConfig.PLAY_PURCHASES_ENABLED || customer?.isBanned != false ||
+            ChaseAccessPolicy.internal(customer) || !storeRecovery.getBoolean("pending", false)) return
+        if (checkoutOpen) {
+            checkoutOpen = false
+            storeBusy = false
+        }
+        if (!storeBusy && !busy) checkPurchaseAccess()
+    }
+
     private var gateway: GoldBillingGateway? = null
     private var storeGeneration = 0L
     private var checkedBinding by mutableStateOf<String?>(null)
@@ -337,6 +356,7 @@ internal class ChaseModel(application: Application) : AndroidViewModel(applicati
                     return@run
                 }
                 val binding = api.playAccountId(token)
+                if (customer?.userId != owner || ChaseAccessPolicy.internal(customer)) return@run
                 require(validPlayBinding(binding))
                 checkedBinding = binding
                 restorePlay()
@@ -348,11 +368,15 @@ internal class ChaseModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun billing(): GoldBillingGateway? {
-        if (!BuildConfig.PLAY_PURCHASES_ENABLED || customer?.isBanned != false) return null
+        if (!BuildConfig.PLAY_PURCHASES_ENABLED || customer?.isBanned != false ||
+            ChaseAccessPolicy.internal(customer)) return null
         gateway?.let { return it }
         val generation = storeGeneration
         return GoldBillingGateway(getApplication(), { result ->
-            if (generation == storeGeneration) {
+            if (generation == storeGeneration && storeJob?.isActive != true) {
+                checkoutOpen = false
+                if (result in setOf(StoreOutcome.EMPTY, StoreOutcome.CANCELED)) pendingVerification(false)
+                if (result in setOf(StoreOutcome.PENDING, StoreOutcome.OWNED)) pendingVerification(true)
                 storeMessage = result.text
                 storeState = if (result == StoreOutcome.CANCELED && storeState == StoreOutcome.EMPTY)
                     StoreOutcome.EMPTY else result
@@ -365,6 +389,7 @@ internal class ChaseModel(application: Application) : AndroidViewModel(applicati
 
     private fun resetStore() {
         storeGeneration++
+        checkoutOpen = false
         checkedBinding = null
         storeState = null
         storeJob?.cancel()
@@ -383,7 +408,11 @@ internal class ChaseModel(application: Application) : AndroidViewModel(applicati
         val client = billing() ?: return
         storeBusy = true
         storeMessage = "Checking Google Play purchases…"
-        client.restore()
+        try { client.restore() } catch (_: Exception) {
+            storeBusy = false
+            storeState = StoreOutcome.FAILED
+            storeMessage = StoreOutcome.FAILED.text
+        }
     }
 
     private fun verifyReceipt(receipt: PlayReceipt) {
@@ -391,6 +420,8 @@ internal class ChaseModel(application: Application) : AndroidViewModel(applicati
         if (storeJob?.isActive == true || !BuildConfig.PLAY_PURCHASES_ENABLED) return
         val generation = storeGeneration
         storeBusy = true
+        checkoutOpen = false
+        pendingVerification(true)
         storeState = StoreOutcome.OWNED
         storeMessage = "Verifying your subscription…"
         storeJob = viewModelScope.launch {
@@ -402,14 +433,18 @@ internal class ChaseModel(application: Application) : AndroidViewModel(applicati
                     storeMessage = StoreOutcome.WRONG_ACCOUNT.text
                     return@launch
                 }
-                val active = api.syncPlayPurchase(token, receipt.token)
+                val verification = api.syncPlayPurchase(token, receipt.token)
                 val profile = api.me(token)
                 if (generation != storeGeneration || customer?.userId != owner) return@launch
-                require(profile.userId == owner && !profile.isBanned)
+                require(profile.userId == owner && !profile.isBanned && !ChaseAccessPolicy.internal(profile))
                 applyProfile(profile)
+                val delivered = verification.delivered(owner, profile)
+                pendingVerification(!delivered)
                 storeMessage = when {
-                    active && profile.isGold -> "Google Play subscription verified. Gold is active."
-                    active -> "Purchase received. Refresh access to check Gold activation."
+                    delivered -> "Google Play subscription verified. Gold is active."
+                    verification.status == "identity_mismatch" -> StoreOutcome.WRONG_ACCOUNT.text
+                    verification.status == "unauthorized_test_purchase" -> "This account is not enrolled for Google Play testing."
+                    verification.active -> "Purchase received. Refresh access to check Gold activation."
                     else -> "Google Play did not confirm an active Gold subscription."
                 }
             } catch (cancelled: CancellationException) { throw cancelled }
@@ -433,13 +468,17 @@ internal class ChaseModel(application: Application) : AndroidViewModel(applicati
                 storeMessage = "Account verification changed. Retry verification."
                 return@run
             }
+            checkoutOpen = true
+            pendingVerification(true)
             storeMessage = "Opening Google Play…"
             storeBusy = true
             val result = try { client.launch(activity, product, basePlanId, account) }
                 catch (_: Exception) { null }
             if (result?.responseCode != com.android.billingclient.api.BillingClient.BillingResponseCode.OK) {
                 storeBusy = false
+                checkoutOpen = false
                 val failure = storeFailure(result?.responseCode ?: -1)
+                pendingVerification(failure == StoreOutcome.OWNED)
                 storeMessage = failure.text
                 if (failure != StoreOutcome.CANCELED) storeState = failure
             }
@@ -526,7 +565,7 @@ internal class ChaseModel(application: Application) : AndroidViewModel(applicati
         if (customer?.isAdmin != true) throw Unauthorized()
         autoTraderSnapshot = api.autoTraderSnapshot(credentials?.awaitCredentials()?.accessToken ?: throw Unauthorized())
     }
-    suspend fun connectionStatus(room: RoomBroker, owner: String): List<String> {
+    suspend fun connectionStatus(room: RoomBroker, owner: String): BrokerInventory {
         val token = credentials?.awaitCredentials()?.accessToken ?: throw Unauthorized()
         require(customer?.userId == owner && ChaseAccessPolicy.brokerRoom(customer) && tokenAudienceMatches(token))
         return api.connectionStatus(token, room).also {
@@ -541,7 +580,16 @@ internal class ChaseModel(application: Application) : AndroidViewModel(applicati
         require(allowed())
         connectionResults[room] = "Awaiting broker confirmation…"
         try {
-            val result = api.connectBroker(token, room, body, ::allowed)
+            val draft = if (room == RoomBroker.ROBINHOOD) withContext(Dispatchers.IO) {
+                val pending = RobinhoodDraft(getApplication(), body.getString("onboarding_owner"))
+                body.put("private_key", pending.submissionKey(body.getString("public_key")))
+                pending
+            } else null
+            val result = try { api.connectBroker(token, room, body, ::allowed) }
+                finally { body.remove("private_key"); body.remove("api_secret"); body.remove("api_key"); body.remove("token") }
+            if (draft != null) withContext(Dispatchers.IO) {
+                draft.discard(body.getString("public_key"))
+            }
             if (allowed()) {
                 connectionResults[room] = result
                 loadAccounts(token)
@@ -602,7 +650,13 @@ internal class ChaseModel(application: Application) : AndroidViewModel(applicati
         openTrades = null
         accountsAt = 0
         load(3, token)
-        if (accepts()) message = "Kraken snapshot · " + receipt.captured +
+        if (epoch != selectionEpoch || selectedBroker != key || customer?.userId != owner) return@run
+        val saved = resolveSelection(brokers.orEmpty(), key)
+        if (!accepts() || saved?.matchesReceipt(row, receipt.captured) != true) {
+            message = "Kraken sync unconfirmed. Refresh the account list to check the saved observation."
+            return@run
+        }
+        message = "Kraken snapshot · " + receipt.captured +
             (if (receipt.historyComplete) "" else " · History incomplete") +
             (if (receipt.valued) "" else " · Valuation incomplete")
     }
@@ -692,27 +746,30 @@ internal class ChaseModel(application: Application) : AndroidViewModel(applicati
                 val read = withContext(Dispatchers.IO) { api.readAqua(token, row, owner, explicit) }
                 if (!stillSelected()) return@launch
                 if (explicit) {
-                    // The sync includes bounded history. Never issue a second history sync.
+                    // A receipt alone does not establish that AWS saved the observation.
                     accountsAt = 0
                     calendarEpoch++
                     tradingCalendar = null
                     calendarDay = null
                     val generation = ++rosterGeneration
                     val refreshed = api.brokerAccounts(token, includeInactive = true)
-                    if (!stillSelected() || generation != rosterGeneration) return@launch
+                    if (!stillSelected()) return@launch
+                    if (generation != rosterGeneration) throw AquaReadRejected("account list changed during synchronization")
                     brokers = refreshed
                     accountsAt = elapsed()
-                    aquaMessages[key] = "Account updated. Verify the current selection."
+                    if (resolveSelection(refreshed, key)?.matchesReceipt(row, read.observed) != true)
+                        throw AquaReadRejected("saved observation differs from broker response. Refresh the account list")
                 }
-                val current = resolveSelection(brokers.orEmpty(), key) ?: return@launch
-                if (customer?.userId != owner || !ChaseAccessPolicy.brokerRoom(customer) ||
-                    !read.current(current, owner, Instant.now())) return@launch
+                val current = resolveSelection(brokers.orEmpty(), key)
+                if (customer?.userId != owner || !ChaseAccessPolicy.brokerRoom(customer)) return@launch
+                if (current == null || !read.current(current, owner, Instant.now()))
+                    throw AquaReadRejected("account identity or freshness changed")
                 aquaReads.keys.toList().forEach { old ->
                     if (aquaReads[old]?.observed?.plusSeconds(120)?.isAfter(Instant.now()) != true) aquaReads.remove(old)
                 }
                 if (aquaReads.size >= 8) aquaReads.clear()
                 aquaReads[key] = read
-                aquaMessages[key] = if (explicit) "Account synchronized." else "Read-only broker snapshot received."
+                aquaMessages[key] = if (explicit) "Account synchronized." else "Live read only. Use Sync to save this observation across devices."
                 metric("aqua_verified", start)
                 success = true
             } catch (ex: CancellationException) { throw ex }
@@ -1205,6 +1262,17 @@ private fun ChaseScreen(context: Context, model: ChaseModel = viewModel()) {
         }
     }
     val lifecycle = (context as ComponentActivity).lifecycle
+    // A pending transaction can finish while Android has suspended or killed the app.
+    LaunchedEffect(lifecycle, model.customer?.userId) {
+        if (BuildConfig.PLAY_PURCHASES_ENABLED && model.hasSession) {
+            lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                delay(1500)
+                snapshotFlow { model.busy }.first { !it }
+                model.resumeStoreIfNeeded()
+                kotlinx.coroutines.awaitCancellation()
+            }
+        }
+    }
     LaunchedEffect(destination, model.runtimeEntered, model.marketSymbol, model.selectedHomeSymbol) {
         if (model.runtimeEntered && destination == ChaseDestination.HOME && model.marketSymbol == null) {
             lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
@@ -2124,7 +2192,7 @@ private fun NewTradeEntry(model: ChaseModel) {
     val availableAccounts = accountPages(model.brokers.orEmpty(), false)
     val selectedAccount = resolveSelection(availableAccounts, journalKey)
     val officialAccount = selectedAccount?.takeIf { model.customer?.isAdmin == true && model.customer?.isBanned == false &&
-        (it.broker.contains("aqua", true) || it.broker.contains("match", true)) &&
+        RoomBroker.AQUA.matches(it.broker) &&
         it.connectionMode == "official_trader_api" && it.connectionId != null }
     val entryNumber = entry.toDoubleOrNull()?.takeIf { it.isFinite() && it > 0 }
     val quantityNumber = quantity.toDoubleOrNull()?.takeIf { it.isFinite() && it > 0 }

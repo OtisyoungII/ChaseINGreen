@@ -31,8 +31,8 @@ android {
         applicationId = "com.otisexecutionsystems.chaseingreen"
         minSdk = 26
         targetSdk = 36
-        versionCode = 15
-        versionName = "0.15.0-internal"
+        versionCode = 16
+        versionName = "0.16.0-internal"
         manifestPlaceholders["auth0Domain"] = authDomain
         manifestPlaceholders["auth0Scheme"] = applicationId!!
         mapOf("AUTH_DOMAIN" to authDomain, "AUTH_CLIENT" to authClient,
@@ -81,6 +81,7 @@ dependencies {
     implementation(platform("androidx.compose:compose-bom:2025.05.01"))
     implementation("androidx.compose.material3:material3")
     implementation("com.auth0.android:auth0:4.3.1")
+    implementation("com.google.crypto.tink:tink-android:1.24.0")
     implementation("com.android.billingclient:billing-ktx:8.3.0")
     testImplementation("junit:junit:4.13.2")
 }

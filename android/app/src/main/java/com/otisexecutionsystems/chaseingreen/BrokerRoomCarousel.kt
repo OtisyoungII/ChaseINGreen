@@ -72,7 +72,7 @@ internal enum class RoomBroker(val title: String, val glyph: String, val scope: 
 
     fun matches(value: String): Boolean = when (this) {
         KRAKEN -> value.contains("kraken", true)
-        AQUA -> value.contains("aqua", true) || value.contains("match", true)
+        AQUA -> !value.contains("perp", true) && (value.contains("aqua", true) || value.contains("match", true))
         IBKR -> value.contains("ibkr", true) || value.contains("interactive", true)
         ROBINHOOD -> value.contains("robinhood", true)
     }

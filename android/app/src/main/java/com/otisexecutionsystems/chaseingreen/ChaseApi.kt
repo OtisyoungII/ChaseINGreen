@@ -25,7 +25,7 @@ internal fun retryDelayMs(value: String?, now: java.time.Instant = java.time.Ins
     }.getOrDefault(0L)
 }
 
-internal fun aquaPath(sync: Boolean) = if (sync) "/match-trader/positions/sync" else "/match-trader/positions"
+internal fun aquaPath(sync: Boolean) = if (sync) "/match-trader/accounts/sync" else "/match-trader/positions"
 
 internal class ApiStatus(val code: Int, val retryMs: Long = 0L) : IllegalStateException("ChaseINGreen API returned HTTP $code")
 
@@ -56,7 +56,7 @@ internal class ChaseApi {
             "/crypto-brokers/robinhood/connections" -> "robinhood_connections"
             "/ibkr/enrollment/connections" -> "ibkr_connections"
             "/match-trader/positions" -> "aqua_snapshot"
-            "/match-trader/positions/sync" -> "aqua_sync"
+            "/match-trader/accounts/sync" -> "aqua_sync"
             "/match-trader/instruments" -> "aqua_instruments"
             "/crypto-brokers/kraken/sync" -> "kraken_snapshot"
             "/trading-calendar" -> "calendar"
@@ -66,6 +66,7 @@ internal class ChaseApi {
         var status = 0
         try {
             connection.instanceFollowRedirects = false
+            connection.useCaches = false
             connection.requestMethod = method
             connection.connectTimeout = 10_000
             connection.readTimeout = when {
@@ -101,7 +102,10 @@ internal class ChaseApi {
 
     suspend fun me(token: String): Customer {
         val json = JSONObject(get("/me", token))
-        return Customer(json.text("user_id"), json.text("email"), json.optString("plan", "free"),
+        val subject = json.text("user_id") ?: throw Unauthorized()
+        val claims = JSONObject(String(Base64.decode(token.split('.')[1], Base64.URL_SAFE or Base64.NO_WRAP)))
+        if (subject.isBlank() || claims.optString("sub") != subject || !tokenAudienceMatches(token)) throw Unauthorized()
+        return Customer(subject, json.text("email"), json.optString("plan", "free"),
             json.optBoolean("is_gold"), json.optBoolean("is_banned"), json.optBoolean("is_admin"),
             json.optBoolean("is_secret"))
     }
@@ -181,20 +185,25 @@ internal class ChaseApi {
         JSONObject(request("/me/google-play-subscription/context", token, "GET"))
             .getString("obfuscated_account_id")
 
-    suspend fun syncPlayPurchase(token: String, purchaseToken: String): Boolean {
+    suspend fun syncPlayPurchase(token: String, purchaseToken: String): PlayVerification {
+        require(purchaseToken.isNotBlank())
         val body = JSONObject().put("purchase_token", purchaseToken).toString()
-        return JSONObject(request("/me/google-play-subscription/sync", token, "POST", body))
-            .optBoolean("success", false)
+        val result = JSONObject(request("/me/google-play-subscription/sync", token, "POST", body))
+        val subscription = result.getJSONObject("subscription")
+        return PlayVerification(result.get("success") == true, result.get("is_gold") == true,
+            subscription.get("is_active") == true, subscription.getString("status"))
     }
 
     suspend fun deleteAccount(token: String): Boolean =
         JSONObject(request("/me", token, "DELETE")).optBoolean("account_deleted", false)
 
-    suspend fun connectionStatus(token: String, room: RoomBroker): List<String> {
+    suspend fun connectionStatus(token: String, room: RoomBroker): BrokerInventory {
         val response = JSONObject(get(room.inventoryPath, token))
         if (room == RoomBroker.KRAKEN) require(response.getBoolean("success"))
         val items = response.getJSONArray(if (room == RoomBroker.AQUA) "intakes" else "connections")
-        return List(items.length()) { index ->
+        val binding = if (room == RoomBroker.ROBINHOOD)
+            response.text("onboarding_owner")?.takeIf(::validPlayBinding) else null
+        val records = List(items.length()) { index ->
             val item = items.getJSONObject(index)
             when (room) {
                 RoomBroker.AQUA -> "••••" + item.getString("intake_id").takeLast(6) + " · " + item.getString("state")
@@ -205,6 +214,7 @@ internal class ChaseApi {
                 RoomBroker.ROBINHOOD -> safeAccountLabel(item.getString("name")) + " · " + item.getString("status")
             }
         }
+        return BrokerInventory(records, binding)
     }
 
     suspend fun connectBroker(token: String, room: RoomBroker, body: JSONObject, allowed: () -> Boolean): String {
@@ -228,7 +238,12 @@ internal class ChaseApi {
                     connection.getString("ownership_type") == body.getString("ownership_type"))
                 "Kraken · " + connection.getString("status")
             }
-            else -> error("Dedicated enrollment required")
+            RoomBroker.ROBINHOOD -> {
+                val result = JSONObject(request(room.inventoryPath, token, "POST", body.toString()))
+                require(validId(result.getString("id")) && result.get("execution_authorized") == false)
+                "Robinhood key saved · " + result.getString("status")
+            }
+            RoomBroker.IBKR -> error("Dedicated enrollment required")
         }
     }
 
@@ -312,7 +327,7 @@ internal class ChaseApi {
         (0 until array.length()).map { index ->
             val item = array.getJSONObject(index)
             val state = item.optJSONObject("broker_current_state")
-            val sync = item.text("last_successful_sync") ?: state?.text("snapshot_received_at")
+            val sync = state?.text("snapshot_received_at") ?: item.text("last_successful_sync")
             val current = freshBrokerSnapshot(sync, state?.optDoubleOrNull("snapshot_max_age_seconds"),
                 state?.optBoolean("snapshot_fresh") == true, item.optBoolean("stale"))
             val capacity = state?.optJSONObject("account_capacity")?.takeIf {
@@ -343,7 +358,8 @@ internal class ChaseApi {
                 }?.toInt(), item.optDoubleOrNull("broker_reported_equity")?.takeIf { current },
                 item.optDoubleOrNull("buying_power"), item.text("user_id"), item.text("account_number"),
                 state?.text("snapshot_received_at"), state?.limits(), item.text("workspace_state"),
-                item.text("verified_identity_key"))
+                item.text("verified_identity_key"), state?.optDoubleOrNull("snapshot_max_age_seconds"),
+                state?.optBoolean("snapshot_fresh") == true)
         }
     }
 
@@ -651,7 +667,8 @@ internal data class BrokerAccount(val id: String, val broker: String, val name: 
     val connectionMode: String? = null, val balance: Double? = null, val cash: Double? = null, val snapshotValue: Double? = null, val pendingOrders: Int? = null,
     val reportedEquity: Double? = null, val buyingPower: Double? = null,
     val owner: String? = null, val number: String? = null, val snapshotAt: String? = null,
-    val limits: Limits? = null, val workspace: String? = null, val verifiedKey: String? = null)
+    val limits: Limits? = null, val workspace: String? = null, val verifiedKey: String? = null,
+    val maxAgeSeconds: Double? = null, val snapshotFresh: Boolean = false)
 internal data class OpenTrade(val id: String, val symbol: String, val direction: String, val quantity: Double?,
     val account: String?, val unrealizedPnl: Double?, val freshness: String?,
     val markedAt: String?, val brokerConfirmed: Boolean, val currency: String?, val provider: String,

@@ -30,6 +30,13 @@ internal fun BrokerAccount.inWorkspace(): Boolean = id.isNotBlank() && isActive 
         excluded.containsMatchIn(it.lowercase()) || it.lowercase().replace('_', ' ') == "not connected"
     }
 
+// Apple BrokerReadback at 19ffa82. A direct read cannot prove durable synchronization.
+internal fun BrokerAccount.matchesReceipt(original: BrokerAccount, observed: java.time.Instant,
+                                         now: java.time.Instant = java.time.Instant.now()): Boolean =
+    key() == original.key() && validId(connectionId) && !owner.isNullOrBlank() && owner == original.owner &&
+        !currency.isNullOrBlank() && currency == original.currency && inWorkspace() &&
+        instantOf(snapshotAt) == observed && freshBrokerSnapshot(snapshotAt, maxAgeSeconds, snapshotFresh, stale, now)
+
 internal data class KrakenReceipt(val captured: java.time.Instant, val historyComplete: Boolean, val valued: Boolean)
 internal fun BrokerAccount.krakenEligible(subject: String?) =
     !subject.isNullOrBlank() && owner == subject && broker == "kraken" && inWorkspace() &&
@@ -65,7 +72,7 @@ internal fun filterRoom(rows: List<BrokerAccount>, filter: RoomFilter): List<Bro
 internal fun resolveSelection(rows: List<BrokerAccount>, key: AccountKey?) =
     key?.let { chosen -> rows.singleOrNull { it.key() == chosen } }
 
-internal fun BrokerAccount.isFunded() = broker.contains("aqua", true) ||
+internal fun BrokerAccount.isFunded() = (RoomBroker.AQUA.matches(broker) && broker.contains("aqua", true)) ||
     accountType.equals("prop_firm", true) || broker.contains("trade the pool", true) ||
     fundingType?.lowercase() in setOf("funded", "prop", "prop_firm", "funded_account")
 
@@ -75,7 +82,7 @@ internal fun BrokerAccount.balanceLabel(): String = when {
 }
 
 internal fun BrokerAccount.personalCash(): Double? {
-    if (isFunded() || RoomBroker.AQUA.matches(broker) || sourceMode == "manual") return null
+    if (isFunded() || broker.contains("perp", true) || RoomBroker.AQUA.matches(broker) || sourceMode == "manual") return null
     val ownership = listOfNotNull(ownershipType, accountType).map { it.lowercase() }
     if ("personal" !in ownership || ownership.any { it !in setOf("personal", "individual", "cash", "spot") }) return null
     if (fundingType != null && fundingType.lowercase() !in setOf("personal", "self_funded", "own_funds")) return null

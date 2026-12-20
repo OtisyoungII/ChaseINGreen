@@ -14,6 +14,14 @@ internal enum class StoreOutcome(val text: String) {
     AMBIGUOUS("Multiple subscriptions need verification. Contact support before buying again.")
 }
 
+internal data class PlayVerification(val success: Boolean, val gold: Boolean,
+                                     val active: Boolean, val status: String) {
+    fun delivered(owner: String, profile: Customer) =
+        success && gold && active && status in setOf("active", "test_active") &&
+            profile.userId == owner && owner.isNotBlank() && profile.isGold &&
+            !profile.isBanned && !ChaseAccessPolicy.internal(profile)
+}
+
 internal class PlayReceipt(val token: String, val account: String?)
 internal fun storeFailure(code: Int) = when (code) {
     BillingClient.BillingResponseCode.USER_CANCELED -> StoreOutcome.CANCELED
@@ -33,9 +41,13 @@ internal fun canBuyGold(profile: Customer?, contextReady: Boolean, store: StoreO
 internal class GoldBillingGateway(context: Context,
     private val outcome: (StoreOutcome) -> Unit,
     private val receipt: (PlayReceipt) -> Unit) {
-    private var closed = false
+    @Volatile private var closed = false
+    private var purchaseUpdates = 0L
     private val client = BillingClient.newBuilder(context.applicationContext)
-        .setListener { result, purchases -> finish(result, purchases.orEmpty(), false) }
+        .setListener { result, purchases ->
+            purchaseUpdates++
+            finish(result, purchases.orEmpty(), false)
+        }
         .enablePendingPurchases(PendingPurchasesParams.newBuilder().enableOneTimeProducts().build())
         .enableAutoServiceReconnection()
         .build()
@@ -95,7 +107,7 @@ internal class GoldBillingGateway(context: Context,
     }
 
     fun launch(activity: Activity, product: ProductDetails, basePlanId: String, account: String): BillingResult? {
-        if (closed || !BuildConfig.PLAY_PURCHASES_ENABLED || !client.isReady || activity.isFinishing || activity.isDestroyed) return null
+        if (closed || !validPlayBinding(account) || !BuildConfig.PLAY_PURCHASES_ENABLED || !client.isReady || activity.isFinishing || activity.isDestroyed) return null
         if (product.productId != BuildConfig.GOLD_PRODUCT_ID || basePlanId !in setOf("monthly", "yearly")) return null
         val offer = product.subscriptionOfferDetails.orEmpty()
             .singleOrNull { it.basePlanId == basePlanId && it.offerId == null } ?: return null
@@ -109,7 +121,11 @@ internal class GoldBillingGateway(context: Context,
         connect { ready ->
             if (!ready) { outcome(StoreOutcome.FAILED); return@connect }
             val params = QueryPurchasesParams.newBuilder().setProductType(BillingClient.ProductType.SUBS).build()
-            client.queryPurchasesAsync(params) { result, purchases -> finish(result, purchases, true) }
+            val update = purchaseUpdates
+            client.queryPurchasesAsync(params) { result, purchases ->
+                // A newer checkout callback supersedes an inventory query already in flight.
+                if (purchaseUpdates == update) finish(result, purchases, true)
+            }
         }
     }
 

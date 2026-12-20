@@ -17,8 +17,28 @@ class AquaEvidenceTest {
 
     @Test fun passiveAndExplicitRoutesAreSeparate() {
         assertEquals("/match-trader/positions", aquaPath(false))
-        assertEquals("/match-trader/positions/sync", aquaPath(true))
+        assertEquals("/match-trader/accounts/sync", aquaPath(true))
     }
+    @Test fun requireMatchingFreshRosterAfterSync() {
+        val saved = row.copy(snapshotAt = at.toString(), snapshotFresh = true, maxAgeSeconds = 120.0)
+        assertTrue(saved.matchesReceipt(row, at, at.plusSeconds(1)))
+        assertFalse(saved.matchesReceipt(row, at.minusSeconds(1), at))
+        assertFalse(saved.matchesReceipt(row, at, at.plusSeconds(121)))
+        assertFalse(saved.copy(stale = true).matchesReceipt(row, at, at))
+        assertFalse(saved.copy(snapshotFresh = false).matchesReceipt(row, at, at))
+        assertFalse(saved.copy(currency = "EUR").matchesReceipt(row, at, at))
+        assertFalse(saved.copy(owner = "different").matchesReceipt(row, at, at))
+        assertFalse(saved.copy(connectionId = uuid).matchesReceipt(row, at, at))
+        assertFalse(saved.copy(number = "other").matchesReceipt(row, at, at))
+    }
+
+    @Test fun perpsNeverUsesMatchTraderCredentialsOrAssumesFunding() {
+        val perps = row.copy(broker = "AquaPerps")
+        assertFalse(RoomBroker.AQUA.matches(perps.broker))
+        assertFalse(perps.aquaEligible("user"))
+        assertFalse(perps.isFunded())
+    }
+
     @Test fun respectRetryAfter() {
         assertEquals(180000L, retryDelayMs("180", at))
         assertEquals(300000L, retryDelayMs("Thu, 17 Dec 2026 15:35:00 GMT", at))
