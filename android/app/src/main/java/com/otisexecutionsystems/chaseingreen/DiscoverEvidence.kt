@@ -47,9 +47,10 @@ private fun JSONObject.summary(provider: String): VenueSummary {
 
 internal data class DiscoverBatch(val rows: List<ScanRow>, val catalogs: List<VenueSummary>, val expires: Instant)
 internal fun decodeVenues(batch: JSONObject, broad: List<ScanRow>, now: Instant): DiscoverBatch {
-    val expiry = Instant.parse(batch.getString("expires_at"))
-    val evaluated = Instant.parse(batch.getString("evaluated_at"))
-    require(evaluated <= now && evaluated < expiry)
+    val expiry = if (batch.isNull("expires_at")) null else Instant.parse(batch.getString("expires_at"))
+    val evaluated = if (batch.isNull("evaluated_at")) null else Instant.parse(batch.getString("evaluated_at"))
+    require(evaluated == null || (evaluated <= now && (expiry == null || evaluated < expiry)))
+    require(broad.isEmpty() || (expiry != null && evaluated != null))
     val catalogs = listOf("kraken_catalog" to "kraken", "venue_catalog" to "crypto_com").mapNotNull { (key, provider) ->
         runCatching { batch.getJSONObject(key).summary(provider) }.getOrNull()?.takeIf { it.current(now.seconds()) }
     }
@@ -72,14 +73,16 @@ internal fun decodeVenues(batch: JSONObject, broad: List<ScanRow>, now: Instant)
             ScanRow(v.word("symbol"), v.price("price"), Instant.parse(epochLabel(at)), Instant.parse(epochLabel(end)),
                 true, "informational", null, null, null, null, null,
                 (v.opt("change_pct") as? Number)?.toDouble()?.takeIf { it.isFinite() },
-                venue = "kraken", evaluated = evaluated, batchExpiry = Instant.parse(epochLabel(end)),
+                venue = "kraken", evaluated = evaluated ?: Instant.parse(epochLabel(received)), batchExpiry = Instant.parse(epochLabel(end)),
                 provider = "kraken", session = "24h", identity = id, product = "spot", asset = "CRYPTO",
                 direction = v.word("direction"), received = Instant.parse(epochLabel(received)))
         }.getOrNull()
     }
     val rows = (broad + observations).groupBy { it.identity }.values.mapNotNull { it.singleOrNull() }
     require(rows.isNotEmpty() || catalogs.isNotEmpty())
-    return DiscoverBatch(rows, catalogs, expiry)
+    // Venue-only payloads have independent deadlines. Never extend a quote to the catalog deadline.
+    val refresh = expiry ?: (rows.map { it.expires } + catalogs.map { Instant.parse(epochLabel(it.expires)) }).min()
+    return DiscoverBatch(rows, catalogs, refresh)
 }
 
 internal data class IndicativeQuote(val bid: Double, val ask: Double, val at: Double, val received: Double, val expires: Double) {

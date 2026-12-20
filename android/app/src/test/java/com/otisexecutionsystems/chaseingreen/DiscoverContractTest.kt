@@ -45,6 +45,16 @@ class DiscoverContractTest {
         assertFalse(result.catalogs.single().current(1200.0))
     }
 
+    @Test fun venueSnapshotWithoutBroadTimestampsUsesEarliestEvidenceDeadline() {
+        val data = batch().apply { remove("expires_at"); remove("evaluated_at") }
+        val result = ChaseApi().decodeMarket(data, at)
+        assertEquals(Instant.ofEpochSecond(1100), result.expires)
+        assertEquals("kraken", result.rows.single().provider)
+        data.remove("venue_observations")
+        assertEquals(Instant.ofEpochSecond(1200), ChaseApi().decodeMarket(data, at).expires)
+        rejects { ChaseApi().decodeMarket(data, Instant.ofEpochSecond(1200)) }
+    }
+
     @Test fun noBooleanFutureOrConflictingObservation() {
         for (entry in listOf(venue().put("price",true),venue().put("observed",1001),
             venue().put("expires",1000),venue().put("action","BUY"),venue().put("execution_authority",true))) {

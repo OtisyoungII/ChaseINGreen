@@ -442,6 +442,7 @@ internal class ChaseApi {
     }
 
     internal fun decodeMarket(batch: JSONObject, now: java.time.Instant): DiscoverBatch {
+        if (batch.isNull("expires_at") || batch.isNull("evaluated_at")) return decodeVenues(batch, emptyList(), now)
         val expiry = java.time.Instant.parse(batch.getString("expires_at"))
         val rows = if (batch.has("candidates")) batch.getJSONArray("candidates") else JSONArray()
         require(rows.length() <= 256)
