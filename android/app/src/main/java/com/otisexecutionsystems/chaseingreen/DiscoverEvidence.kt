@@ -145,11 +145,16 @@ internal data class AccountEvidence(val binding: DiscoverBinding, val received: 
     val holdings: Int?, val instruments: Int?, val quotes: Map<String, IndicativeQuote>, val contracts: Map<String, Double>) {
     fun current(now: Double) = validWindow(received, received, expires, now, 60)
 }
+internal class IncompleteAccountSnapshot : IllegalStateException()
+
 internal fun decodeAccount(data: JSONObject, binding: DiscoverBinding, now: Double): AccountEvidence {
     val key = binding.key
     require(data.get("account_id") == key.id && data.get("connection_id") == key.connection &&
-        data.get("provider") == key.broker && data.get("available") == true &&
+        data.get("provider") == key.broker &&
         data.get("execution_eligible") == false && data.get("execution_authority") == false && data.get("action") == "NO_TRADE")
+    if (data.opt("available") == false && data.opt("reason") == "stale_or_incomplete")
+        throw IncompleteAccountSnapshot()
+    require(data.get("available") == true)
     val received = data.time("received_at")
     val expires = data.time("expires")
     require(validWindow(received, received, expires, now, 60))

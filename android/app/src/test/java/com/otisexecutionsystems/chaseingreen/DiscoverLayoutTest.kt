@@ -35,6 +35,48 @@ class DiscoverLayoutTest {
         (field.get(model) as MutableState<Any?>).value = value
     }
 
+    @Test fun pageTransitionKeepsControlsInPlaceAndExpiresOldQuotes() {
+        val source = VenueSummary("crypto_com", 101, 990.0, 1290.0, 1)
+        val next = kotlinx.coroutines.CompletableDeferred<InstrumentPage>()
+        val clock = androidx.compose.runtime.mutableStateOf(1000.0)
+        val row = DiscoverInstrument("FIRST", "spot", IndicativeQuote(1.0,2.0,995.0,997.0,1010.0), "")
+        val first = InstrumentPage(source, 0, 997.0,
+            listOf(row) + List(99) { DiscoverInstrument("N$it", "spot", null, "Catalog only") })
+        compose.setContent {
+            Column {
+                CatalogPages("fixture", source, clock.value, "", { offset, previous ->
+                    if (offset == 0) first else {
+                        check(previous === first && offset == 100)
+                        next.await()
+                    }
+                }) { throw it }
+            }
+        }
+        compose.onNodeWithText("101 instruments", substring = true).performClick()
+        val button = compose.onNodeWithText("Next page")
+        val position = button.fetchSemanticsNode().boundsInRoot
+        button.performClick()
+        compose.onNodeWithText("Reading instruments…").assertExists()
+        button.assertIsNotEnabled()
+        check(position == button.fetchSemanticsNode().boundsInRoot)
+        compose.onNodeWithText("Reference bid", substring = true).assertExists()
+        compose.runOnIdle { clock.value = 1011.0 }
+        compose.onNodeWithText("Quote expired").assertExists()
+        compose.onNodeWithText("Reference bid", substring = true).assertDoesNotExist()
+        next.complete(InstrumentPage(source,100,997.0,listOf(row.copy(native = "LAST"))))
+        compose.onNodeWithText("Instruments 101–101 of 101").assertExists()
+        compose.onNodeWithText("FIRST", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("Previous page").performClick()
+        compose.onNodeWithText("Instruments 1–100 of 101").assertExists()
+    }
+
+    @Test fun accountErrorsStayWithinSelectedAccount() {
+        check(accountCoverageFailure(IncompleteAccountSnapshot()).contains("stale or incomplete"))
+        check(accountCoverageFailure(IllegalArgumentException()) == "Current account coverage unavailable.")
+        check(accountCoverageFailure(ApiStatus(503)) == "Current account coverage unavailable.")
+        check(accountCoverageFailure(Unauthorized()).contains("Sign in"))
+    }
+
     private lateinit var host: View
 
     private fun render(gold: Boolean, internal: Boolean = false, banned: Boolean = false) {

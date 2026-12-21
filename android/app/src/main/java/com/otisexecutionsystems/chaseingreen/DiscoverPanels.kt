@@ -23,6 +23,14 @@ internal fun discoverFailure(error: Exception) = when (error) {
     else -> "Evidence changed or could not be verified. Refresh markets."
 }
 
+internal fun accountCoverageFailure(error: Exception) = when {
+    error is IncompleteAccountSnapshot -> "The selected account snapshot is stale or incomplete."
+    error is ApiStatus && error.code == 503 -> "Current account coverage unavailable."
+    error is ApiStatus || error is Unauthorized || error is AccessDenied || error is java.io.IOException ->
+        discoverFailure(error)
+    else -> "Current account coverage unavailable."
+}
+
 @Composable
 internal fun DiscoverPicker(label: String, value: String, options: List<String>, select: (String) -> Unit) {
     var open by remember { mutableStateOf(false) }
@@ -50,7 +58,7 @@ internal fun SelectedDiscoverAccount(model: ChaseModel, binding: DiscoverBinding
         try { value = model.readSelected(binding) }
         catch (cancel: CancellationException) { throw cancel }
         catch (ex: Exception) {
-            error = discoverFailure(ex)
+            error = accountCoverageFailure(ex)
             model.discoveryDenied(binding.owner, ex)
         }
     }
@@ -78,29 +86,37 @@ internal fun SelectedDiscoverAccount(model: ChaseModel, binding: DiscoverBinding
 
 @Composable
 internal fun DiscoverCatalog(model: ChaseModel, owner: String, source: VenueSummary, now: Double, query: String) {
+    CatalogPages(owner, source, now, query, { offset, previous ->
+        model.discoverPage(owner, source, offset, previous)
+    }) { model.discoveryDenied(owner, it) }
+}
+
+@Composable
+internal fun CatalogPages(owner: String, source: VenueSummary, now: Double, query: String,
+    read: suspend (Int, InstrumentPage?) -> InstrumentPage, onFailure: (Exception) -> Unit) {
     val name = marketSource(source.provider)
     if (!source.current(now)) {
         Text("$name catalog expired. Refresh markets.")
         return
     }
     var offset by remember(owner, source) { mutableIntStateOf(-1) }
-    var previous by remember(owner, source) { mutableStateOf<InstrumentPage?>(null) }
     var page by remember(owner, source) { mutableStateOf<InstrumentPage?>(null) }
     var error by remember(owner, source) { mutableStateOf<String?>(null) }
     fun move(to: Int) {
-        previous = if (to < 0) null else page
-        page = null
+        // Retain the displayed page and its own deadlines while loading. Collapsing it
+        // during a request forces LazyColumn to move the controls under the user's finger.
+        if (to < 0) page = null
         error = null
         offset = to
     }
     LaunchedEffect(owner, source, offset) {
         if (offset >= 0) try {
-            page = model.discoverPage(owner, source, offset, previous)
-            previous = null
+            page = read(offset, page)
         } catch (cancel: CancellationException) { throw cancel }
         catch (ex: Exception) {
+            page = null
             error = discoverFailure(ex)
-            model.discoveryDenied(owner, ex)
+            onFailure(ex)
         }
     }
     TextButton(onClick = { move(if (offset < 0) 0 else -1) }) {
@@ -115,15 +131,17 @@ internal fun DiscoverCatalog(model: ChaseModel, owner: String, source: VenueSumm
         if (error != null && offset > 0) TextButton(onClick = { move(0) }) { Text("Restart from first page") }
         return
     }
+    val pending = result.offset != offset
     result.received?.let { Text("Quotes received " + epochLabel(it), fontSize = 12.sp) }
     val matches = remember(result, query) { result.rows.filter { it.native.contains(query.trim(), true) } }
     var index by remember(result, query) { mutableIntStateOf(0) }
     Row(Modifier.horizontalScroll(rememberScrollState())) {
-        TextButton(enabled = offset > 0, onClick = { move(offset - DISCOVER_PAGE_SIZE) }) { Text("Previous page") }
-        TextButton(enabled = offset + result.rows.size < source.count,
+        TextButton(enabled = !pending && offset > 0, onClick = { move(offset - DISCOVER_PAGE_SIZE) }) { Text("Previous page") }
+        TextButton(enabled = !pending && offset + result.rows.size < source.count,
             onClick = { move(offset + result.rows.size) }) { Text("Next page") }
     }
-    Text("Instruments " + (offset + 1) + "–" + (offset + result.rows.size) + " of " + source.count)
+    Text(if (pending) "Reading instruments…" else
+        "Instruments " + (result.offset + 1) + "–" + (result.offset + result.rows.size) + " of " + source.count)
     if (matches.isEmpty()) Text("No matches on this page")
     matches.drop(index).take(8).forEach { item ->
         val q = item.quote
@@ -138,7 +156,7 @@ internal fun DiscoverCatalog(model: ChaseModel, owner: String, source: VenueSumm
         }
     }
     if (matches.size > 8) Row {
-        TextButton(enabled = index > 0, onClick = { index -= 8 }) { Text("Earlier") }
-        TextButton(enabled = index + 8 < matches.size, onClick = { index += 8 }) { Text("More instruments") }
+        TextButton(enabled = !pending && index > 0, onClick = { index -= 8 }) { Text("Earlier") }
+        TextButton(enabled = !pending && index + 8 < matches.size, onClick = { index += 8 }) { Text("More instruments") }
     }
 }
