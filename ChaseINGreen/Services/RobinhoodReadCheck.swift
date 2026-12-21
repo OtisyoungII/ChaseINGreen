@@ -11,7 +11,8 @@ enum RobinhoodReadCheck {
     // the existing ReleaseHealth allowlist. Unknown failures have no status code.
     enum Check: Int {
         case session, access, roster, admission, refresh, receipt, power, holdings, orders,
-             market, quotes, feeTier, operations
+             market, quotes, feeTier, operations, hasAccount, hasActiveAccount, uniqueActiveAccount,
+             hasConnection, uniqueConnection, savedAccount, currentSavedAccount, authentication, transport, decoding
     }
 
     static func report(_ check: Check, _ passed: Bool, ms: Int64? = nil, error: Error? = nil) {
@@ -42,6 +43,12 @@ enum RobinhoodReadCheck {
                 return
             }
             report(.access, true)
+            if profile.isAdmin && session.isCurrentSession(generation) {
+                do {
+                    _ = try await api.fetchAdminOperations(accessToken: token)
+                    report(.operations, true)
+                } catch { report(.operations, false, error: error) }
+            }
             stage = .roster
             let roster = try await coordinator.brokerAccounts(accessToken: token, force: true)
             let accounts = roster.filter { $0.isRobinhoodCrypto && $0.isActive && $0.normalizedParticipationState == "active" }
@@ -49,6 +56,27 @@ enum RobinhoodReadCheck {
                   let raw = account.brokerConnectionId, let connection = UUID(uuidString: raw),
                   session.isCurrentSession(generation), !Task.isCancelled else {
                 report(.roster, false)
+                report(.hasAccount, roster.contains { $0.isRobinhoodCrypto })
+                report(.hasActiveAccount, !accounts.isEmpty)
+                report(.uniqueActiveAccount, accounts.count == 1)
+                stage = .hasConnection
+                let data = try await api.sendRequest(path: "/crypto-brokers/robinhood/connections", method: "GET",
+                    accessToken: token, label: "Robinhood saved connections", expectedAuthGeneration: generation)
+                let list = try JSONDecoder().decode(RHConnections.self, from: data).connections
+                report(.hasConnection, !list.isEmpty)
+                report(.uniqueConnection, list.count == 1)
+                guard list.count == 1, let cid = list.first?.id, UUID(uuidString: cid) != nil else { return }
+                stage = .savedAccount
+                let retained = try await api.sendRequest(path: "/crypto-brokers/robinhood/connections/\(cid)/truth",
+                    method: "GET", accessToken: token, label: "Robinhood retained evidence", expectedAuthGeneration: generation)
+                let truth = try JSONDecoder().decode(RHTruth.self, from: retained)
+                let matches = truth.accounts.filter {
+                    let id = $0.snapshot.account.identity
+                    return id.connection_id == cid && truth.connection.id == cid && id.provider == "robinhood" &&
+                        id.broker == "robinhood" && APIRefreshKey.ownerScope(accessToken: id.owner) == APIRefreshKey.ownerScope(accessToken: token)
+                }
+                report(.savedAccount, !matches.isEmpty)
+                report(.currentSavedAccount, matches.contains { $0.current(truth.connection, now: Date()) })
                 return
             }
             report(.roster, true)
@@ -67,7 +95,20 @@ enum RobinhoodReadCheck {
             report(.admission, true)
             stage = .refresh
             let start = ContinuousClock.now
-            let fresh = try await api.robinhoodTruth(account, token: token, generation: generation, refresh: true)
+            let fresh: RHTruth
+            do {
+                fresh = try await api.robinhoodTruth(account, token: token, generation: generation, refresh: true)
+            } catch {
+                report(.refresh, false, error: error)
+                if case RHReadFailure.authentication = error { report(.authentication, false) }
+                if error is URLError { report(.transport, false) }
+                if error is DecodingError { report(.decoding, false) }
+                stage = .savedAccount
+                let prior = try await api.robinhoodTruth(account, token: token, generation: generation, refresh: false)
+                report(.savedAccount, account.robinhoodItem(prior) != nil)
+                report(.currentSavedAccount, account.robinhoodItem(prior)?.current(prior.connection, now: Date()) == true)
+                return
+            }
             let elapsed = start.duration(to: .now).components
             guard let item = account.robinhoodItem(fresh), let receipt = item.receipt else { throw RHReadFailure.binding }
             success = true
@@ -96,11 +137,6 @@ enum RobinhoodReadCheck {
                 report(.quotes, bound && quotes)
                 report(.feeTier, bound && market.intelligence?.feeRatio != nil)
             } catch { report(.market, false, error: error) }
-            if profile.isAdmin && session.isCurrentSession(generation) {
-                stage = .operations
-                _ = try await api.fetchAdminOperations(accessToken: token)
-                report(.operations, true)
-            }
         } catch {
             report(stage, false, error: error)
         }

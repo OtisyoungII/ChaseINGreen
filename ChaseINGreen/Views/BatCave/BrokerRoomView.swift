@@ -319,6 +319,11 @@ struct BrokerRoomView: View {
         let list = brokerAccounts(item)
         if list.isEmpty && loaded {
             Text("No current accounts in this group. Check your connection below.").font(.callout)
+            if item == .robinhood {
+                NavigationLink("Check saved Robinhood Crypto connections") {
+                    RobinhoodConnectionView(accessToken: accessToken)
+                }
+            }
         }
         if !list.isEmpty {
             Picker("Account", selection: Binding<UUID?>(get: { selectedAccounts[item.rawValue] }, set: { chooseAccount($0, for: item) })) {
@@ -802,6 +807,19 @@ struct BrokerRoomView: View {
         } catch {
             guard !Task.isCancelled, session.isCurrentSession(generation), selectedAccounts[provider] == account.id else { return }
             if provider == "robinhood" {
+                // A cooldown may follow a successful read on another device.
+                // Recheck saved truth once, without retrying the provider POST.
+                if (error as NSError).domain == "APIService", (error as NSError).code == 429,
+                   let saved = try? await APIService.shared.robinhoodTruth(account, token: accessToken,
+                       generation: generation, refresh: false),
+                   !Task.isCancelled, session.isCurrentSession(generation), permitted,
+                   selectedAccounts[provider] == account.id,
+                   account.robinhoodItem(saved)?.current(saved.connection, now: Date()) == true {
+                    robinhoodRefresh = saved
+                    robinhoodFailure[account.id] = nil
+                    syncMessages[account.id] = "Read cooldown active. Showing a verified saved observation."
+                    return
+                }
                 robinhoodFailure[account.id] = RHReadFailure.message(error)
                 syncMessages[account.id] = nil
                 return
