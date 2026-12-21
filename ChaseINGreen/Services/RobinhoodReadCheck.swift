@@ -134,7 +134,12 @@ enum RobinhoodReadCheck {
                 let bound = market.matches(account: account.id, connection: connection, receipt: receipt, now: now)
                 let quotes = market.marketData?.contains { $0.fresh(at: now.timeIntervalSince1970, receipt: receipt.timeIntervalSince1970) } == true
                 report(.market, bound)
-                report(.quotes, bound && quotes)
+                let direct = fresh.book(for: item, now: now)
+                let readback = saved.book(for: check, now: now)
+                let sameBook = !direct.isEmpty && direct.count == readback.count && zip(direct, readback).allSatisfy {
+                    $0.native == $1.native && $0.bid == $1.bid && $0.ask == $1.ask && $0.observed == $1.observed
+                }
+                report(.quotes, (bound && quotes) || sameBook)
                 report(.feeTier, bound && market.intelligence?.feeRatio != nil)
             } catch { report(.market, false, error: error) }
         } catch {

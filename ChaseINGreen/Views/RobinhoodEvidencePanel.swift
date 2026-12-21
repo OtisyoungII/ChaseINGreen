@@ -22,7 +22,7 @@ struct RobinhoodEvidencePanel: View {
                     let blocked = refreshFailure != nil || failure != nil
                     RHAccountSummary(item: item, connection: truth.connection, now: tick.date, blocked: blocked)
                     if !blocked && item.current(truth.connection, now: tick.date) {
-                        marketSummary(item, now: tick.date)
+                        marketSummary(item, truth: truth, now: tick.date)
                     }
                 }
             } else if failure == nil && refreshFailure == nil {
@@ -68,7 +68,7 @@ struct RobinhoodEvidencePanel: View {
         }
     }
 
-    @ViewBuilder private func marketSummary(_ item: RHAccountTruth, now: Date) -> some View {
+    @ViewBuilder private func marketSummary(_ item: RHAccountTruth, truth: RHTruth, now: Date) -> some View {
         if let market, let stamp = item.receipt, let cid = UUID(uuidString: account.brokerConnectionId ?? ""),
            market.matches(account: account.id, connection: cid, receipt: stamp, now: now) {
             if let profile = market.intelligence {
@@ -87,17 +87,25 @@ struct RobinhoodEvidencePanel: View {
                     }
                 }
             } else { Text("Account eligibility and fee tier unavailable.") }
-            let quotes = (market.marketData ?? []).filter { $0.fresh(at: now.timeIntervalSince1970, receipt: stamp.timeIntervalSince1970) }
-            if quotes.isEmpty { Text("No current bid/ask. Sync to update.").foregroundStyle(.orange) }
-            ForEach(quotes, id: \.native) { quote in
-                Text(verbatim: "\(quote.native) · bid $\(quote.bid) · ask $\(quote.ask) · \(Int(now.timeIntervalSince1970 - quote.observed))s ago")
-                    .monospacedDigit()
-            }
-            Text("Indicative prices expire after 15 seconds. Review a specific quantity for the broker estimate and fees.")
         } else {
-            Text("Quotes, eligibility and fee tier unavailable. " + (marketFailure ?? "Sync to check current terms."))
+            Text("Eligibility and fee tier unavailable. " + (marketFailure ?? "Sync to check current terms."))
         }
+        let quotes = currentBook(item, truth: truth, now: now)
+        if quotes.isEmpty { Text("No current bid/ask. Sync to update.").foregroundStyle(.orange) }
+        ForEach(quotes, id: \.native) { quote in
+            Text(verbatim: "\(quote.native) · bid $\(quote.bid) · ask $\(quote.ask) · received \(Int(now.timeIntervalSince1970 - quote.observed))s ago")
+                .monospacedDigit()
+        }
+        Text("Indicative prices expire after 15 seconds. Review a specific quantity for the broker estimate and fees.")
         Text("Buying power is the crypto funding ceiling. No separate spending approval or execution authority is implied.").font(.caption)
+    }
+    private func currentBook(_ item: RHAccountTruth, truth: RHTruth, now: Date) -> [RHMarket] {
+        if let market, let stamp = item.receipt, let cid = UUID(uuidString: account.brokerConnectionId ?? ""),
+           market.matches(account: account.id, connection: cid, receipt: stamp, now: now),
+           let rows = market.marketData {
+            return rows.filter { $0.fresh(at: now.timeIntervalSince1970, receipt: stamp.timeIntervalSince1970) }
+        }
+        return truth.book(for: item, now: now)
     }
 }
 

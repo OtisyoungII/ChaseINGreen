@@ -2,17 +2,62 @@ import Foundation
 
 struct RHConnection: Decodable, Identifiable { let id: String; let name: String; let status: String; let last_sync_at: String? }
 struct RHConnections: Decodable { let connections: [RHConnection]; let onboarding_owner: String? }
-struct RHTruth: Decodable { let connection: RHConnection; let accounts: [RHAccountTruth] }
+struct RHTruth: Decodable {
+    let connection: RHConnection
+    let accounts: [RHAccountTruth]
+    let diagnostics: Diagnostics?
+    enum CodingKeys: CodingKey { case connection, accounts, diagnostics }
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        connection = try values.decode(RHConnection.self, forKey: .connection)
+        accounts = try values.decode([RHAccountTruth].self, forKey: .accounts)
+        diagnostics = try? values.decode(Diagnostics.self, forKey: .diagnostics)
+    }
+    struct Diagnostics: Decodable {
+        let requests: [Request]?
+        let stage: String?
+        struct Request: Decodable {
+            let endpoint_category, category, response_received_at: String?
+            let provider_http_status: Int?
+        }
+    }
+
+    // Older market projections omit V2 bid/ask. Use only the actual response
+    // receipt for the same completed refresh. Never use account time as quote time.
+    func book(for item: RHAccountTruth, now: Date) -> [RHMarket] {
+        guard item.current(connection, now: now), let receipt = item.receipt,
+              item.endpoint_health?.quotes == "HEALTHY", item.endpoint_health?.products == "HEALTHY",
+              diagnostics?.stage == "COMPLETE", let requests = diagnostics?.requests,
+              let quotes = item.quotes, quotes.count <= 20, let pairs = item.pairs else { return [] }
+        let reads = requests.filter { $0.endpoint_category == "marketdata/best_bid_ask" }
+        guard reads.count == 1, let read = reads.first, read.category == "SUCCESS", read.provider_http_status == 200,
+              let raw = read.response_received_at, let stamp = RobinhoodTradeProposal.date(raw),
+              stamp <= receipt, (0..<15).contains(now.timeIntervalSince(stamp)) else { return [] }
+        return quotes.compactMap { q in
+            guard q.symbol.hasSuffix("-USD"), quotes.filter({ $0.symbol == q.symbol }).count == 1,
+                  pairs.filter({ $0.symbol == q.symbol && $0.is_api_tradable == true }).count == 1,
+                  q.bid.value > 0, q.bid.value < q.ask.value else { return nil }
+            return RHMarket(native: q.symbol, bid: q.bid.value, ask: q.ask.value,
+                observed: stamp.timeIntervalSince1970, expires: stamp.timeIntervalSince1970 + 15, executable: false)
+        }
+    }
+}
+struct RHBook: Decodable {
+    let symbol: String
+    let bid, ask: RHDecimal
+}
 struct RHAccountTruth: Decodable {
     let snapshot: RHSnapshot
     let pairs: [RHRetainedPair]?
     let observed_at: String?
     let endpoint_health: Health?
-    struct Health: Decodable { let authentication, accounts: String?; let holdings, orders: [String:String]? }
-    enum CodingKeys: String, CodingKey { case snapshot, pairs, observed_at, endpoint_health }
+    let quotes: [RHBook]?
+    struct Health: Decodable { let authentication, accounts, quotes, products: String?; let holdings, orders: [String:String]? }
+    enum CodingKeys: String, CodingKey { case snapshot, pairs, observed_at, endpoint_health, quotes }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         snapshot = try c.decode(RHSnapshot.self, forKey: .snapshot)
+        quotes = try? c.decode([RHBook].self, forKey: .quotes)
         pairs = try? c.decode([RHRetainedPair].self, forKey: .pairs)
         observed_at = try? c.decode(String.self, forKey: .observed_at)
         endpoint_health = try? c.decode(Health.self, forKey: .endpoint_health)

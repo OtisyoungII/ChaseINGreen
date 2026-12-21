@@ -6,7 +6,7 @@ final class RobinhoodEvidenceTests: XCTestCase {
     let stamp = "2026-12-21T14:00:00.123456"
     func truth(states: [String] = [], complete: Bool = true, power: Double? = nil,
                status: String = "CONNECTED", sync: String? = nil, quantities: [Double] = [],
-               duplicate: Bool = false) throws -> RHTruth {
+               duplicate: Bool = false, quoteTime: String? = nil) throws -> RHTruth {
         let id = ["owner":"test","broker":"robinhood","provider":"robinhood","connection_id":cid.uuidString,
                   "canonical_account_id":aid.uuidString,"native_account_id":"A","currency":"USD"]
         var account: [String:Any] = ["identity":id,"freshness":"FRESH","status":"OBSERVED","source":"robinhood_crypto_v2",
@@ -17,8 +17,16 @@ final class RobinhoodEvidenceTests: XCTestCase {
         let positions: [[String:Any]] = quantities.map { ["identity":id,"quantity":$0] }
         let snapshot: [String:Any] = ["account":account,"positions":positions,"orders":orders,
                                       "positions_complete":complete,"orders_complete":complete]
-        let root: [String:Any] = ["connection":["id":cid.uuidString,"name":"Test","status":status,"last_sync_at":sync ?? stamp],
-            "accounts":[["snapshot":snapshot,"observed_at":stamp+"+00:00"]]]
+        var row: [String:Any] = ["snapshot":snapshot,"observed_at":stamp+"+00:00"]
+        row["pairs"] = [["symbol":"BTC-USD","is_api_tradable":true]]
+        row["quotes"] = [["symbol":"BTC-USD","bid":"90.02","ask":"91.03"]]
+        row["endpoint_health"] = ["products":"HEALTHY","quotes":"HEALTHY"]
+        var root: [String:Any] = ["connection":["id":cid.uuidString,"name":"Test","status":status,"last_sync_at":sync ?? stamp],
+            "accounts":[row]]
+        if let quoteTime {
+            root["diagnostics"] = ["stage":"COMPLETE","requests":[["endpoint_category":"marketdata/best_bid_ask",
+                "category":"SUCCESS","provider_http_status":200,"response_received_at":quoteTime]]]
+        }
         return try JSONDecoder().decode(RHTruth.self, from: JSONSerialization.data(withJSONObject:root))
     }
     func testAccountScope() throws {
@@ -65,6 +73,17 @@ final class RobinhoodEvidenceTests: XCTestCase {
         XCTAssertEqual(RobinhoodTradeProposal.netEstimate(side:"SELL",notional:"10",fee:"0.05"),9.95)
         XCTAssertNil(RobinhoodTradeProposal.netEstimate(side:"SELL",notional:"10",fee:"0x"))
     }
+    func testQuoteRequiresItsOwnReceipt() throws {
+        let response = try truth(quoteTime:"2026-12-21T13:59:56Z")
+        let row = response.accounts[0]
+        let now = try XCTUnwrap(row.receipt)
+        XCTAssertEqual(response.book(for:row, now:now).first?.bid,90.02)
+        XCTAssertEqual(response.book(for:row, now:now).first?.ask,91.03)
+        XCTAssertTrue(response.book(for:row, now:now.addingTimeInterval(11)).isEmpty)
+        XCTAssertTrue(try truth().book(for:row,now:now).isEmpty)
+        XCTAssertTrue(try truth(quoteTime:"2026-12-21T14:00:01Z").book(for:row,now:now).isEmpty)
+    }
+
     func testFailures() {
         XCTAssertTrue(RHReadFailure.message(URLError(.notConnectedToInternet)).contains("Network"))
         XCTAssertTrue(RHReadFailure.message(NSError(domain:"APIService",code:503)).contains("503"))
