@@ -106,6 +106,24 @@ internal fun DiscoverCatalog(model: ChaseModel, owner: String, source: VenueSumm
 }
 
 @Composable
+private fun CatalogControl(label: String, enabled: Boolean, click: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val focused by interaction.collectIsFocusedAsState()
+    val tint = when {
+        !enabled -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+        pressed || focused -> MaterialTheme.colorScheme.onSurface
+        else -> MaterialTheme.colorScheme.primary
+    }
+    Box(Modifier.heightIn(min = 48.dp)
+        .clickable(interactionSource = interaction, indication = null, enabled = enabled,
+            role = Role.Button, onClick = click)
+        .padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
+        Text(label, color = tint, style = MaterialTheme.typography.labelLarge)
+    }
+}
+
+@Composable
 internal fun CatalogPages(owner: String, source: VenueSummary, now: () -> Double, query: String,
     read: suspend (Int, InstrumentPage?) -> InstrumentPage, onFailure: (Exception) -> Unit) {
     val name = marketSource(source.provider)
@@ -164,9 +182,8 @@ internal fun CatalogPages(owner: String, source: VenueSummary, now: () -> Double
     val pending = result?.offset != offset
     result?.received?.let { Text("Quotes received " + epochLabel(it), fontSize = 12.sp) }
     if (result != null || source.provider == "kraken") Row(Modifier.horizontalScroll(rememberScrollState())) {
-        TextButton(enabled = !pending && offset > 0, onClick = { move(offset - DISCOVER_PAGE_SIZE) }) { Text("Previous page") }
-        TextButton(enabled = !pending && offset + DISCOVER_PAGE_SIZE < source.count,
-            onClick = { move(offset + DISCOVER_PAGE_SIZE) }) { Text("Next page") }
+        CatalogControl("Previous page", !pending && offset > 0) { move(offset - DISCOVER_PAGE_SIZE) }
+        CatalogControl("Next page", !pending && offset + DISCOVER_PAGE_SIZE < source.count) { move(offset + DISCOVER_PAGE_SIZE) }
     }
     if (result == null) {
         Text("Reading instruments…")
@@ -208,7 +225,7 @@ internal fun CatalogPages(owner: String, source: VenueSummary, now: () -> Double
         }
     }
     if (matches.size > 8) Row {
-        TextButton(enabled = !pending && index > 0, onClick = { index -= 8 }) { Text("Earlier") }
-        TextButton(enabled = !pending && index + 8 < matches.size, onClick = { index += 8 }) { Text("More instruments") }
+        CatalogControl("Earlier", !pending && index > 0) { index -= 8 }
+        CatalogControl("More instruments", !pending && index + 8 < matches.size) { index += 8 }
     }
 }
