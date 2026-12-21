@@ -9,6 +9,8 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
@@ -141,7 +143,7 @@ internal fun CatalogPages(owner: String, source: VenueSummary, now: () -> Double
     fun move(to: Int) {
         // Retain the displayed page and its own deadlines while loading. Collapsing it
         // during a request forces LazyColumn to move the controls under the user's finger.
-        if (to < 0) page = null
+        if (to < 0) page = krakenFirst
         if (offset < 0 && to == 0) page = krakenFirst
         error = null
         offset = to
@@ -160,81 +162,95 @@ internal fun CatalogPages(owner: String, source: VenueSummary, now: () -> Double
             onFailure(ex)
         }
     }
-    val openingKraken = source.provider == "kraken" && offset >= 0 && page == null && error == null
-    val label = if (openingKraken) "Kraken · Reading instruments…" else name + " · " + source.count + " instruments"
-    val toggle = { move(if (offset < 0) 0 else -1) }
-    if (source.provider == "kraken") {
-        // Keep visual feedback on the label and chevron. The first full ripple stalled
-        // the Motorola render thread even before the catalog request completed.
-        val interaction = remember { MutableInteractionSource() }
-        val pressed by interaction.collectIsPressedAsState()
-        val focused by interaction.collectIsFocusedAsState()
-        val angle by animateFloatAsState(if (offset < 0) 0f else -90f, tween(180), label = "Kraken disclosure")
-        val tint = if (pressed || focused) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.primary
-        Row(Modifier.heightIn(min = 48.dp)
-            .semantics { stateDescription = if (offset < 0) "Collapsed" else "Expanded" }
-            .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = toggle)
-            .padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(label, color = tint, style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f, fill = false))
-            Text("›", Modifier.padding(start = 5.dp).graphicsLayer { rotationZ = angle }, color = tint)
-        }
-    } else TextButton(onClick = toggle) { Text(label + if (offset < 0) " ›" else " ⌃") }
-    if (offset < 0 || openingKraken) return
-    Text("Catalog received " + epochLabel(source.received), fontSize = 12.sp)
-    source.freshAtScan?.let { Text("$it verified tickers at scan time") }
-    val result = page
-    if (result == null && error != null) {
-        Text(error.orEmpty())
-        if (offset > 0) TextButton(onClick = { move(0) }) { Text("Restart from first page") }
-        return
-    }
-    val pending = result?.offset != offset
-    result?.received?.let { Text("Quotes received " + epochLabel(it), fontSize = 12.sp) }
-    if (result != null) Row(Modifier.horizontalScroll(rememberScrollState())) {
-        CatalogControl("Previous page", !pending && offset > 0) { move(offset - DISCOVER_PAGE_SIZE) }
-        CatalogControl("Next page", !pending && offset + DISCOVER_PAGE_SIZE < source.count) { move(offset + DISCOVER_PAGE_SIZE) }
-    }
-    if (result == null) {
-        Text("Reading instruments…")
-        return
-    }
-    val matches = remember(result, query) {
-        if (query.isBlank()) result.rows else result.rows.filter { it.native.contains(query.trim(), true) }
-    }
-    var index by remember(result, query) { mutableIntStateOf(0) }
-    Text(if (pending) "Reading instruments…" else
-        "Instruments " + (result.offset + 1) + "–" + (result.offset + result.rows.size) + " of " + source.count)
-    if (matches.isEmpty()) Text("No matches on this page")
-    val visible = remember(matches, index) { matches.subList(index, minOf(index + 8, matches.size)) }
-    if (source.provider == "kraken" && visible.isNotEmpty()) {
-        // Public Kraken catalog entries have no prices or actions. Lay out the visible
-        // group as a single styled paragraph instead of measuring 16 separate nodes.
-        val primary = MaterialTheme.colorScheme.primary
-        val group = remember(visible, primary) {
-            buildAnnotatedString {
-                visible.forEachIndexed { i, item ->
-                    if (i > 0) append('\n')
-                    withStyle(SpanStyle(color = primary)) { append(item.native + " · " + item.product) }
-                    append('\n')
-                    append(item.reason)
+    Column(Modifier.fillMaxWidth()) {
+        val openingKraken = source.provider == "kraken" && offset >= 0 && page == null && error == null
+        val label = if (openingKraken) "Kraken · Reading instruments…" else name + " · " + source.count + " instruments"
+        val toggle = { move(if (offset < 0) 0 else -1) }
+        if (source.provider == "kraken") {
+            // Keep visual feedback on the label and chevron. The first full ripple stalled
+            // the Motorola render thread even before the catalog request completed.
+            val interaction = remember { MutableInteractionSource() }
+            val pressed by interaction.collectIsPressedAsState()
+            val focused by interaction.collectIsFocusedAsState()
+            val angle by animateFloatAsState(if (offset < 0) 0f else -90f, tween(180), label = "Kraken disclosure")
+            val tint = if (pressed || focused) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.primary
+            Row(Modifier.heightIn(min = 48.dp)
+                .semantics { stateDescription = if (offset < 0) "Collapsed" else "Expanded" }
+                .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = toggle)
+                .padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(label, color = tint, style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f, fill = false))
+                Text("›", Modifier.padding(start = 5.dp).graphicsLayer { rotationZ = angle }, color = tint)
+            }
+        } else TextButton(onClick = toggle) { Text(label + if (offset < 0) " ›" else " ⌃") }
+        if ((offset < 0 && page == null) || openingKraken) return@Column
+        // Keep the measured first page while collapsed. Unplaced content is neither
+        // touchable nor accessible, and is discarded with the catalog or owner.
+        val hidden = offset < 0
+        val semantics = if (hidden) Modifier.clearAndSetSemantics {} else Modifier
+        Column(semantics.layout { child, constraints ->
+            val measured = child.measure(constraints)
+            layout(measured.width, if (hidden) 0 else measured.height) {
+                if (!hidden) measured.placeRelative(0, 0)
+            }
+        }.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            val pageStart = offset.coerceAtLeast(0)
+            Text("Catalog received " + epochLabel(source.received), fontSize = 12.sp)
+            source.freshAtScan?.let { Text("$it verified tickers at scan time") }
+            val result = page
+            if (result == null && error != null) {
+                Text(error.orEmpty())
+                if (pageStart > 0) TextButton(onClick = { move(0) }) { Text("Restart from first page") }
+                return@Column
+            }
+            val pending = result?.offset != pageStart
+            result?.received?.let { Text("Quotes received " + epochLabel(it), fontSize = 12.sp) }
+            if (result != null) Row(Modifier.horizontalScroll(rememberScrollState())) {
+                CatalogControl("Previous page", !pending && pageStart > 0) { move(pageStart - DISCOVER_PAGE_SIZE) }
+                CatalogControl("Next page", !pending && pageStart + DISCOVER_PAGE_SIZE < source.count) { move(pageStart + DISCOVER_PAGE_SIZE) }
+            }
+            if (result == null) {
+                Text("Reading instruments…")
+                return@Column
+            }
+            val matches = remember(result, query) {
+                if (query.isBlank()) result.rows else result.rows.filter { it.native.contains(query.trim(), true) }
+            }
+            var index by remember(result, query) { mutableIntStateOf(0) }
+            Text(if (pending) "Reading instruments…" else
+                "Instruments " + (result.offset + 1) + "–" + (result.offset + result.rows.size) + " of " + source.count)
+            if (matches.isEmpty()) Text("No matches on this page")
+            val visible = remember(matches, index) { matches.subList(index, minOf(index + 8, matches.size)) }
+            if (source.provider == "kraken" && visible.isNotEmpty()) {
+                // Public Kraken catalog entries have no prices or actions. Lay out the visible
+                // group as a single styled paragraph instead of measuring 16 separate nodes.
+                val primary = MaterialTheme.colorScheme.primary
+                val group = remember(visible, primary) {
+                    buildAnnotatedString {
+                        visible.forEachIndexed { i, item ->
+                            if (i > 0) append('\n')
+                            withStyle(SpanStyle(color = primary)) { append(item.native + " · " + item.product) }
+                            append('\n')
+                            append(item.reason)
+                        }
+                    }
+                }
+                Text(group, lineHeight = 28.sp)
+            } else visible.forEach { item ->
+                val q = item.quote
+                Text(item.native + " · " + item.product, color = MaterialTheme.colorScheme.primary)
+                when {
+                    q == null -> Text(item.reason)
+                    !q.current(now()) -> Text("Quote expired")
+                    else -> {
+                        Text("Reference bid / ask · " + q.bid + " / " + q.ask)
+                        Text("Observed " + epochLabel(q.at) + " · expires " + epochLabel(q.expires), fontSize = 12.sp)
+                    }
                 }
             }
-        }
-        Text(group, lineHeight = 28.sp)
-    } else visible.forEach { item ->
-        val q = item.quote
-        Text(item.native + " · " + item.product, color = MaterialTheme.colorScheme.primary)
-        when {
-            q == null -> Text(item.reason)
-            !q.current(now()) -> Text("Quote expired")
-            else -> {
-                Text("Reference bid / ask · " + q.bid + " / " + q.ask)
-                Text("Observed " + epochLabel(q.at) + " · expires " + epochLabel(q.expires), fontSize = 12.sp)
+            if (matches.size > 8) Row {
+                CatalogControl("Earlier", !pending && index > 0) { index -= 8 }
+                CatalogControl("More instruments", !pending && index + 8 < matches.size) { index += 8 }
             }
         }
-    }
-    if (matches.size > 8) Row {
-        CatalogControl("Earlier", !pending && index > 0) { index -= 8 }
-        CatalogControl("More instruments", !pending && index + 8 < matches.size) { index += 8 }
     }
 }
