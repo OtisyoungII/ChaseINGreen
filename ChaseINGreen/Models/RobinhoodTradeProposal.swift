@@ -49,7 +49,7 @@ struct RobinhoodTradeProposal: Decodable, Identifiable {
     func permitsConfirmation(at now: Date) -> Bool {
         guard can_confirm, execution_authorized, blockers.isEmpty, state == "previewed",
               let expires = Self.date(expires_at) else { return false }
-        return now < expires
+        return now < expires && currentQuote(at: now)
     }
     static func date(_ value: String) -> Date? {
         let f = ISO8601DateFormatter(); f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
@@ -66,5 +66,25 @@ struct RobinhoodTradeProposal: Decodable, Identifiable {
         case "ALREADY_SUBMITTED_OR_UNRESOLVED": return "Submission already attempted. Check broker readback; never submit again."
         default: return code.replacingOccurrences(of: "_", with: " ").capitalized
         }
+    }
+}
+
+extension RobinhoodTradeProposal {
+    var netEstimate: Decimal? {
+        Self.netEstimate(side: side, notional: estimated_notional, fee: estimated_fee)
+    }
+
+    static func netEstimate(side: String, notional: String, fee: String) -> Decimal? {
+        let locale = Locale(identifier: "en_US_POSIX")
+        guard ["BUY", "SELL"].contains(side),
+              [notional, fee].allSatisfy({ $0.range(of: #"^[0-9]+(\.[0-9]+)?$"#, options: .regularExpression) != nil }),
+              let value = Decimal(string: notional, locale: locale), let cost = Decimal(string: fee, locale: locale),
+              value > 0, cost >= 0 else { return nil }
+        return side == "BUY" ? value + cost : value - cost
+    }
+
+    func currentQuote(at now: Date) -> Bool {
+        guard let stamp = Self.date(market_at), let expiry = Self.date(expires_at) else { return false }
+        return (0..<15).contains(now.timeIntervalSince(stamp)) && now < expiry
     }
 }

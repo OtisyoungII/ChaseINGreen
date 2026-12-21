@@ -1433,3 +1433,34 @@ extension APIService {
         return output
     }
 }
+
+extension BrokerAccountResponse {
+    var isRobinhoodCrypto: Bool {
+        broker.lowercased() == "robinhood" && sourceMode?.lowercased() != "manual" &&
+            !(sourceMode == nil && lastManualUpdateAt != nil)
+    }
+    func robinhoodItem(_ truth: RHTruth) -> RHAccountTruth? {
+        guard isRobinhoodCrypto, let connection = UUID(uuidString: brokerConnectionId ?? ""),
+              canonicalAccountId.map({ UUID(uuidString: $0) == id }) ?? true else { return nil }
+        return truth.selected(owner: userId, connectionID: connection, accountID: id, native: accountId)
+    }
+}
+
+extension APIService {
+    @MainActor func robinhoodTruth(_ account: BrokerAccountResponse, token: String,
+                                   generation: UInt64, refresh: Bool) async throws -> RHTruth {
+        guard account.isRobinhoodCrypto, account.isActive,
+              APIRefreshKey.ownerScope(accessToken: account.userId) == APIRefreshKey.ownerScope(accessToken: token),
+              let cid = UUID(uuidString: account.brokerConnectionId ?? "") else { throw RHReadFailure.binding }
+        let route = "/crypto-brokers/robinhood/connections/\(cid.uuidString.lowercased())/"
+        let data = try await sendRequest(path: route + (refresh ? "refresh" : "truth"),
+            method: refresh ? "POST" : "GET", accessToken: token, label: "Robinhood Crypto account",
+            timeoutInterval: 40, expectedAuthGeneration: generation)
+        try Task.checkCancellation()
+        guard AuthSessionCoordinator.shared.isCurrentSession(generation) else { throw CancellationError() }
+        let truth = try JSONDecoder().decode(RHTruth.self, from: data)
+        guard let item = account.robinhoodItem(truth) else { throw RHReadFailure.binding }
+        if refresh && !item.current(truth.connection, now: Date()) { throw RHReadFailure.stale }
+        return truth
+    }
+}

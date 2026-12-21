@@ -19,6 +19,8 @@ struct BrokerRoomView: View {
     @State private var selectedAccounts: [String: UUID] = [:]
     @State private var aquaReads: [UUID: AquaRoomRead] = [:]
     @State private var syncingAccountID: UUID?
+    @State private var robinhoodRefresh: RHTruth?
+    @State private var robinhoodFailure: [UUID: String] = [:]
     @State private var syncMessages: [UUID: String] = [:]
     @State private var error: String?
     @State private var loaded = false
@@ -153,7 +155,7 @@ struct BrokerRoomView: View {
         // Selection changes cancel only the provider view, never the shared account request.
         .task(id: "\(session.sessionGeneration):\(scenePhase):\(roomVisible):\(permitted)") {
             if loadedSessionGeneration != session.sessionGeneration {
-                accounts = []; positions = []; selectedAccounts = [:]; aquaReads = [:]; syncMessages = [:]
+                accounts = []; positions = []; selectedAccounts = [:]; aquaReads = [:]; syncMessages = [:]; robinhoodRefresh = nil; robinhoodFailure = [:]
                 groups = WorkspaceAccountGroups.read(owner: ownerScope); selectedGroup = "All groups"
                 selectedInstruments = [:]; selectedTimeframes = [:]
                 organizingAccount = nil
@@ -179,7 +181,7 @@ struct BrokerRoomView: View {
             Task { await load(force: true) }
         }
         .onChange(of: session.capabilityProfile) { _, _ in
-            if !permitted { rosterRequest = nil; lastRead = nil; accounts = []; positions = []; aquaReads = [:]; selectedAccounts = [:]; syncMessages = [:]; loaded = false; expanded = false; showingUniversal = false; showingWatchlist = false; showingMarket = false; watchSymbol = nil }
+            if !permitted { rosterRequest = nil; lastRead = nil; accounts = []; positions = []; aquaReads = [:]; selectedAccounts = [:]; syncMessages = [:]; robinhoodRefresh = nil; robinhoodFailure = [:]; loaded = false; expanded = false; showingUniversal = false; showingWatchlist = false; showingMarket = false; watchSymbol = nil }
         }
     }
 
@@ -421,6 +423,19 @@ struct BrokerRoomView: View {
         VStack(alignment: .leading, spacing: 12) {
             Text(accountName(account)).font(.title3.bold())
             if let group = groups[account.id.uuidString], !group.isEmpty { Text(group).font(.caption) }
+            if account.isRobinhoodCrypto {
+                RobinhoodEvidencePanel(account: account, token: accessToken,
+                    refresh: robinhoodRefresh.flatMap { account.robinhoodItem($0) == nil ? nil : $0 },
+                    refreshFailure: robinhoodFailure[account.id])
+                    .id("\(session.sessionGeneration)|\(account.id)|\(account.brokerConnectionId ?? "")")
+            } else {
+                standardDetails(account)
+            }
+            accountLinks(account)
+        }
+    }
+
+    @ViewBuilder private func standardDetails(_ account: BrokerAccountResponse) -> some View {
             let aqua = RoomBroker.aqua.matches(account.broker) && !manual(account)
             if aqua {
                 AquaCapacityPanel(account: account, read: aquaReads[account.id])
@@ -470,6 +485,10 @@ struct BrokerRoomView: View {
                     ForEach(Array(matching.dropFirst(3))) { position in positionRow(position) }
                 }
             }
+    }
+
+    private func accountLinks(_ account: BrokerAccountResponse) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
             NavigationLink { TradingCalendarView(accessToken: accessToken, accountKey: account.id.uuidString) }
                 label: { Label("Account journal & calendar", systemImage: "calendar") }
                 .buttonStyle(.bordered)
@@ -480,7 +499,7 @@ struct BrokerRoomView: View {
                     Text("Canonical account: \(account.id)")
                     Text("Provider account: \(account.accountId)")
                     Text("Connection: \(account.brokerConnectionId ?? "Unverified")")
-                    Text("Source: \(account.sourceMode ?? "Unresolved") · \(account.connectionStatus ?? "Unknown")")
+                    Text("Source: \(account.sourceMode ?? "Unresolved") · \(account.isRobinhoodCrypto ? "See authenticated evidence" : account.connectionStatus ?? "Unknown")")
                     Text("Observation: \(observationTime(account) ?? "Unavailable")")
                     Text("State: \(account.workspaceState ?? "Not supplied")")
                 }.font(.caption)
@@ -660,7 +679,7 @@ struct BrokerRoomView: View {
                     } label: {
                         VStack(alignment: .leading, spacing: 4) {
                             Label(accountName(account), systemImage: manual(account) ? "pencil.line" : "building.columns")
-                            Text("\(account.broker) · \(manual(account) ? "Manual · no live sync" : account.connectionStatus ?? "Connection unavailable")").font(.caption)
+                            Text("\(account.broker) · \(manual(account) ? "Manual · no live sync" : account.isRobinhoodCrypto ? "Crypto · check account evidence" : account.connectionStatus ?? "Connection unavailable")").font(.caption)
                             Text("Observed \(readable(observationTime(account)))").font(.caption).foregroundStyle(.secondary)
                         }
                     }
@@ -740,7 +759,21 @@ struct BrokerRoomView: View {
                       let stamp = AquaCapacityDisplay.instant(truth.observed_at) else { throw URLError(.badServerResponse) }
                 receipt = stamp
             case "robinhood":
-                _ = try await APIService.shared.sendRequest(path: "/crypto-brokers/robinhood/connections/\(connectionID)/refresh", method: "POST", accessToken: accessToken, label: "Selected Robinhood account sync")
+                let start = ContinuousClock.now
+                let truth = try await APIService.shared.robinhoodTruth(account, token: accessToken,
+                    generation: generation, refresh: true)
+                guard !Task.isCancelled, session.isCurrentSession(generation), permitted,
+                      selectedAccounts[provider] == account.id,
+                      accounts.contains(where: { $0.id == account.id && $0.brokerConnectionId == connectionID }) else { return }
+                robinhoodRefresh = truth
+                robinhoodFailure[account.id] = nil
+                success = true
+                let elapsed = start.duration(to: .now).components
+                let ms = elapsed.seconds * 1000 + elapsed.attoseconds / 1_000_000_000_000_000
+                syncMessages[account.id] = "Authenticated refresh returned in \(ms) ms."
+                coordinator.invalidateLedgerTruth()
+                await load(force: true)
+                return
             case "ibkr": break // Existing external uploader owns provider ingestion.
             default: return
             }
@@ -768,6 +801,11 @@ struct BrokerRoomView: View {
             syncMessages[account.id] = provider == "ibkr" ? "Latest uploaded evidence retrieved. Check its source timestamp." : "Account synchronized. Check the source timestamp; this is not a streaming quote."
         } catch {
             guard !Task.isCancelled, session.isCurrentSession(generation), selectedAccounts[provider] == account.id else { return }
+            if provider == "robinhood" {
+                robinhoodFailure[account.id] = RHReadFailure.message(error)
+                syncMessages[account.id] = nil
+                return
+            }
             syncMessages[account.id] = "Account refresh unavailable. " + ((error as NSError).domain == "APIService" ? error.localizedDescription : "Connection interrupted; retained data preserved.")
         }
     }

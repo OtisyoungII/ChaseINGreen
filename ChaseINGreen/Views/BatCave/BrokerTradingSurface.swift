@@ -195,12 +195,9 @@ struct BrokerTradingSurface: View {
                 }
                 message = "Account catalog observed \(MarketNumberFormat.timestamp(response.observedAt)). Session metadata is a snapshot; execution requires fresh verification."
             } else if provider == "robinhood", let cid = account.brokerConnectionId, UUID(uuidString: cid) != nil {
-                let data = try await APIService.shared.sendRequest(path: "/crypto-brokers/robinhood/connections/\(cid)/truth", method: "GET", accessToken: accessToken, label: "BrokerRoom retained Robinhood truth")
-                let response = try JSONDecoder().decode(RHTruth.self, from: data)
-                guard response.connection.id.lowercased() == cid.lowercased(),
-                      let truth = response.accounts.first(where: {
-                          $0.snapshot.account.identity.canonical_account_id?.lowercased() == (account.canonicalAccountId ?? account.id.uuidString).lowercased()
-                      }) else { throw CancellationError() }
+                let response = try await APIService.shared.robinhoodTruth(account, token: accessToken,
+                    generation: session.sessionGeneration, refresh: false)
+                guard let truth = account.robinhoodItem(response) else { throw RHReadFailure.binding }
                 let identity = truth.snapshot.account.identity
                 let binding = (cid.lowercased(), (identity.canonical_account_id ?? "").lowercased(), String(identity.native_account_id.suffix(4)))
                 result = (truth.pairs ?? []).map {
@@ -209,8 +206,8 @@ struct BrokerTradingSurface: View {
                         capability: "API tradable: \($0.is_api_tradable.map(String.init) ?? "unknown"). Orders require a fresh broker check.",
                         robinhood: $0.is_api_tradable == true && !binding.2.isEmpty ? binding : nil)
                 }
-                retainedOrders = truth.snapshot.orders
-                message = "Retained Robinhood Crypto products/orders · \(truth.snapshot.account.freshness) · observed \(truth.snapshot.account.received_at). No provider refresh performed."
+                retainedOrders = truth.verifiedCounts == nil ? nil : truth.snapshot.orders
+                message = "Retained Robinhood Crypto products/orders · observed \(truth.snapshot.account.received_at). No provider refresh performed."
             } else {
                 result = positions.map {
                     Instrument(id: $0.providerSymbol ?? $0.symbol, label: $0.symbol, symbol: $0.symbol,

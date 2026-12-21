@@ -1311,7 +1311,8 @@ final class APIService {
         let registryRead = path.hasPrefix("/admin/auto-trader/account-registry")
             || path.hasPrefix("/admin/auto-trader/ross-picks")
             || path.hasPrefix("/opportunity-screener/market")
-        let logPath = registryRead ? String(path.prefix { $0 != "?" }) : path
+        let robinhoodRead = path.hasPrefix("/crypto-brokers/robinhood/connections")
+        let logPath = robinhoodRead ? "/crypto-brokers/robinhood/connections" : registryRead ? String(path.prefix { $0 != "?" }) : path
         let requestID = UUID().uuidString.prefix(8)
         let startedAt = Date()
 
@@ -1322,7 +1323,7 @@ final class APIService {
 
         var request = URLRequest(url: url)
         request.httpMethod = method
-        if registryRead { request.cachePolicy = .reloadIgnoringLocalCacheData }
+        if registryRead || robinhoodRead { request.cachePolicy = .reloadIgnoringLocalCacheData }
         if path == "/pre-trade/context" || path == "/trade-opportunities/analyze" {
             request.setValue("2", forHTTPHeaderField: "X-CIG-Market-Evidence")
         }
@@ -1381,6 +1382,12 @@ final class APIService {
                     forHTTPHeaderField: "Authorization"
                 )
                 (data, response) = try await URLSession.shared.data(for: request)
+            }
+            if robinhoodRead, (response as? HTTPURLResponse)?.statusCode == 503,
+               let body = try? JSONDecoder().decode([String:String].self, from: data),
+               let detail = body["detail"],
+               ["AUTH_REJECTED", "SIGNATURE_REJECTED", "PERMISSION_DENIED"].contains(where: { detail == "Robinhood read unavailable: " + $0 }) {
+                throw RHReadFailure.authentication
             }
             try validateHTTPResponse(response, data: data)
             print(

@@ -79,6 +79,9 @@ struct ContentView: View {
             }
             .onChange(of: isLoggedIn) { _, signedIn in
                 guard signedIn, let token = AuthSessionCoordinator.shared.currentAccessToken else { return }
+                #if DEBUG
+                Task { @MainActor in await RobinhoodReadCheck.run(token: token) }
+                #endif
                 let generation = AuthSessionCoordinator.shared.sessionGeneration
                 Task { @MainActor in
                     guard AuthSessionCoordinator.shared.isCurrentSession(generation) else { return }

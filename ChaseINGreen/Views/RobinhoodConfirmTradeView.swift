@@ -61,7 +61,18 @@ struct RobinhoodConfirmTradeView: View {
             LabeledContent("Estimated value", value: "$\(p.estimated_notional)")
             LabeledContent("Order", value: p.order_type.capitalized + (p.order_type == "limit" ? " · GTC" : ""))
             if let price = p.requested_price { LabeledContent("Requested price", value: "$\(price)") }
-            LabeledContent("Market reference", value: "$\(p.market_reference)")
+            TimelineView(.periodic(from: .now, by: 1)) { tick in
+                if p.currentQuote(at: tick.date), let stamp = RobinhoodTradeProposal.date(p.market_at) {
+                    LabeledContent(p.side == "BUY" ? "Broker ask" : "Broker bid", value: "$\(p.market_reference)")
+                    Text("Quoted \(Int(tick.date.timeIntervalSince(stamp)))s ago").font(.caption)
+                    if let total = p.netEstimate {
+                        LabeledContent(p.side == "BUY" ? "Estimated debit with fee" : "Estimated proceeds after fee",
+                                       value: "$" + NSDecimalNumber(decimal: total).stringValue)
+                    }
+                } else {
+                    Text("Quote expired or unavailable. The estimates are historical.").foregroundStyle(.orange)
+                }
+            }
             LabeledContent("Estimated fee", value: "$\(p.estimated_fee)")
             if let risk = p.maximum_capital_at_risk { LabeledContent("Capital at risk · estimated", value: "$\(risk)") }
             Text(p.risk_note).font(.caption).foregroundStyle(.secondary)
@@ -130,7 +141,7 @@ struct RobinhoodConfirmTradeView: View {
             proposal = decoded; confirmAttempted = false
             _ = try? await APIService.shared.sendRequest(path: root + "/trade-proposals/\(decoded.id)/presented", method: "POST", accessToken: accessToken, label: "Trade review presented")
         } catch {
-            message = "Trade review unavailable, read cooldown active, or provider evidence incomplete. No order was sent."
+            message = RHReadFailure.message(error) + " No order was sent."
         }
     }
 

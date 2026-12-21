@@ -21,6 +21,7 @@ let package = Package(
                 "KrakenConnectionDraft.swift",
                 "WorkstationInstrumentSearch.swift",
                 "RobinhoodOnboarding.swift",
+                "RobinhoodEvidence.swift",
                 "RobinhoodTradeProposal.swift",
                 "AquaAPIIntake.swift",
                 "MarketNumberFormat.swift",

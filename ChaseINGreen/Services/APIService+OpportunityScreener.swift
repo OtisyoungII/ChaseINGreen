@@ -41,11 +41,15 @@ extension APIService {
 
 extension APIService {
     func discoverAccount(_ account: UUID, connection: UUID, token: String, session: UInt64) async throws -> DiscoverAccountRead {
+        try await scopedMarket(DiscoverAccountRead.self, account: account, connection: connection, token: token, session: session)
+    }
+
+    func scopedMarket<T: Decodable>(_ type: T.Type, account: UUID, connection: UUID, token: String, session: UInt64) async throws -> T {
         let path = "/opportunity-screener/market/account?account_id=\(account.uuidString)&connection_id=\(connection.uuidString)"
         let data = try await sendRequest(path: path, method: "GET", accessToken: token,
                                          label: "discoverAccount", expectedAuthGeneration: session)
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
-        return try decoder.decode(DiscoverAccountRead.self, from: data)
+        return try decoder.decode(type, from: data)
     }
 }

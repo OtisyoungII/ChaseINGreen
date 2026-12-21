@@ -49,7 +49,8 @@ struct RobinhoodConnectionView: View {
                 ForEach(connections) { connection in
                     VStack(alignment: .leading, spacing: 8) {
                         Text(connection.name).font(.headline)
-                        Text(connection.status.replacingOccurrences(of: "_", with: " "))
+                        Text(connection.status.hasPrefix("CONNECTED") ? "Saved · check account evidence" : connection.status.replacingOccurrences(of: "_", with: " "))
+                        if let sync = connection.lastSuccess { Text("Last successful sync · " + sync.formatted(date: .abbreviated, time: .standard)) }
                         Button("View retained account truth") {
                             Task { await loadTruth(connection.id, refresh: false) }
                         }
@@ -67,20 +68,10 @@ struct RobinhoodConnectionView: View {
                                 accountSuffix: String(item.snapshot.account.identity.native_account_id.suffix(4)), accessToken: accessToken)
                         }
                     }
-                    LabeledContent("Evidence", value: item.snapshot.account.freshness)
-                    LabeledContent("Observed", value: readable(item.snapshot.account.received_at))
-                    LabeledContent("Buying power", value: amount(item.snapshot.account.buying_power))
-                    Text("Equity / account balance: Not provided")
-                    Text("Provider timestamp: Not provided; observation time shown")
-                        .font(.caption).foregroundStyle(.secondary)
-                    Text("Holdings: \(item.snapshot.positions.count)")
-                    ForEach(Array(item.snapshot.positions.enumerated()), id: \.offset) { _, position in
-                        LabeledContent(position.identity.instrument_id ?? "Unavailable", value: amount(position.quantity))
-                    }
-                    Text("Order history: \(item.snapshot.orders.count) retained records")
-                    ForEach(Array(item.snapshot.orders.enumerated()), id: \.offset) { _, order in
-                        Text("\(order.identity.symbol ?? "Unavailable") • \(order.side) • \(order.order_status ?? "Unknown")")
-                            .font(.caption)
+                    if let connection = connections.first(where: { $0.id == selectedID }) {
+                        TimelineView(.periodic(from: .now, by: 1)) { tick in
+                            RHAccountSummary(item: item, connection: connection, now: tick.date)
+                        }
                     }
                     Text("Protection coverage: Unknown • no execution authority")
                         .font(.caption).foregroundStyle(.secondary)
@@ -111,15 +102,6 @@ struct RobinhoodConnectionView: View {
             Text("This removes only the pending key on this iPhone. Existing Chase connections and Robinhood accounts are unchanged. A public key already registered with Robinhood will no longer match a new setup key.")
         }
     }
-    private func amount(_ value: Double?) -> String {
-        value.map { String($0) } ?? "Not provided"
-    }
-    private func readable(_ value: String) -> String {
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        let date = formatter.date(from: value) ?? ISO8601DateFormatter().date(from: value)
-        return date?.formatted(date: .abbreviated, time: .standard) ?? "Unavailable"
-    }
     @MainActor private func load() async {
         let generation = AuthSessionCoordinator.shared.sessionGeneration
         busy = true; defer { busy = false }
@@ -129,6 +111,7 @@ struct RobinhoodConnectionView: View {
             let result = try JSONDecoder().decode(RHConnections.self, from: data)
             connections = result.connections
             if onboardingOwner != result.onboarding_owner {
+                accounts = []; selectedID = nil
                 apiKey = ""; publicKey = nil; showingSetup = false; step = .introduction
                 readPermissionsConfirmed = false; feeTierPermissionConfirmed = false
             }
@@ -142,8 +125,8 @@ struct RobinhoodConnectionView: View {
                 await loadTruth(connections[0].id, refresh: false)
             }
         } catch {
-            serverAvailable = false
-            message = "Robinhood connection service unavailable or access not authorized. Existing broker accounts have not been changed."
+            accounts = []; selectedID = nil; serverAvailable = false
+            message = RHReadFailure.message(error)
         }
     }
     @ViewBuilder private var onboardingSection: some View {
@@ -251,55 +234,21 @@ struct RobinhoodConnectionView: View {
         busy = true; defer { busy = false }
         if selectedID != id { accounts = []; selectedID = id }
         do {
-            let data = try await APIService.shared.sendRequest(path: root + "/\(id)/" + (refresh ? "refresh" : "truth"), method: refresh ? "POST" : "GET", accessToken: accessToken, label: "Robinhood read-only truth", timeoutInterval: 40)
+            let data = try await APIService.shared.sendRequest(path: root + "/\(id)/" + (refresh ? "refresh" : "truth"), method: refresh ? "POST" : "GET", accessToken: accessToken, label: "Robinhood read-only truth", timeoutInterval: 40, expectedAuthGeneration: generation)
             guard AuthSessionCoordinator.shared.isCurrentSession(generation) else { return }
             let result = try JSONDecoder().decode(RHTruth.self, from: data)
+            guard result.connection.id == id, result.accounts.allSatisfy({
+                let identity = $0.snapshot.account.identity
+                return identity.connection_id == id && identity.provider == "robinhood" && identity.broker == "robinhood" &&
+                    APIRefreshKey.ownerScope(accessToken: identity.owner) == APIRefreshKey.ownerScope(accessToken: accessToken)
+            }) else { throw RHReadFailure.binding }
             accounts = result.accounts
             if let index = connections.firstIndex(where: { $0.id == id }) { connections[index] = result.connection }
-            message = accounts.isEmpty ? "No verified account snapshot yet. This does not mean the account is empty." : (refresh ? (result.connection.status == "CONNECTED" ? "Connection verified." : "Account verified. Some supporting reads are incomplete.") : nil)
+            message = accounts.isEmpty ? "No verified account snapshot yet. This does not mean the account is empty." : nil
         } catch {
+            guard AuthSessionCoordinator.shared.isCurrentSession(generation) else { return }
             accounts = [] // never display previously fresh labels after a failed refresh
-            message = "Read unavailable, rate limited, or authentication required. Retained server evidence is preserved; view it to inspect stale truth."
+            message = RHReadFailure.message(error)
         }
     }
 }
-struct RHConnection: Decodable, Identifiable { let id: String; let name: String; let status: String }
-struct RHConnections: Decodable { let connections: [RHConnection]; let onboarding_owner: String? }
-struct RHTruth: Decodable { let connection: RHConnection; let accounts: [RHAccountTruth] }
-struct RHAccountTruth: Decodable {
-    let snapshot: RHSnapshot
-    let pairs: [RHRetainedPair]?
-    let observed_at: String?
-    enum CodingKeys: String, CodingKey { case snapshot, pairs, observed_at }
-    init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        snapshot = try c.decode(RHSnapshot.self, forKey: .snapshot)
-        pairs = try? c.decode([RHRetainedPair].self, forKey: .pairs)
-        observed_at = try? c.decode(String.self, forKey: .observed_at)
-    }
-}
-struct RHRetainedPair: Decodable {
-    let symbol: String
-    let is_api_tradable: Bool?
-    let min_order_size: String?
-    let max_order_size: String?
-    let asset_increment: String?
-    let quote_increment: String?
-    enum CodingKeys: String, CodingKey { case symbol, is_api_tradable, min_order_size, max_order_size, asset_increment, quote_increment }
-    init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        symbol = try c.decode(String.self, forKey: .symbol)
-        is_api_tradable = try? c.decode(Bool.self, forKey: .is_api_tradable)
-        func text(_ key: CodingKeys) -> String? {
-            if let value = try? c.decode(String.self, forKey: key) { return value }
-            return (try? c.decode(Double.self, forKey: key)).map { String($0) }
-        }
-        min_order_size = text(.min_order_size); max_order_size = text(.max_order_size)
-        asset_increment = text(.asset_increment); quote_increment = text(.quote_increment)
-    }
-}
-struct RHSnapshot: Decodable { let account: RHAccount; let positions: [RHPosition]; let orders: [RHOrder] }
-struct RHIdentity: Decodable { let native_account_id: String; let canonical_account_id: String?; let instrument_id: String?; let symbol: String? }
-struct RHAccount: Decodable { let identity: RHIdentity; let freshness: String; let received_at: String; let buying_power: Double? }
-struct RHPosition: Decodable { let identity: RHIdentity; let quantity: Double? }
-struct RHOrder: Decodable { let identity: RHIdentity; let side: String; let order_status: String? }

@@ -70,6 +70,16 @@ final class TradingWorkspaceViewModel: ObservableObject {
     private var aquaActivityRequestsInFlight: [String: UUID] = [:]
     private var lastAquaActivityFetchByScope: [String: Date] = [:]
 
+    func robinhoodAccount(selection: String?, token: String) -> BrokerAccountResponse? {
+        guard let selection, let id = UUID(uuidString: selection) else { return nil }
+        let matches = brokerAccounts.filter {
+            $0.isRobinhoodCrypto && $0.isActive && $0.normalizedParticipationState == "active" &&
+            APIRefreshKey.ownerScope(accessToken: $0.userId) == APIRefreshKey.ownerScope(accessToken: token) &&
+            ($0.id == id || UUID(uuidString: $0.brokerConnectionId ?? "") == id)
+        }
+        return matches.count == 1 ? matches.first : nil
+    }
+
     // MARK: - Context
 
     var isZoomed: Bool {

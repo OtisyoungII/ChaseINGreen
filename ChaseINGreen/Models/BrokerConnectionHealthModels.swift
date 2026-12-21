@@ -44,6 +44,7 @@ struct BrokerHeartbeat: Codable, Identifiable {
     let unrealizedPnl: Double?
     let degradedReason: String?
 
+    var requiresCryptoEvidence: Bool { provider.lowercased() == "robinhood" }
     var id: String { connectionId }
 
     enum CodingKeys: String, CodingKey {

@@ -1075,7 +1075,16 @@ struct TradingWorkspaceView: View {
             } else {
                 customSymbolEntry
                 customSymbolFeedback
-                selectedAccountPositionStrip
+                if selectedAccountProvider?.lowercased() == "robinhood" {
+                    if let account = viewModel.robinhoodAccount(selection: selectedAccountContextID, token: accessToken) {
+                        RobinhoodEvidencePanel(account: account, token: accessToken)
+                            .id("\(account.id)|\(account.brokerConnectionId ?? "")")
+                    } else {
+                        Text("Select a single verified Robinhood Crypto account in Broker Room. Securities are separate.")
+                    }
+                } else {
+                    selectedAccountPositionStrip
+                }
             }
 
             if isAquaWorkspace, selectedAquaAccountID != nil {
@@ -1767,13 +1776,16 @@ struct TradingWorkspaceView: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 7) {
                 Circle()
-                    .fill(healthColor(heartbeat.dataState))
+                    .fill(heartbeat.requiresCryptoEvidence ? Color.secondary : healthColor(heartbeat.dataState))
                     .frame(width: 9, height: 9)
                 Text(heartbeat.displayName ?? displayBrokerName(heartbeat.provider))
                     .font(.caption.bold())
                     .foregroundStyle(AppTheme.primaryText)
                     .lineLimit(1)
             }
+            if heartbeat.requiresCryptoEvidence {
+                Text("Select to verify crypto evidence").font(.caption)
+            } else {
             Text("\(heartbeat.connectionState.uppercased()) • \(heartbeat.dataState.uppercased())")
                 .font(.caption2.bold())
                 .foregroundStyle(healthColor(heartbeat.dataState))
@@ -1784,6 +1796,7 @@ struct TradingWorkspaceView: View {
                 Text("\(pnl.formatted(.currency(code: "USD"))) unrealized")
                     .font(.caption2)
                     .foregroundStyle(pnl >= 0 ? .green : .red)
+            }
             }
             if let lastSync = heartbeat.lastSuccessfulSync {
                 Text("Last sync \(lastSync)")

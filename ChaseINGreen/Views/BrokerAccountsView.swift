@@ -105,7 +105,7 @@ struct BrokerAccountsView: View {
         }
         .sheet(item: $accountToInspect) { account in
             BrokerAccountDetailSheet(
-                account: account,
+                account: account, accessToken: accessToken,
                 onEdit: {
                     accountToInspect = nil
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
@@ -392,6 +392,7 @@ struct BrokerAccountsView: View {
                     .buttonStyle(.bordered)
             }
 
+            if !account.isRobinhoodCrypto {
             TimelineView(.periodic(from: .now, by: 1)) { context in
                 let fresh = account.ledgerValuations?.allSatisfy { $0.state(at: context.date) == "fresh" } == true
                 detailGrid([
@@ -433,6 +434,7 @@ struct BrokerAccountsView: View {
             if account.ledgerStatus == "incomplete" {
                 Text("Incomplete: \(account.ledgerUnconfirmedCloses ?? 0) unknown exits, \(account.ledgerUnpricedPositions ?? 0) unpriced positions, \(account.ledgerUnassociatedTrades ?? 0) owner-wide historical trade records without canonical account links (not this account’s trade count). A starting value and currency are required.")
                     .font(.caption2).foregroundStyle(.orange)
+            }
             }
             if let updated = account.updatedAt ?? account.lastManualUpdateAt {
                 Text("Updated: \(updated)")
@@ -696,6 +698,7 @@ struct BrokerAccountsView: View {
 
     private func connectionLabel(_ account: BrokerAccountResponse) -> String {
         if account.sourceMode?.lowercased() == "manual" { return "Manually maintained" }
+        if account.isRobinhoodCrypto { return "Crypto • verify account evidence" }
         switch account.connectionMode?.lowercased() {
         case "api":
             return "API • \(account.connectionStatus ?? "connected")"
@@ -738,6 +741,7 @@ struct BrokerAccountsView: View {
 
 private struct BrokerAccountDetailSheet: View {
     let account: BrokerAccountResponse
+    let accessToken: String
     let onEdit: () -> Void
     let onDelete: () -> Void
     
@@ -758,10 +762,15 @@ private struct BrokerAccountDetailSheet: View {
             AppBackground {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
-                        BrokerAccountCard(account: account)
-                        accountIdentityCard
-                        accountMetricsCard
-                        accountRulesCard
+                        if account.isRobinhoodCrypto {
+                            Text(title).font(.headline)
+                            RobinhoodEvidencePanel(account: account, token: accessToken)
+                        } else {
+                            BrokerAccountCard(account: account)
+                            accountIdentityCard
+                            accountMetricsCard
+                            accountRulesCard
+                        }
                         actionCard
                     }
                     .padding()

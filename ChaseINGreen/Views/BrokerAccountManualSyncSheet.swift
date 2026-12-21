@@ -235,7 +235,7 @@ struct BrokerAccountManualSyncSheet: View {
             appTextField("Cash Balance", text: $cashBalanceText)
             appTextField("Available Funds", text: $availableFundsText)
 
-            Text("IBKR, Fidelity, Webull, and Robinhood should use cash/margin fields, not prop-firm drawdown rules.")
+            Text(selectedBroker == .robinhood ? "Manual securities values only. Sync Robinhood Crypto in Broker Room for verified crypto buying power." : "IBKR, Fidelity and Webull use cash or margin fields.")
                 .font(AppTheme.captionFont)
                 .foregroundStyle(AppTheme.secondaryText)
         }
@@ -298,7 +298,8 @@ struct BrokerAccountManualSyncSheet: View {
     }
 
     private var canSave: Bool {
-        savedAccount != nil || !accountNameText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        guard accountToEdit?.isRobinhoodCrypto != true else { return false }
+        return savedAccount != nil || !accountNameText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     private func saveAccount() async {
