@@ -38,6 +38,7 @@ final class AuthSessionCoordinator: ObservableObject, @unchecked Sendable {
         DispatchQueue.main.async { [weak self] in
             guard let self, self.sessionGeneration == expected else { return }
             KrakenConnectionDraft.shared.clear()
+            AppAgentSession.shared.disconnect()
             self.capabilityProfile = nil
             SubscriptionManager.shared.resetForAccountChange()
             AppRefreshCoordinator.shared.clear()

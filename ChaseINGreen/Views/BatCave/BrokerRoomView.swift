@@ -11,6 +11,7 @@ struct BrokerRoomView: View {
     @ObservedObject private var session = AuthSessionCoordinator.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
+    @ObservedObject private var agent = AppAgentSession.shared
     @State private var selected = 0
     @State private var expanded = false
     @State private var roomVisible = false
@@ -213,7 +214,7 @@ struct BrokerRoomView: View {
                     }
                 }
             }
-            .scrollDisabled(expanded)
+            // The expanded provider owns its scrolling. Disabling the ancestor also disables its children.
             .foregroundStyle(.white)
         }
     }
@@ -238,13 +239,21 @@ struct BrokerRoomView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 18) {
                         surfaceHeader(item, index: index)
-                        BrokerRoomOrb(glyph: item.glyph, accent: broker.accent)
-                            .frame(height: expanded && front ? 190 : 135)
+                        if item != .cryptoApp || !expanded || !front {
+                            BrokerRoomOrb(glyph: item.glyph, accent: broker.accent)
+                                .frame(height: expanded && front ? 190 : 135)
+                        }
                         Text(item.scope.uppercased()).font(.system(size: 10, weight: .bold)).tracking(1.5).foregroundStyle(broker.accent)
-                        Text(item.headline).font(.system(size: expanded && front ? 43 : 29, weight: .medium, design: .rounded)).tracking(-1.3)
+                        if item != .cryptoApp || !expanded || !front {
+                            Text(item.headline).font(.system(size: expanded && front ? 43 : 29, weight: .medium, design: .rounded)).tracking(-1.3)
+                        }
                         Divider().overlay(.white.opacity(0.2))
                         if expanded && front {
-                            BrokerRoomContent { AnyView(details(item)) }
+                            if item == .cryptoApp {
+                                AppAgentPanel(owner:ownerScope)
+                            } else {
+                                BrokerRoomContent { AnyView(details(item)) }
+                            }
                         } else {
                             HStack {
                                 Text(summary(item)).font(.caption2).foregroundStyle(.white.opacity(0.75))
@@ -265,7 +274,8 @@ struct BrokerRoomView: View {
                 .offset(x: front ? 0 : CGFloat(offset) * neighborDistance, y: front ? 0 : -20)
                 .opacity(expanded && !front || abs(offset) > 1 ? 0 : front ? 1 : 0.9)
                 .zIndex(front ? 5 : 1)
-                .allowsHitTesting(!expanded || front)
+                .allowsHitTesting(front || (!expanded && abs(offset) == 1))
+                .accessibilityHidden(!front)
                 .onTapGesture {
                     guard !expanded else { return }
                     appliedInitialHint = true
@@ -551,6 +561,7 @@ struct BrokerRoomView: View {
         }
     }
     private func summary(_ item: RoomBroker) -> String {
+        if item == .cryptoApp { return agent.matches(ownerScope) ? "Connected · Read-only" : "Connect Crypto.com App" }
         guard loaded else { return "Loading account evidence" }
         let count = brokerAccounts(item).count
         return count == 0 ? "Account evidence unavailable" : "\(count) retained account\(count == 1 ? "" : "s") · status inside"
@@ -680,7 +691,7 @@ struct BrokerRoomView: View {
     }
 
     @MainActor private func refreshSelectedAccount() async {
-        guard expanded, roomVisible, scenePhase == .active, !Task.isCancelled, error == nil, loaded,
+        guard broker != .cryptoApp, expanded, roomVisible, scenePhase == .active, !Task.isCancelled, error == nil, loaded,
               let id = selectedAccounts[broker.rawValue],
               let account = accounts.first(where: { $0.id == id }) else { return }
         await syncAccount(account, provider: broker.rawValue, automatic: true)
@@ -800,7 +811,7 @@ struct BrokerRoomView: View {
                     }
                 }
             }
-            for item in brokers {
+            for item in brokers where item != .cryptoApp {
                 if item == .aqua {
                     let roster = accounts.filter {
                         eligible($0, provider: item.rawValue) && !manual($0) &&
@@ -841,17 +852,18 @@ struct BrokerRoomView: View {
 }
 
 private enum RoomBroker: String, CaseIterable {
-    case kraken, aqua, ibkr, robinhood
-    var title: String { switch self { case .kraken: "Kraken"; case .aqua: "Aqua / MatchTrader"; case .ibkr: "IBKR"; case .robinhood: "Robinhood Crypto" } }
-    var glyph: String { switch self { case .kraken: "K"; case .aqua: "A"; case .ibkr: "I"; case .robinhood: "R" } }
-    var scope: String { switch self { case .kraken: "Digital assets"; case .aqua: "Account-specific trading"; case .ibkr: "Brokerage"; case .robinhood: "Crypto scope only" } }
-    var headline: String { switch self { case .kraken: "The current\nin motion."; case .aqua: "Find your\nflow."; case .ibkr: "Room to\ndecide."; case .robinhood: "Crypto in\nview." } }
-    var accent: Color { switch self { case .kraken: Color(red: 0.73, green: 0.67, blue: 1); case .aqua: Color(red: 0.55, green: 0.97, blue: 0.92); case .ibkr: Color(red: 1, green: 0.67, blue: 0.64); case .robinhood: Color(red: 0.7, green: 0.94, blue: 0.57) } }
+    case kraken, aqua, ibkr, robinhood, cryptoApp = "crypto_com_app"
+    var title: String { switch self { case .kraken: "Kraken"; case .aqua: "Aqua / MatchTrader"; case .ibkr: "IBKR"; case .robinhood: "Robinhood Crypto"; case .cryptoApp: "Crypto.com" } }
+    var glyph: String { switch self { case .kraken: "K"; case .aqua: "A"; case .ibkr: "I"; case .robinhood: "R"; case .cryptoApp: "C" } }
+    var scope: String { switch self { case .kraken: "Digital assets"; case .aqua: "Account-specific trading"; case .ibkr: "Brokerage"; case .robinhood: "Crypto scope only"; case .cryptoApp: "App · Read-only" } }
+    var headline: String { switch self { case .kraken: "The current\nin motion."; case .aqua: "Find your\nflow."; case .ibkr: "Room to\ndecide."; case .robinhood: "Crypto in\nview."; case .cryptoApp: "Your crypto\nin one view." } }
+    var accent: Color { switch self { case .kraken: Color(red: 0.73, green: 0.67, blue: 1); case .aqua: Color(red: 0.55, green: 0.97, blue: 0.92); case .ibkr: Color(red: 1, green: 0.67, blue: 0.64); case .robinhood: Color(red: 0.7, green: 0.94, blue: 0.57); case .cryptoApp: Color(red: 0.42, green: 0.79, blue: 1) } }
     func matches(_ raw: String) -> Bool {
         let value = raw.lowercased()
         switch self {
         case .aqua: return value.contains("aqua") || value.contains("match")
         case .ibkr: return value.contains("ibkr") || value.contains("interactive")
+        case .cryptoApp: return value == rawValue
         default: return value.contains(rawValue)
         }
     }

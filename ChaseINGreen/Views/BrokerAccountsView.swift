@@ -19,6 +19,7 @@ struct BrokerAccountsView: View {
     @State private var hasLoadedAccounts = false
     @State private var didChooseInitialBroker = false
 
+    @State private var showingAppAgent = false
     @State private var showingAddSheet = false
     @State private var accountToEdit: BrokerAccountResponse?
     @State private var accountToInspect: BrokerAccountResponse?
@@ -54,6 +55,12 @@ struct BrokerAccountsView: View {
                 VStack(alignment: .leading, spacing: 18) {
                     headerSection
                     brokerPickerSection
+                    if selectedBroker == .cryptoDotCom {
+                        Button { showingAppAgent = true } label: {
+                            Label("Connect Crypto.com App · Read-only", systemImage: "lock.shield")
+                        }
+                        .buttonStyle(.bordered)
+                    }
                     accountsSection
                 }
                 .padding()
@@ -86,6 +93,9 @@ struct BrokerAccountsView: View {
         }
         .refreshable {
             await loadAccounts(force: true)
+        }
+        .sheet(isPresented: $showingAppAgent) {
+            AppAgentConnectionView(owner: APIRefreshKey.ownerScope(accessToken: accessToken))
         }
         .sheet(isPresented: $showingAddSheet) {
             BrokerAccountManualSyncSheet(
