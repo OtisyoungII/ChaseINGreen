@@ -134,25 +134,34 @@ internal fun CatalogPages(owner: String, source: VenueSummary, now: () -> Double
     }
     var offset by remember(owner, source) { mutableIntStateOf(-1) }
     var page by remember(owner, source) { mutableStateOf<InstrumentPage?>(null) }
+    // Reopen the first page only for the same live, public Kraken instrument catalog.
+    // Never retain tickers or account evidence here.
+    var krakenFirst by remember(owner, source) { mutableStateOf<InstrumentPage?>(null) }
     var error by remember(owner, source) { mutableStateOf<String?>(null) }
     fun move(to: Int) {
         // Retain the displayed page and its own deadlines while loading. Collapsing it
         // during a request forces LazyColumn to move the controls under the user's finger.
         if (to < 0) page = null
+        if (offset < 0 && to == 0) page = krakenFirst
         error = null
         offset = to
     }
     LaunchedEffect(owner, source, offset) {
-        if (offset >= 0) try {
-            page = read(offset, page)
+        if (offset >= 0 && page?.offset != offset) try {
+            val result = read(offset, page)
+            if (source.provider == "kraken" && offset == 0 && result.received == null &&
+                result.rows.all { it.quote == null }) krakenFirst = result
+            page = result
         } catch (cancel: CancellationException) { throw cancel }
         catch (ex: Exception) {
             page = null
+            krakenFirst = null
             error = discoverFailure(ex)
             onFailure(ex)
         }
     }
-    val label = name + " · " + source.count + " instruments"
+    val openingKraken = source.provider == "kraken" && offset >= 0 && page == null && error == null
+    val label = if (openingKraken) "Kraken · Reading instruments…" else name + " · " + source.count + " instruments"
     val toggle = { move(if (offset < 0) 0 else -1) }
     if (source.provider == "kraken") {
         // Keep visual feedback on the label and chevron. The first full ripple stalled
@@ -170,7 +179,7 @@ internal fun CatalogPages(owner: String, source: VenueSummary, now: () -> Double
             Text("›", Modifier.padding(start = 5.dp).graphicsLayer { rotationZ = angle }, color = tint)
         }
     } else TextButton(onClick = toggle) { Text(label + if (offset < 0) " ›" else " ⌃") }
-    if (offset < 0) return
+    if (offset < 0 || openingKraken) return
     Text("Catalog received " + epochLabel(source.received), fontSize = 12.sp)
     source.freshAtScan?.let { Text("$it verified tickers at scan time") }
     val result = page
@@ -181,7 +190,7 @@ internal fun CatalogPages(owner: String, source: VenueSummary, now: () -> Double
     }
     val pending = result?.offset != offset
     result?.received?.let { Text("Quotes received " + epochLabel(it), fontSize = 12.sp) }
-    if (result != null || source.provider == "kraken") Row(Modifier.horizontalScroll(rememberScrollState())) {
+    if (result != null) Row(Modifier.horizontalScroll(rememberScrollState())) {
         CatalogControl("Previous page", !pending && offset > 0) { move(offset - DISCOVER_PAGE_SIZE) }
         CatalogControl("Next page", !pending && offset + DISCOVER_PAGE_SIZE < source.count) { move(offset + DISCOVER_PAGE_SIZE) }
     }
