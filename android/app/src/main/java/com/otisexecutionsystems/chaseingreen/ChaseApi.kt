@@ -444,7 +444,7 @@ internal class ChaseApi {
         val leadMs = checked?.let { kotlin.math.ceil((it.toDouble() - arrived.seconds()) * 1000).toLong() }
         // A server check can slightly lead the handset. Suspend only this read until the
         // check is in the past. Never relax the observation cutoff or shift an expiry.
-        if (leadMs != null && leadMs in 1L..1000L) kotlinx.coroutines.delay(leadMs)
+        kotlinx.coroutines.delay(receiptWaitMs(checked, arrived.seconds()))
         val now = java.time.Instant.now()
         val batch = decodeMarket(raw, now, arrived)
         if (BuildConfig.DISCOVER_ACCEPTANCE) {
@@ -503,9 +503,10 @@ internal class ChaseApi {
     suspend fun discoverAccount(token: String, binding: DiscoverBinding) = withContext(Dispatchers.Default) {
         require(ownerToken(token, binding.owner))
         val raw = JSONObject(get(binding.path, token))
+        val arrival = java.time.Instant.now().seconds()
+        val matched = raw.opt("account_id") == binding.key.id && raw.opt("connection_id") == binding.key.connection &&
+            raw.opt("provider") == binding.key.broker
         if (BuildConfig.DISCOVER_ACCEPTANCE) {
-            val matched = raw.opt("account_id") == binding.key.id && raw.opt("connection_id") == binding.key.connection &&
-                raw.opt("provider") == binding.key.broker
             val available = raw.opt("available") as? Boolean
             val reason = if (raw.opt("reason") == "stale_or_incomplete") "stale_or_incomplete" else "unspecified"
             val now = java.time.Instant.now()
@@ -515,7 +516,10 @@ internal class ChaseApi {
                 (raw.opt("expires") as? Number)?.let { ((now.seconds() - it.toDouble() + 60) * 1000).toLong() } else null
             android.util.Log.i("CigDiscoverQA", "$now matched=$matched available=$available reason=$reason receiptAgeMs=$receiptAge ibkrObservedAgeMs=$observedAge")
         }
-        decodeAccount(raw, binding, java.time.Instant.now().seconds())
+        if (matched && raw.opt("available") == true) {
+            kotlinx.coroutines.delay(receiptWaitMs(raw.opt("received_at") as? Number, arrival))
+        }
+        decodeAccount(raw, binding, java.time.Instant.now().seconds(), arrival)
     }
 
     internal fun decodeMarket(batch: JSONObject, now: java.time.Instant, arrived: java.time.Instant = now): DiscoverBatch {

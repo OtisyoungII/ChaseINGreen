@@ -8,6 +8,12 @@ internal const val DISCOVER_MARKET = "/opportunity-screener/market"
 internal const val DISCOVER_PAGE_SIZE = 100
 internal fun Instant.seconds() = epochSecond + nano / 1e9
 internal fun epochLabel(seconds: Double) = Instant.ofEpochMilli((seconds * 1000).toLong()).toString()
+// Only the server receipt clock may lead slightly. Never promote a future provider price.
+internal fun receiptWaitMs(stamp: Number?, arrival: Double): Long {
+    val lead = (stamp?.toDouble() ?: return 0L) - arrival
+    return if (lead > 0 && lead <= 1.0) kotlin.math.ceil(lead * 1000).toLong() else 0L
+}
+
 internal fun validWindow(observed: Double, received: Double, expiry: Double, now: Double, ttl: Int) =
     observed > 0 && observed <= received && received <= now && now < expiry && expiry <= observed + ttl
 private fun JSONObject.time(key: String) = (get(key) as Number).toDouble().also { require(it.isFinite() && it > 0) }
@@ -147,7 +153,7 @@ internal data class AccountEvidence(val binding: DiscoverBinding, val received: 
 }
 internal class IncompleteAccountSnapshot : IllegalStateException()
 
-internal fun decodeAccount(data: JSONObject, binding: DiscoverBinding, now: Double): AccountEvidence {
+internal fun decodeAccount(data: JSONObject, binding: DiscoverBinding, now: Double, arrival: Double = now): AccountEvidence {
     val key = binding.key
     require(data.get("account_id") == key.id && data.get("connection_id") == key.connection &&
         data.get("provider") == key.broker &&
@@ -170,7 +176,7 @@ internal fun decodeAccount(data: JSONObject, binding: DiscoverBinding, now: Doub
     List(items.length()) { items.getJSONObject(it) }.groupBy { it.word("native") }.forEach { (id, group) ->
         val row = group.singleOrNull() ?: return@forEach
         runCatching {
-            require(row.get("executable") == false)
+            require(row.get("executable") == false && row.time("observed") <= arrival)
             when (key.broker) {
                 "robinhood" -> if (id in symbols) quotes[id] = row.indicative(received, now)
                 "ibkr" -> if (validWindow(row.time("observed"), received, row.time("expires"), now, 15) &&
