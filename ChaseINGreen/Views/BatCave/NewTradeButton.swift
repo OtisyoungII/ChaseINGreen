@@ -251,14 +251,11 @@ private struct ExistingManualTicketRoute: View {
                 } else { Text("Current IBKR snapshot unavailable.").foregroundStyle(.orange) }
             }
         }
-        #if DEBUG
         if verifiedReview == request, let snapshot {
             IBKRManualStockTicket(scope: request, snapshot: snapshot, token: accessToken)
-                .id(request.account)
+                .id([request.owner, request.account.uuidString, request.connection.uuidString, request.native, request.symbol])
         }
-        #else
-        Text("IBKR portfolio access only").font(.caption)
-        #endif
+
     }
 }
 
@@ -288,6 +285,7 @@ private struct IBKRManualStockTicket: View {
     }
     struct Receipt: Decodable {
         let intent: UUID
+        let account, connection: UUID?
         let state: String
         struct Ack: Decodable {
             let order_ids: [String]?
@@ -295,6 +293,16 @@ private struct IBKRManualStockTicket: View {
         }
         let acknowledgment: Ack?
         let protection: String?
+    }
+    @State private var capabilityGeneration: UInt64?
+    private var recoveryKey: String {
+        let identity = [scope.owner, scope.connection.uuidString, scope.account.uuidString, scope.native]
+        let digest = SHA256.hash(data: Data(identity.joined(separator: "\u{0}").utf8))
+        return "ibkr.pending." + Data(digest).base64EncodedString()
+    }
+    private var permitted: Bool {
+        guard let g = capabilityGeneration else { return false }
+        return active && scene == .active && AuthSessionCoordinator.shared.isCurrentSession(g)
     }
     @State private var pairingPublicKey: String?
     @State private var recorded: Quote?
@@ -349,6 +357,9 @@ private struct IBKRManualStockTicket: View {
             if let sent {
                 Text("Order reference \(sent.uuidString)").font(.caption)
                 Button("Check broker status") { Task { await refresh(sent) } }
+            } else if !permitted {
+                Button("Check manual trading access") { Task { await qualify() } }
+                Text("Portfolio only until this account and device are verified.").font(.caption)
             } else {
                 TextField("Whole shares",text:$quantity)
                 TextField("Buy limit · USD",text:$limit)
@@ -375,15 +386,18 @@ private struct IBKRManualStockTicket: View {
         }.disabled(busy)
         .task(id: scope) {
             recorded = nil
+            capabilityGeneration = nil
+            sent = UserDefaults.standard.string(forKey: recoveryKey).flatMap(UUID.init(uuidString:))
+            if let sent { await refresh(sent); return }
             let generation = AuthSessionCoordinator.shared.sessionGeneration
             if let data = try? await call(base+"/last-quote",["native":scope.native,"symbol":scope.symbol,"venue":venue],generation),
                !Task.isCancelled, AuthSessionCoordinator.shared.isCurrentSession(generation),
                let saved = try? JSONDecoder().decode(Quote.self,from:data),
                saved.observed > (recorded?.observed ?? 0) { recorded = saved }
         }
-        .onDisappear { active=false; quote=nil; pairingPublicKey=nil }
+        .onDisappear { active=false; capabilityGeneration=nil; quote=nil; pairingPublicKey=nil }
         .onAppear { active=true }
-        .onChange(of:scene) { _,_ in quote=nil; pairingPublicKey=nil }
+        .onChange(of:scene) { _,_ in capabilityGeneration=nil; quote=nil; pairingPublicKey=nil }
     }
     private func call(_ path:String, _ body:[String:Any]?, _ g:UInt64) async throws -> Data {
         let auth = AuthSessionCoordinator.shared
@@ -393,7 +407,27 @@ private struct IBKRManualStockTicket: View {
             accessToken:credential,body:try body.map { try JSONSerialization.data(withJSONObject:$0) },
             label:"IBKR manual stock",timeoutInterval:8,allowsAuthRefresh:false,expectedAuthGeneration:g)
     }
+    @MainActor private func qualify() async {
+        guard !busy, sent == nil else { return }
+        busy=true; defer { busy=false }
+        capabilityGeneration=nil
+        quote=nil
+        let g=AuthSessionCoordinator.shared.sessionGeneration
+        do {
+            let path="/ibkr/manual-capabilities/\(scope.connection)/\(scope.account)"
+            let data=try await call(path,nil,g)
+            let capability=try JSONDecoder().decode(IBKRStockReview.ManualCapability.self,from:data)
+            guard !Task.isCancelled, capability.matches(scope),
+                  AuthSessionCoordinator.shared.isCurrentSession(g) else { throw CancellationError() }
+            _ = try enrolledKey(capability.device_key)
+            capabilityGeneration=g
+            notice=nil
+        } catch {
+            notice="Manual access unverified for this device and account. Portfolio remains available."
+        }
+    }
     @MainActor private func readQuote() async {
+        guard permitted else { return }
         guard !busy, sent == nil else { return }
         busy=true; defer { busy=false }
         quote=nil; notice=nil
@@ -465,7 +499,7 @@ private struct IBKRManualStockTicket: View {
         return key
     }
     @MainActor private func submit(_ q:Quote,_ n:Int,_ l:Int,_ s:Int,_ f:Int) async {
-        guard !busy, sent==nil, current(q,Date()), Int(quantity)==n,
+        guard permitted, !busy, sent==nil, current(q,Date()), Int(quantity)==n,
               cents(limit)==l,cents(stop)==s,cents(fees)==f else { return }
         busy=true; defer { busy=false }
         let g=AuthSessionCoordinator.shared.sessionGeneration
@@ -493,7 +527,11 @@ private struct IBKRManualStockTicket: View {
                 "purpose":"FOUNDER_APPROVE_ONE_PRODUCTION_MUTATION","approval":ref,
                 "digest":t.digest,"account":scope.native,"issued":issued,"expires":expires]
             let signature=try key.signature(for:JSONSerialization.data(withJSONObject:signed,options:[.sortedKeys,.withoutEscapingSlashes]))
-            guard current(q,Date()),AuthSessionCoordinator.shared.isCurrentSession(g) else { throw CancellationError() }
+            guard permitted,current(q,Date()),AuthSessionCoordinator.shared.isCurrentSession(g) else { throw CancellationError() }
+            guard UserDefaults.standard.string(forKey: recoveryKey) == nil else {
+                throw CancellationError()
+            }
+            UserDefaults.standard.set(id.uuidString, forKey: recoveryKey)
             sent=id
             let response=try await call("/ibkr/manual/submit",["payload":payload,"approval":ref,
                 "digest":t.digest,"issued":issued,"expires":expires,"signature":signature.base64EncodedString(),"submit":true],g)
@@ -510,11 +548,15 @@ private struct IBKRManualStockTicket: View {
         do {
             let data=try await call(base+"/"+id.uuidString,nil,AuthSessionCoordinator.shared.sessionGeneration)
             let r=try JSONDecoder().decode(Receipt.self,from:data)
-            guard r.intent==id else { throw URLError(.badServerResponse) }
+            guard r.intent==id, r.connection==scope.connection, r.account==scope.account else { throw URLError(.badServerResponse) }
             var lines=[r.state]
             if let ids=r.acknowledgment?.order_ids { lines.append("IBKR "+ids.joined(separator:", ")) }
             if let ns=r.acknowledgment?.round_trip_ns { lines.append("Gateway round trip \(ns/1000000) ms") }
             lines.append(r.protection ?? "Protection unconfirmed")
+            if ["cancelled","rejected","expired"].contains(r.state),
+               UserDefaults.standard.string(forKey: recoveryKey) == id.uuidString {
+                UserDefaults.standard.removeObject(forKey: recoveryKey)
+            }
             notice=lines.joined(separator:" · ")
         } catch { notice="Order state unavailable. Do not resubmit." }
     }

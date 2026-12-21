@@ -111,3 +111,18 @@ struct IBKRStockReview: Equatable, Sendable {
         return value
     }
 }
+
+extension IBKRStockReview {
+    struct ManualCapability: Decodable {
+        let provider, native, mode, operation, device_key: String
+        let connection, account: UUID
+        let auto_trade: Bool
+
+        func matches(_ scope: IBKRStockReview) -> Bool {
+            provider == "ibkr" && mode == "manual-only" && !auto_trade &&
+            operation == "protected_buy_limit" && connection == scope.connection &&
+            account == scope.account && native == scope.native &&
+            Data(base64Encoded: device_key)?.count == 32
+        }
+    }
+}

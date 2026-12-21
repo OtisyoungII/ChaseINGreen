@@ -65,3 +65,23 @@ extension IBKRStockReviewTests {
         XCTAssertFalse(request.current(row,observed:date,now:date.addingTimeInterval(181)))
     }
 }
+
+extension IBKRStockReviewTests {
+    func testBoundManualCapability() throws {
+        let record: [String: Any] = [
+            "provider":"ibkr", "native":request.native, "connection":request.connection.uuidString,
+            "account":request.account.uuidString, "device_key":Data(repeating:4,count:32).base64EncodedString(),
+            "mode":"manual-only", "auto_trade":false, "operation":"protected_buy_limit"
+        ]
+        func accepts(_ changes: [String:Any]) throws -> Bool {
+            let data = try JSONSerialization.data(withJSONObject: record.merging(changes) { _, new in new })
+            return try JSONDecoder().decode(IBKRStockReview.ManualCapability.self,from:data).matches(request)
+        }
+        XCTAssertTrue(try accepts([:]))
+        for change: [String:Any] in [["provider":"kraken"],["native":"U000002"],["auto_trade":true],
+             ["account":UUID().uuidString],["connection":UUID().uuidString],["mode":"disabled"],
+             ["operation":"market"],["device_key":"invalid"]] {
+            XCTAssertFalse(try accepts(change))
+        }
+    }
+}
