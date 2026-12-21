@@ -694,11 +694,12 @@ struct BrokerRoomView: View {
         // A shared owner/account admission gate covers navigation and explicit taps.
         // Explicit taps still respect the cooldown; no provider limit is increased.
         let scopeKey = "\(connectionID):\(account.id)"
+        let interval: TimeInterval = provider == "robinhood" ? 60 : (provider == "ibkr" ? 42 : 90)
         guard coordinator.beginProviderRefresh(provider: provider, connectionID: scopeKey,
-            accessToken: accessToken, maximumAge: 90, failureCooldown: 120,
+            accessToken: accessToken, maximumAge: interval, failureCooldown: 120,
             owner: "BrokerRoom", reason: automatic ? "selected-account" : "owner-sync",
             scope: .provider(provider), force: false) else {
-            if !automatic { syncMessages[account.id] = coordinator.providerRefreshStatus(provider: provider, connectionID: scopeKey, accessToken: accessToken) }
+            if !automatic { syncMessages[account.id] = coordinator.providerRefreshStatus(provider: provider, connectionID: scopeKey, accessToken: accessToken, maximumAge: interval) }
             return
         }
         let generation = session.sessionGeneration

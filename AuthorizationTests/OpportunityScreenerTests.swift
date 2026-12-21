@@ -260,4 +260,25 @@ extension OpportunityScreenerTests {
         XCTAssertFalse(read.matches(account: account, connection: connection, broker: "kraken", now: now))
         XCTAssertFalse(read.matches(account: account, connection: connection, broker: "ibkr", now: now.addingTimeInterval(40)))
     }
+
+    func testServerReceiptAndStrictDeadline() throws {
+        let account = UUID(), connection = UUID()
+        let data = Data("""
+        {"provider":"robinhood","account_id":"\(account)","connection_id":"\(connection)",
+         "available":true,"execution_authority":false,"execution_eligible":false,"action":"NO_TRADE",
+         "received_at":100,"server_time":100.1,"expires":160}
+        """.utf8)
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        let read = try decoder.decode(DiscoverAccountRead.self, from: data)
+        let receipt = Date(timeIntervalSince1970: 100)
+        let early = receipt.addingTimeInterval(-0.463)
+        XCTAssertEqual(try XCTUnwrap(read.receiptWait(at: early)), 0.463, accuracy: 0.0001)
+        XCTAssertNil(read.remaining(at: early, roundTrip: 0.1))
+        XCTAssertNil(read.receiptWait(at: receipt.addingTimeInterval(-2.1)))
+        XCTAssertEqual(try XCTUnwrap(read.remaining(at: receipt, roundTrip: 0.6)), 59.3, accuracy: 0.001)
+        XCTAssertNil(read.remaining(at: receipt, roundTrip: 60))
+        XCTAssertNil(read.remaining(at: receipt.addingTimeInterval(60), roundTrip: 0))
+        XCTAssertFalse(read.matches(account: account, connection: UUID(), broker: "robinhood", now: receipt))
+    }
 }

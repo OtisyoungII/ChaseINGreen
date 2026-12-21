@@ -584,12 +584,42 @@ extension MarketScan {
     }
 }
 
+enum DiscoverReceiptClock {
+    static func wait(for stamp: Double?, at now: Date) -> Double? {
+        guard let stamp else { return nil }
+        let delta = stamp - now.timeIntervalSince1970
+        guard delta.isFinite, delta <= 2 else { return nil }
+        return max(0, delta)
+    }
+}
+
 struct DiscoverAccountRead: Decodable {
     let accountId, connectionId: UUID
     let provider, action: String
     let available, executionEligible, executionAuthority: Bool
-    let receivedAt, expires: Double?
+    let receivedAt, expires, serverTime: Double?
     let holdingsCount, instrumentCount: Int?
+
+    // Charge the full round trip to server time. A slow handset must not extend
+    // the server deadline. Older responses can wait briefly for the local clock.
+    func remaining(at now: Date, roundTrip: Double) -> Double? {
+        guard let receivedAt, let expires, receivedAt.isFinite, expires.isFinite,
+              expires > receivedAt, expires - receivedAt <= 60.001,
+              roundTrip.isFinite, roundTrip >= 0 else { return nil }
+        let local = now.timeIntervalSince1970
+        var upper = local
+        if let serverTime {
+            guard serverTime.isFinite, serverTime >= receivedAt,
+                  serverTime <= local + 2, local <= serverTime + roundTrip + 2 else { return nil }
+            upper = max(local, serverTime + roundTrip)
+        }
+        guard receivedAt <= local, upper < expires else { return nil }
+        return expires - upper
+    }
+
+    func receiptWait(at now: Date) -> Double? {
+        DiscoverReceiptClock.wait(for: receivedAt, at: now)
+    }
 
     func matches(account: UUID, connection: UUID, broker: String, now: Date) -> Bool {
         guard available, accountId == account, connectionId == connection, broker == provider,

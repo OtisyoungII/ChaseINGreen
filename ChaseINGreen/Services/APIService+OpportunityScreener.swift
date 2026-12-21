@@ -12,7 +12,19 @@ extension APIService {
     func marketDiscovery(token: String, session: UInt64) async throws -> MarketScan {
         let data = try await sendRequest(path: "/opportunity-screener/market?venues=true", method: "GET",
             accessToken: token, label: "marketDiscovery", expectedAuthGeneration: session)
-        return try MarketScan.decode(data)
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        let batch = try decoder.decode(MarketScan.self, from: data)
+        let now = Date()
+        let stamps = [batch.krakenCatalog?.receivedAt, batch.venueCatalog?.receivedAt]
+            + (batch.venueObservations ?? []).map { Optional($0.observed) }
+        // Wait once for a small lead; never rewrite a provider timestamp or TTL.
+        if let wait = stamps.compactMap({ DiscoverReceiptClock.wait(for: $0, at: now) }).max(), wait > 0 {
+            try await Task.sleep(for: .seconds(wait))
+        }
+        try Task.checkCancellation()
+        guard batch.valid else { throw URLError(.cannotParseResponse) }
+        return batch
     }
 
     func marketContext(_ symbol: String, token: String, session: UInt64) async throws -> MarketContextRead {

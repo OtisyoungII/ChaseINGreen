@@ -630,33 +630,106 @@ private struct DiscoverAccountDetails: View {
     @State private var evidence: DiscoverAccountRead?
     @State private var loading = false
     @ObservedObject private var session = AuthSessionCoordinator.shared
+    @Environment(\.scenePhase) private var phase
+    @State private var revision = 0
+    @State private var deadline: ContinuousClock.Instant?
+    @State private var verifiedSelection = false
+    @State private var syncing = false
+    @State private var notice: String?
 
     var body: some View {
         DisclosureGroup("Account coverage", isExpanded: $expanded) {
-            if loading {
+            if loading || syncing {
                 ProgressView()
-            } else if let evidence, session.isCurrentSession(generation),
+            } else if let evidence, phase == .active, let deadline, ContinuousClock.now < deadline,
+                      session.isCurrentSession(generation),
                       evidence.matches(account: account, connection: connection, broker: broker, now: Date()) {
                 LabeledContent("Holdings", value: evidence.holdingsCount.map(String.init) ?? "Unknown")
                 LabeledContent("Listed instruments", value: evidence.instrumentCount.map(String.init) ?? "Unknown")
                 Text("Execution permissions and protection remain unverified.").font(.caption)
             } else {
-                Text("Current account coverage unavailable.").font(.caption)
+                Text(notice ?? "Current account coverage unavailable.").font(.caption)
+                if broker == "robinhood" && verifiedSelection {
+                    Button("Sync Robinhood · read only") { Task { await syncRobinhood() } }
+                        .buttonStyle(.bordered)
+                } else {
+                    Button("Check saved coverage") { revision += 1 }.buttonStyle(.bordered)
+                }
             }
         }
-        .task(id: expanded) {
-            guard expanded, session.isCurrentSession(generation) else { return }
-            loading = true
+        .task(id: "\(expanded)|\(phase)|\(revision)|\(generation)") {
             evidence = nil
-            let read = try? await APIService.shared.discoverAccount(account, connection: connection,
-                                                                     token: token, session: generation)
+            deadline = nil
+            verifiedSelection = false
+            guard expanded, phase == .active, session.isCurrentSession(generation) else { return }
+            await readSaved()
+        }
+    }
+
+    @MainActor private func readSaved() async {
+        var prior: Double?
+        while !Task.isCancelled && expanded && phase == .active && session.isCurrentSession(generation) {
+            loading = true
+            let started = ContinuousClock.now
+            let result = try? await APIService.shared.discoverAccount(account, connection: connection,
+                                                                       token: token, session: generation)
+            guard !Task.isCancelled, session.isCurrentSession(generation) else { return }
+            guard let read = result, read.accountId == account, read.connectionId == connection,
+                  read.provider == broker, read.action == "NO_TRADE", !read.executionAuthority,
+                  !read.executionEligible else { loading = false; return }
+            verifiedSelection = true
+            guard let wait = read.receiptWait(at: Date()), read.available else { loading = false; return }
+            if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
             guard !Task.isCancelled, session.isCurrentSession(generation) else { return }
             loading = false
-            guard let read, read.matches(account: account, connection: connection, broker: broker, now: Date()),
-                  let expires = read.expires else { return }
+            let elapsed = started.duration(to: .now).components
+            let seconds = Double(elapsed.seconds) + Double(elapsed.attoseconds) / 1e18
+            let now = Date()
+            guard let remaining = read.remaining(at: now, roundTrip: seconds),
+                  read.matches(account: account, connection: connection, broker: broker, now: now),
+                  let receipt = read.receivedAt, receipt > (prior ?? 0) else { return }
+            prior = receipt
+            notice = nil
+            let end = ContinuousClock.now.advanced(by: .seconds(remaining))
+            deadline = end
             evidence = read
-            try? await Task.sleep(for: .seconds(max(0, expires - Date().timeIntervalSince1970)))
-            if !Task.isCancelled { evidence = nil }
+            do { try await Task.sleep(until: end, clock: .continuous) } catch { return }
+            evidence = nil
+            // Only the existing IBKR bridge collects. Re-read its saved generation
+            // at expiry while this disclosure is on screen. Stop on any miss.
+            guard broker == "ibkr" else { return }
         }
+    }
+
+    @MainActor private func syncRobinhood() async {
+        guard broker == "robinhood", verifiedSelection, expanded, !syncing,
+              phase == .active, session.isCurrentSession(generation) else { return }
+        let coordinator = AppRefreshCoordinator.shared
+        let key = "\(connection):\(account)"
+        guard coordinator.beginProviderRefresh(provider: broker, connectionID: key, accessToken: token,
+            maximumAge: 60, failureCooldown: 120, owner: "Discover", reason: "owner-sync",
+            scope: .provider(broker)) else {
+            notice = coordinator.providerRefreshStatus(provider: broker, connectionID: key, accessToken: token, maximumAge: 60)
+            revision += 1
+            return
+        }
+        syncing = true
+        var success = false
+        defer {
+            coordinator.finishProviderRefresh(provider: broker, connectionID: key, accessToken: token,
+                                              success: success, owner: "Discover", reason: "owner-sync")
+            syncing = false
+        }
+        do {
+            _ = try await APIService.shared.sendRequest(
+                path: "/crypto-brokers/robinhood/connections/\(connection)/refresh", method: "POST",
+                accessToken: token, label: "Discover Robinhood read", expectedAuthGeneration: generation)
+            guard session.isCurrentSession(generation) else { return }
+            success = true
+            notice = nil
+        } catch {
+            notice = "Sync unavailable. Saved coverage will be checked again."
+        }
+        revision += 1
     }
 }
