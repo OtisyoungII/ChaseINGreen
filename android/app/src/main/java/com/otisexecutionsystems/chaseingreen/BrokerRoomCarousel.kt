@@ -360,6 +360,15 @@ internal fun BrokerRoomCarousel(model: ChaseModel, navigate: (ChaseDestination) 
                                     AquaEvidence(model, account)
                                 } else {
                                     AccountRoomDetail(account, room, if (active) model.scopedTrades() else emptyList())
+                                    if (active && room == RoomBroker.ROBINHOOD) {
+                                        val binding = discoverBinding(model.brokers.orEmpty(), account.key(), model.customer?.userId)
+                                        if (binding?.key?.broker == "robinhood") {
+                                            TextButton(enabled = !model.busy && model.reading == null,
+                                                onClick = { model.syncRobinhood(binding) }) {
+                                                Text("Sync selected Robinhood connection", color = room.accent)
+                                            }
+                                        }
+                                    }
                                     if (active && room == RoomBroker.KRAKEN && account.krakenEligible(model.customer?.userId)) {
                                         TextButton(enabled = !model.busy && model.reading == null,
                                             onClick = { model.syncKraken(account) }) {

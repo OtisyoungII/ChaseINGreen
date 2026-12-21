@@ -470,11 +470,11 @@ internal class ChaseApi {
             decodePage(JSONObject(get(catalog.path(offset), token)), catalog, offset, previous, java.time.Instant.now().seconds())
         }
 
-    suspend fun inspectRobinhood(token: String, binding: DiscoverBinding, refresh: Boolean) = withContext(Dispatchers.IO) {
-        require(BuildConfig.DISCOVER_ACCEPTANCE && ownerToken(token, binding.owner) &&
+    suspend fun syncRobinhood(token: String, binding: DiscoverBinding) = withContext(Dispatchers.IO) {
+        require(ownerToken(token, binding.owner) &&
             binding.key.broker == "robinhood" && validId(binding.key.connection))
         val path = "/crypto-brokers/robinhood/connections/" + binding.key.connection
-        val data = JSONObject(if (refresh) request("$path/refresh", token, "POST", "{}") else get("$path/truth", token))
+        val data = JSONObject(request("$path/refresh", token, "POST", "{}"))
         require(data.getJSONObject("connection").get("id") == binding.key.connection)
         val accounts = data.getJSONArray("accounts")
         val row = (0 until accounts.length()).map { accounts.getJSONObject(it) }.single {
@@ -484,20 +484,27 @@ internal class ChaseApi {
         }
         val snapshot = row.getJSONObject("snapshot")
         val account = snapshot.getJSONObject("account")
-        val age = java.time.Duration.between(java.time.Instant.parse(account.getString("received_at")), java.time.Instant.now()).toMillis()
-        val stage = data.optJSONObject("diagnostics")?.optString("stage")?.takeIf {
-            it in setOf("CREDENTIAL_LOAD","PROVIDER_READ","NORMALIZATION","PERSISTENCE","COMPLETE")
-        } ?: "unknown"
-        val health = row.optJSONObject("endpoint_health")
-        val codes = listOf("authentication","accounts","products","quotes","holdings","orders").joinToString(" ") { field ->
-            val status = health?.opt(field)
-            val values = if (status is JSONObject) status.keys().asSequence().map { status.opt(it) }.toSet() else setOf(status)
-            field + "=" + values.map { if (it in setOf("HEALTHY","NOT_CHECKED","RATE_LIMITED","NORMALIZATION_FAILURE","UNAVAILABLE","AUTHENTICATION_FAILED","PERMISSION_DENIED")) it else "unknown" }.distinct().joinToString(",")
+        val stamp = java.time.Instant.parse(account.getString("received_at"))
+        val age = java.time.Duration.between(stamp, java.time.Instant.now()).toMillis()
+        if (BuildConfig.DISCOVER_ACCEPTANCE) {
+            val stage = data.optJSONObject("diagnostics")?.optString("stage")?.takeIf {
+                it in setOf("CREDENTIAL_LOAD","PROVIDER_READ","NORMALIZATION","PERSISTENCE","COMPLETE")
+            } ?: "unknown"
+            val health = row.optJSONObject("endpoint_health")
+            val codes = listOf("authentication","accounts","products","quotes","holdings","orders").joinToString(" ") { field ->
+                val status = health?.opt(field)
+                val values = if (status is JSONObject) status.keys().asSequence().map { status.opt(it) }.toSet() else setOf(status)
+                field + "=" + values.map { if (it in setOf("HEALTHY","NOT_CHECKED","RATE_LIMITED","NORMALIZATION_FAILURE","UNAVAILABLE","AUTHENTICATION_FAILED","PERMISSION_DENIED")) it else "unknown" }.distinct().joinToString(",")
+            }
+            val positions = snapshot.opt("positions_complete") as? Boolean
+            val orders = snapshot.opt("orders_complete") as? Boolean
+            val fresh = account.opt("freshness") == "FRESH"
+            android.util.Log.i("CigDiscoverQA", "${java.time.Instant.now()} sync=true ageMs=$age fresh=$fresh positionsComplete=$positions ordersComplete=$orders stage=$stage $codes")
         }
-        val positions = snapshot.opt("positions_complete") as? Boolean
-        val orders = snapshot.opt("orders_complete") as? Boolean
-        val fresh = account.opt("freshness") == "FRESH"
-        android.util.Log.i("CigDiscoverQA", "${java.time.Instant.now()} sync=$refresh ageMs=$age fresh=$fresh positionsComplete=$positions ordersComplete=$orders stage=$stage $codes")
+        kotlinx.coroutines.delay(receiptWaitMs(stamp.seconds(), java.time.Instant.now().seconds()))
+        require(account.opt("freshness") == "FRESH" && snapshot.opt("positions_complete") == true &&
+            java.time.Duration.between(stamp, java.time.Instant.now()).seconds in 0L..59L)
+        stamp
     }
 
     suspend fun discoverAccount(token: String, binding: DiscoverBinding) = withContext(Dispatchers.Default) {

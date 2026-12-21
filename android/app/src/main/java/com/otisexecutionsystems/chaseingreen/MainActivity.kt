@@ -912,12 +912,47 @@ internal class ChaseModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
-    suspend fun checkRobinhood(binding: DiscoverBinding, refresh: Boolean) {
+    fun syncRobinhood(binding: DiscoverBinding) = run {
         val epoch = selectionEpoch
+        fun matches() = epoch == selectionEpoch && ChaseAccessPolicy.brokerRoom(customer) &&
+            binding.key.broker == "robinhood" && binding.key == selectedBroker &&
+            discoverBinding(brokers.orEmpty(), selectedBroker, customer?.userId) == binding
+        if (!matches() || reading != null) return@run
+        val remaining = (brokerRetry[binding.key] ?: 0L) - elapsed()
+        if (remaining > 0L) {
+            message = "Retry selected connection in " + (remaining / 1000 + 1) + " seconds."
+            return@run
+        }
         val token = discoveryToken(binding.owner)
-        require(BuildConfig.DISCOVER_ACCEPTANCE && ChaseAccessPolicy.discoveryResearch(customer) &&
-            epoch == selectionEpoch && discoverBinding(brokers.orEmpty(), selectedBroker, customer?.userId) == binding)
-        api.inspectRobinhood(token, binding, refresh)
+        if (!matches()) return@run
+        val stamp = try {
+            api.syncRobinhood(token, binding)
+        } catch (e: ApiStatus) {
+            if (!matches()) return@run
+            if (e.code != 429) throw e
+            brokerRetry[binding.key] = elapsed() + maxOf(e.retryMs, 60_000L)
+            message = "Robinhood refresh is cooling down. Try again in a minute."
+            return@run
+        }
+        if (!matches()) return@run
+        brokerRetry[binding.key] = elapsed() + 60_000L
+        tradingCalendar = null
+        calendarDay = null
+        openTrades = null
+        accountsAt = 0
+        load(3, token)
+        if (epoch != selectionEpoch || selectedBroker != binding.key || customer?.userId != binding.owner) return@run
+        if (!matches()) {
+            message = "Could not confirm the selected account. Refresh accounts."
+            return@run
+        }
+        val saved = try {
+            api.discoverAccount(token, binding)
+        } catch (_: IncompleteAccountSnapshot) { null }
+        if (!matches()) return@run
+        message = if (saved != null && saved.current(Instant.now().seconds()) &&
+            saved.received >= stamp.seconds() - 0.000001) "Robinhood snapshot · " + epochLabel(saved.received)
+            else "Robinhood sync unconfirmed. Refresh the selected account."
     }
 
     suspend fun readSelected(binding: DiscoverBinding): AccountEvidence {
