@@ -160,7 +160,7 @@ final class AppleEntitlementPolicyTests: XCTestCase {
                           gold: Bool? = true, sameSession: Bool = true,
                           locallyActive: Bool = true) -> AppleEntitlementPolicy.Delivery {
         let response = AppleSubscriptionContract.SyncResponse(success: success, is_gold: gold,
-            subscription: .init(status: status, environment: reported))
+            subscription: .init(status: status, environment: reported, is_active: ["active","sandbox_active"].contains(status)))
         return AppleEntitlementPolicy.delivery(for: response, transactionEnvironment: actual,
                                                sameSession: sameSession, locallyActive: locallyActive)
     }
@@ -182,6 +182,16 @@ final class AppleEntitlementPolicyTests: XCTestCase {
         XCTAssertEqual(delivery("active"), .retry)
         XCTAssertEqual(delivery("active", reported: nil, actual: "Production"), .retry)
         XCTAssertEqual(delivery("sandbox_active", reported: "Xcode", actual: "Xcode"), .retry)
+    }
+
+    func testContradictoryReceiptsStayUnfinished() {
+        for active in [nil, false, true] as [Bool?] {
+            let response = AppleSubscriptionContract.SyncResponse(success: true, is_gold: true,
+                subscription: .init(status: active == true ? "revoked" : "active",
+                                    environment: "Production", is_active: active))
+            XCTAssertEqual(AppleEntitlementPolicy.delivery(for: response, transactionEnvironment: "Production",
+                sameSession: true, locallyActive: true), .retry)
+        }
     }
 
     func testExpirationAndRevocationAreTerminalWithoutGold() {

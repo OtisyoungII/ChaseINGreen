@@ -58,7 +58,6 @@ struct AdminUserDetailView: View {
 
     private let plans = [
         "automatic",
-        "gold",
         "admin",
     ]
 
@@ -73,9 +72,7 @@ struct AdminUserDetailView: View {
 
         _alias = State(initialValue: user.alias ?? "")
         _selectedPlan = State(
-            initialValue: user.adminPlanOverride == "secret"
-                ? "automatic"
-                : (user.adminPlanOverride ?? "automatic")
+            initialValue: user.adminPlanOverride == "admin" ? "admin" : "automatic"
         )
         _testerGroup = State(initialValue: user.testerGroup ?? "")
         _appVersionLabel = State(initialValue: user.appVersionLabel ?? "")

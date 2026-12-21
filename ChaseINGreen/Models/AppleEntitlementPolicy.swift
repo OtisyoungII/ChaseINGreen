@@ -39,6 +39,7 @@ enum AppleSubscriptionContract {
             let status: String
             let environment: String?
             var reason_code: String? = nil
+            var is_active: Bool? = nil
 
             var failureMessage: String {
                 switch reason_code {
@@ -144,11 +145,11 @@ enum AppleEntitlementPolicy {
               environment == "production" || environment == "sandbox" else { return .retry }
         switch (environment, response.subscription.status) {
         case ("production", "active"), ("sandbox", "sandbox_active"):
-            return response.is_gold == true ? .active : .retry
+            return response.is_gold == true && response.subscription.is_active == true ? .active : .retry
         case (_, "no_entitlement") where locallyActive:
             return .retry
         case (_, "inactive"), (_, "revoked"), (_, "no_entitlement"):
-            return .inactive
+            return response.subscription.is_active == false ? .inactive : .retry
         default:
             return .retry
         }

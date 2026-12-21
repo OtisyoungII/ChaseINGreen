@@ -33,6 +33,8 @@ struct SessionCapabilityProfile: Equatable {
     var canUseCustomerChartTools: Bool { hasGold || canAccessBatCave }
     var canUseBasicAI: Bool { hasGold || canAccessBatCave }
     var canReviewCopyQualification: Bool { !isBanned && isAdmin }
+    // Presentation only. Each operation still needs server and broker authorization.
+    var canOpenBoundBrokerWorkspace: Bool { hasGold || canAccessBatCave }
     var canUseMarketDiscovery: Bool { hasGold || canAccessBatCave }
     var canUseDiscovery: Bool { canAccessBatCave }
     var canUseAdvancedAI: Bool { canAccessBatCave }

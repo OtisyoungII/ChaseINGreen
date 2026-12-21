@@ -9,6 +9,7 @@ final class BrokerRoomAccessTests: XCTestCase {
                     for banned in [false, true] {
                         let profile = SessionCapabilityProfile(plan: "ignored", isGold: gold, isSecret: secret, isAdmin: admin, isBanned: banned)
                         XCTAssertEqual(BrokerRoomAccessPolicy.permits(profile), !banned && (gold || secret || admin))
+                        XCTAssertEqual(profile.canOpenBoundBrokerWorkspace, profile.hasGold || profile.canAccessBatCave)
                         XCTAssertEqual(profile.canAccessBatCave, !banned && (secret || admin))
                         XCTAssertEqual(profile.canUseAdvancedAI, !banned && (secret || admin))
                     }

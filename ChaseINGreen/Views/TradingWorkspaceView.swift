@@ -2898,7 +2898,7 @@ struct BrokerRoomWorkspaceDestination: View {
     @State private var message = "Validating selected account and instrument…"
     var body: some View {
         Group {
-            if let context, session.capabilityProfile?.canAccessBatCave == true {
+            if let context, session.capabilityProfile?.canOpenBoundBrokerWorkspace == true {
                 TradingWorkspaceView(accessToken: accessToken, symbol: context.canonicalSymbol,
                     broker: route.provider, accountKey: route.accountID.uuidString,
                     instrumentContext: context, roomRoute: route)
@@ -2907,7 +2907,7 @@ struct BrokerRoomWorkspaceDestination: View {
         }
         .task(id: "\(session.sessionGeneration)|\(phase)|\(route)") {
             context = nil
-            guard phase == .active, session.capabilityProfile?.canAccessBatCave == true else { return }
+            guard phase == .active, session.capabilityProfile?.canOpenBoundBrokerWorkspace == true else { return }
             let generation = session.sessionGeneration
             do {
                 let accounts = try await AppRefreshCoordinator.shared.brokerAccounts(accessToken: accessToken, force: true, includeInactive: true)
