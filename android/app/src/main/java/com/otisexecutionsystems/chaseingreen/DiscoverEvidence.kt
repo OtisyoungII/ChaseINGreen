@@ -46,7 +46,7 @@ private fun JSONObject.summary(provider: String): VenueSummary {
 }
 
 internal data class DiscoverBatch(val rows: List<ScanRow>, val catalogs: List<VenueSummary>, val expires: Instant)
-internal fun decodeVenues(batch: JSONObject, broad: List<ScanRow>, now: Instant): DiscoverBatch {
+internal fun decodeVenues(batch: JSONObject, broad: List<ScanRow>, now: Instant, arrived: Instant = now): DiscoverBatch {
     val expiry = if (batch.isNull("expires_at")) null else Instant.parse(batch.getString("expires_at"))
     val evaluated = if (batch.isNull("evaluated_at")) null else Instant.parse(batch.getString("evaluated_at"))
     require(evaluated == null || (evaluated <= now && (expiry == null || evaluated < expiry)))
@@ -69,7 +69,7 @@ internal fun decodeVenues(batch: JSONObject, broad: List<ScanRow>, now: Instant)
                 v.get("execution_authority") == false && v.get("action") == "NO_TRADE")
             val at = v.time("observed")
             val end = v.time("expires")
-            require(validWindow(at, received, end, now.seconds(), 300))
+            require(at <= arrived.seconds() && validWindow(at, received, end, now.seconds(), 300))
             ScanRow(v.word("symbol"), v.price("price"), Instant.parse(epochLabel(at)), Instant.parse(epochLabel(end)),
                 true, "informational", null, null, null, null, null,
                 (v.opt("change_pct") as? Number)?.toDouble()?.takeIf { it.isFinite() },

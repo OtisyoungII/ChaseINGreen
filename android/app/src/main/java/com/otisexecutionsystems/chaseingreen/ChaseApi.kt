@@ -436,13 +436,19 @@ internal class ChaseApi {
 
     suspend fun scan(token: String): DiscoverBatch = withContext(Dispatchers.Default) {
         val raw = JSONObject(get("$DISCOVER_MARKET?venues=true", token))
+        val arrived = java.time.Instant.now()
+        val checked = raw.optJSONObject("venue_cache")?.opt("checked_at") as? Number
+        val leadMs = checked?.let { kotlin.math.ceil((it.toDouble() - arrived.seconds()) * 1000).toLong() }
+        // A server check can slightly lead the handset. Suspend only this read until the
+        // check is in the past. Never relax the observation cutoff or shift an expiry.
+        if (leadMs != null && leadMs in 1L..1000L) kotlinx.coroutines.delay(leadMs)
         val now = java.time.Instant.now()
-        val batch = decodeMarket(raw, now)
+        val batch = decodeMarket(raw, now, arrived)
         if (BuildConfig.DISCOVER_ACCEPTANCE) {
             val cache = raw.optJSONObject("venue_cache")
             val source = cache?.optString("source")?.takeIf { it in setOf("cache","request","unavailable","cached","retained","memory","snapshot") } ?: "other"
             val count = cache?.opt("count") as? Number
-            android.util.Log.i("CigDiscoverQA", "$now source=$source count=$count expires=${batch.expires} accepted=${batch.rows.size} current=${batch.rows.count { it.current(now) }} kraken=${batch.rows.count { it.provider == "kraken" }}")
+            android.util.Log.i("CigDiscoverQA", "$now source=$source count=$count checkLeadMs=$leadMs expires=${batch.expires} accepted=${batch.rows.size} current=${batch.rows.count { it.current(now) }} kraken=${batch.rows.count { it.provider == "kraken" }}")
         }
         batch
     }
@@ -466,8 +472,8 @@ internal class ChaseApi {
         decodeAccount(raw, binding, java.time.Instant.now().seconds())
     }
 
-    internal fun decodeMarket(batch: JSONObject, now: java.time.Instant): DiscoverBatch {
-        if (batch.isNull("expires_at") || batch.isNull("evaluated_at")) return decodeVenues(batch, emptyList(), now)
+    internal fun decodeMarket(batch: JSONObject, now: java.time.Instant, arrived: java.time.Instant = now): DiscoverBatch {
+        if (batch.isNull("expires_at") || batch.isNull("evaluated_at")) return decodeVenues(batch, emptyList(), now, arrived)
         val expiry = java.time.Instant.parse(batch.getString("expires_at"))
         val rows = if (batch.has("candidates")) batch.getJSONArray("candidates") else JSONArray()
         require(rows.length() <= 256)
@@ -506,7 +512,7 @@ internal class ChaseApi {
                     o.text("retrieved_at")?.let(java.time.Instant::parse))
             }.getOrNull()
         }
-        return decodeVenues(batch, broad, now)
+        return decodeVenues(batch, broad, now, arrived)
     }
 
     suspend fun recent(token: String, before: Int?): ObservationPage {
