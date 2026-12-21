@@ -1,5 +1,8 @@
 package com.otisexecutionsystems.chaseingreen
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -85,17 +88,18 @@ internal fun SelectedDiscoverAccount(model: ChaseModel, binding: DiscoverBinding
 }
 
 @Composable
-internal fun DiscoverCatalog(model: ChaseModel, owner: String, source: VenueSummary, now: Double, query: String) {
+internal fun DiscoverCatalog(model: ChaseModel, owner: String, source: VenueSummary, now: () -> Double, query: String) {
     CatalogPages(owner, source, now, query, { offset, previous ->
         model.discoverPage(owner, source, offset, previous)
     }) { model.discoveryDenied(owner, it) }
 }
 
 @Composable
-internal fun CatalogPages(owner: String, source: VenueSummary, now: Double, query: String,
+internal fun CatalogPages(owner: String, source: VenueSummary, now: () -> Double, query: String,
     read: suspend (Int, InstrumentPage?) -> InstrumentPage, onFailure: (Exception) -> Unit) {
     val name = marketSource(source.provider)
-    if (!source.current(now)) {
+    val current by remember(source, now) { derivedStateOf { source.current(now()) } }
+    if (!current) {
         Text("$name catalog expired. Refresh markets.")
         return
     }
@@ -120,7 +124,13 @@ internal fun CatalogPages(owner: String, source: VenueSummary, now: Double, quer
         }
     }
     TextButton(onClick = { move(if (offset < 0) 0 else -1) }) {
-        Text(name + " · " + source.count + " instruments " + if (offset < 0) "›" else "⌃")
+        val label = name + " · " + source.count + " instruments"
+        if (source.provider == "kraken") {
+            // Animate the disclosure without resizing the entire gradient card on every frame.
+            val angle by animateFloatAsState(if (offset < 0) 0f else -90f, tween(180), label = "Kraken disclosure")
+            Text(label)
+            Text("›", Modifier.padding(start = 5.dp).graphicsLayer { rotationZ = angle })
+        } else Text(label + if (offset < 0) " ›" else " ⌃")
     }
     if (offset < 0) return
     Text("Catalog received " + epochLabel(source.received), fontSize = 12.sp)
@@ -148,7 +158,7 @@ internal fun CatalogPages(owner: String, source: VenueSummary, now: Double, quer
         Text(item.native + " · " + item.product, color = MaterialTheme.colorScheme.primary)
         when {
             q == null -> Text(item.reason)
-            !q.current(now) -> Text("Quote expired")
+            !q.current(now()) -> Text("Quote expired")
             else -> {
                 Text("Reference bid / ask · " + q.bid + " / " + q.ask)
                 Text("Observed " + epochLabel(q.at) + " · expires " + epochLabel(q.expires), fontSize = 12.sp)

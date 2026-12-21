@@ -1607,9 +1607,9 @@ internal fun resolveMarketSymbol(value: String): String = when (value.trim().upp
 }
 
 @Composable
-private fun ChaseCard(content: @Composable ColumnScope.() -> Unit) {
+private fun ChaseCard(animateSize: Boolean = true, content: @Composable ColumnScope.() -> Unit) {
     Column(
-        Modifier.fillMaxWidth().animateContentSize(tween(180)).padding(vertical = 5.dp)
+        Modifier.fillMaxWidth().then(if (animateSize) Modifier.animateContentSize(tween(180)) else Modifier).padding(vertical = 5.dp)
             .clip(RoundedCornerShape(22.dp))
             .background(Brush.linearGradient(listOf(Color.White.copy(alpha = 0.13f), Surface, Gold.copy(alpha = 0.08f))))
             .border(1.dp, Gold.copy(alpha = 0.42f), RoundedCornerShape(22.dp))
@@ -2189,20 +2189,30 @@ internal fun DiscoverOpportunities(model: ChaseModel, navigate: (ChaseDestinatio
     var history by androidx.compose.runtime.saveable.rememberSaveable(model.customer?.userId) { mutableStateOf(false) }
     var broker by androidx.compose.runtime.saveable.rememberSaveable(model.customer?.userId) { mutableStateOf("ALL") }
     var session by androidx.compose.runtime.saveable.rememberSaveable(model.customer?.userId) { mutableStateOf("ALL") }
-    val scan = model.marketScan.orEmpty().filter { it.symbol.contains(query.trim(), true) &&
-        matchesSource(it.provider, it.session, broker, session) &&
-        (asset == "ALL" || asset == it.asset) && (direction == "BOTH" || direction == it.direction) }
-    val recent = scan.filter { it.source != "Founder" && it.current(now) }
-        .sortedWith(compareByDescending<ScanRow> { it.momentum }.thenBy { it.symbol })
+    val rows = model.marketScan
+    val scan = remember(rows, query, broker, session, asset, direction) {
+        rows.orEmpty().filter { it.symbol.contains(query.trim(), true) &&
+            matchesSource(it.provider, it.session, broker, session) &&
+            (asset == "ALL" || asset == it.asset) && (direction == "BOTH" || direction == it.direction) }
+    }
+    // Tick only the visible time-sensitive content. Catalog-only rows never have quotes.
+    val recent by remember(scan) {
+        val ordered = scan.filter { it.source != "Founder" }
+            .sortedWith(compareByDescending<ScanRow> { it.momentum }.thenBy { it.symbol })
+        derivedStateOf { ordered.filter { it.current(now) } }
+    }
     var rankedView by androidx.compose.runtime.saveable.rememberSaveable(model.customer?.userId, research) { mutableStateOf(false) }
-    val expired = snapshot?.expiresAt?.let { runCatching { !Instant.parse(it).isAfter(now) }.getOrDefault(true) } ?: true
+    val expired by remember(snapshot?.expiresAt) {
+        val deadline = snapshot?.expiresAt?.let { runCatching { Instant.parse(it) }.getOrNull() }
+        derivedStateOf { deadline == null || !deadline.isAfter(now) }
+    }
     val available = remember(snapshot, query, broker, session) {
         filterDiscovery(snapshot?.candidates.orEmpty(), query, "ALL", "BOTH", broker, session)
     }
     val filtered = remember(available, asset, direction) { filterDiscovery(available, "", asset, direction) }
     val generationStale = expired || snapshot?.status == "stale" || snapshot?.availability == "stale"
-    val ranked = filtered.filter { rankedDiscoveryEvidence(it, generationStale, now) }
-    val diagnostics = filtered - ranked.toSet()
+    val ranked = if (rankedView && research) filtered.filter { rankedDiscoveryEvidence(it, generationStale, now) } else emptyList()
+    val diagnostics = if (rankedView && research) filtered - ranked.toSet() else emptyList()
     LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
             Text("Market movers", color = Gold, fontSize = 22.sp, fontWeight = FontWeight.Bold)
@@ -2242,7 +2252,9 @@ internal fun DiscoverOpportunities(model: ChaseModel, navigate: (ChaseDestinatio
                     session in setOf("ALL", "Continuous") && direction == "BOTH"
             }
             items(catalogs, key = { "catalog-" + it.provider }) { source ->
-                ChaseCard { DiscoverCatalog(model, owner, source, now.seconds(), query) }
+                ChaseCard(animateSize = source.provider != "kraken") {
+                    DiscoverCatalog(model, owner, source, { now.seconds() }, query)
+                }
             }
             if (recent.isEmpty() && catalogs.isEmpty() && model.discoveryError == null) item {
                 val count = available.count { rankedDiscoveryEvidence(it, generationStale, now) }

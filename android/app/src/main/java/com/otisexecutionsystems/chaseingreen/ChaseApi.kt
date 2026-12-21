@@ -88,6 +88,14 @@ internal class ChaseApi {
                 connection.outputStream.bufferedWriter().use { it.write(body) }
             }
             status = connection.responseCode
+            if (BuildConfig.DISCOVER_ACCEPTANCE) {
+                val op = when (path.substringBefore('?')) {
+                    DISCOVER_MARKET -> "market"
+                    "$DISCOVER_MARKET/account" -> "selected"
+                    else -> null
+                }
+                if (op != null) android.util.Log.i("CigDiscoverQA", "${java.time.Instant.now()} $op status=$status")
+            }
             if (BuildConfig.DEBUG && operation == "aqua_snapshot" && connection.date > 0)
                 android.util.Log.d("CigPerf", "response_date_lead " + (connection.date - System.currentTimeMillis()) + "ms")
             when (status) {
@@ -427,7 +435,16 @@ internal class ChaseApi {
     }
 
     suspend fun scan(token: String): DiscoverBatch = withContext(Dispatchers.Default) {
-        decodeMarket(JSONObject(get("$DISCOVER_MARKET?venues=true", token)), java.time.Instant.now())
+        val raw = JSONObject(get("$DISCOVER_MARKET?venues=true", token))
+        val now = java.time.Instant.now()
+        val batch = decodeMarket(raw, now)
+        if (BuildConfig.DISCOVER_ACCEPTANCE) {
+            val cache = raw.optJSONObject("venue_cache")
+            val source = cache?.optString("source")?.takeIf { it in setOf("cache","request","unavailable","cached","retained","memory","snapshot") } ?: "other"
+            val count = cache?.opt("count") as? Number
+            android.util.Log.i("CigDiscoverQA", "$now source=$source count=$count expires=${batch.expires} accepted=${batch.rows.size} current=${batch.rows.count { it.current(now) }} kraken=${batch.rows.count { it.provider == "kraken" }}")
+        }
+        batch
     }
 
     suspend fun instruments(token: String, catalog: VenueSummary, offset: Int, previous: InstrumentPage?) =
@@ -438,7 +455,15 @@ internal class ChaseApi {
 
     suspend fun discoverAccount(token: String, binding: DiscoverBinding) = withContext(Dispatchers.Default) {
         require(ownerToken(token, binding.owner))
-        decodeAccount(JSONObject(get(binding.path, token)), binding, java.time.Instant.now().seconds())
+        val raw = JSONObject(get(binding.path, token))
+        if (BuildConfig.DISCOVER_ACCEPTANCE) {
+            val matched = raw.opt("account_id") == binding.key.id && raw.opt("connection_id") == binding.key.connection &&
+                raw.opt("provider") == binding.key.broker
+            val available = raw.opt("available") as? Boolean
+            val reason = if (raw.opt("reason") == "stale_or_incomplete") "stale_or_incomplete" else "unspecified"
+            android.util.Log.i("CigDiscoverQA", "${java.time.Instant.now()} matched=$matched available=$available reason=$reason")
+        }
+        decodeAccount(raw, binding, java.time.Instant.now().seconds())
     }
 
     internal fun decodeMarket(batch: JSONObject, now: java.time.Instant): DiscoverBatch {

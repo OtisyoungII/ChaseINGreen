@@ -41,6 +41,7 @@ android {
             buildConfigField("String", key, "\"$value\"")
         }
         buildConfigField("boolean", "PLAY_PURCHASES_ENABLED", purchasesEnabled.toString())
+        buildConfigField("boolean", "DISCOVER_ACCEPTANCE", (providers.gradleProperty("discoverAcceptance").orNull == "true" && !purchasesEnabled).toString())
     }
     testOptions { unitTests.isIncludeAndroidResources = true }
     buildFeatures { compose = true; buildConfig = true }

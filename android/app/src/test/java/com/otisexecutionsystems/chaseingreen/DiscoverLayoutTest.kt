@@ -44,7 +44,7 @@ class DiscoverLayoutTest {
             listOf(row) + List(99) { DiscoverInstrument("N$it", "spot", null, "Catalog only") })
         compose.setContent {
             Column {
-                CatalogPages("fixture", source, clock.value, "", { offset, previous ->
+                CatalogPages("fixture", source, { clock.value }, "", { offset, previous ->
                     if (offset == 0) first else {
                         check(previous === first && offset == 100)
                         next.await()
