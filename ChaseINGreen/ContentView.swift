@@ -541,6 +541,9 @@ struct ContentView: View {
 
             case .failure:
                 DispatchQueue.main.async {
+                    #if DEBUG
+                    RobinhoodReadCheck.report(.session, false)
+                    #endif
                     isCheckingAccess = false
                     authMessage = nil
                 }
