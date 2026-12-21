@@ -4,6 +4,14 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.*
@@ -123,33 +131,46 @@ internal fun CatalogPages(owner: String, source: VenueSummary, now: () -> Double
             onFailure(ex)
         }
     }
-    TextButton(onClick = { move(if (offset < 0) 0 else -1) }) {
-        val label = name + " · " + source.count + " instruments"
-        if (source.provider == "kraken") {
-            // Animate the disclosure without resizing the entire gradient card on every frame.
-            val angle by animateFloatAsState(if (offset < 0) 0f else -90f, tween(180), label = "Kraken disclosure")
-            Text(label)
-            Text("›", Modifier.padding(start = 5.dp).graphicsLayer { rotationZ = angle })
-        } else Text(label + if (offset < 0) " ›" else " ⌃")
-    }
+    val label = name + " · " + source.count + " instruments"
+    val toggle = { move(if (offset < 0) 0 else -1) }
+    if (source.provider == "kraken") {
+        // Keep visual feedback on the label and chevron. The first full ripple stalled
+        // the Motorola render thread even before the catalog request completed.
+        val interaction = remember { MutableInteractionSource() }
+        val pressed by interaction.collectIsPressedAsState()
+        val focused by interaction.collectIsFocusedAsState()
+        val angle by animateFloatAsState(if (offset < 0) 0f else -90f, tween(180), label = "Kraken disclosure")
+        val tint = if (pressed || focused) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.primary
+        Row(Modifier.heightIn(min = 48.dp)
+            .semantics { stateDescription = if (offset < 0) "Collapsed" else "Expanded" }
+            .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = toggle)
+            .padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(label, color = tint, style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f, fill = false))
+            Text("›", Modifier.padding(start = 5.dp).graphicsLayer { rotationZ = angle }, color = tint)
+        }
+    } else TextButton(onClick = toggle) { Text(label + if (offset < 0) " ›" else " ⌃") }
     if (offset < 0) return
     Text("Catalog received " + epochLabel(source.received), fontSize = 12.sp)
     source.freshAtScan?.let { Text("$it verified tickers at scan time") }
     val result = page
-    if (result == null) {
-        Text(error ?: "Reading instruments…")
-        if (error != null && offset > 0) TextButton(onClick = { move(0) }) { Text("Restart from first page") }
+    if (result == null && error != null) {
+        Text(error.orEmpty())
+        if (offset > 0) TextButton(onClick = { move(0) }) { Text("Restart from first page") }
         return
     }
-    val pending = result.offset != offset
-    result.received?.let { Text("Quotes received " + epochLabel(it), fontSize = 12.sp) }
+    val pending = result?.offset != offset
+    result?.received?.let { Text("Quotes received " + epochLabel(it), fontSize = 12.sp) }
+    if (result != null || source.provider == "kraken") Row(Modifier.horizontalScroll(rememberScrollState())) {
+        TextButton(enabled = !pending && offset > 0, onClick = { move(offset - DISCOVER_PAGE_SIZE) }) { Text("Previous page") }
+        TextButton(enabled = !pending && offset + DISCOVER_PAGE_SIZE < source.count,
+            onClick = { move(offset + DISCOVER_PAGE_SIZE) }) { Text("Next page") }
+    }
+    if (result == null) {
+        Text("Reading instruments…")
+        return
+    }
     val matches = remember(result, query) { result.rows.filter { it.native.contains(query.trim(), true) } }
     var index by remember(result, query) { mutableIntStateOf(0) }
-    Row(Modifier.horizontalScroll(rememberScrollState())) {
-        TextButton(enabled = !pending && offset > 0, onClick = { move(offset - DISCOVER_PAGE_SIZE) }) { Text("Previous page") }
-        TextButton(enabled = !pending && offset + result.rows.size < source.count,
-            onClick = { move(offset + result.rows.size) }) { Text("Next page") }
-    }
     Text(if (pending) "Reading instruments…" else
         "Instruments " + (result.offset + 1) + "–" + (result.offset + result.rows.size) + " of " + source.count)
     if (matches.isEmpty()) Text("No matches on this page")
