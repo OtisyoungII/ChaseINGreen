@@ -9,6 +9,9 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -169,12 +172,30 @@ internal fun CatalogPages(owner: String, source: VenueSummary, now: () -> Double
         Text("Reading instruments…")
         return
     }
-    val matches = remember(result, query) { result.rows.filter { it.native.contains(query.trim(), true) } }
+    val matches = remember(result, query) {
+        if (query.isBlank()) result.rows else result.rows.filter { it.native.contains(query.trim(), true) }
+    }
     var index by remember(result, query) { mutableIntStateOf(0) }
     Text(if (pending) "Reading instruments…" else
         "Instruments " + (result.offset + 1) + "–" + (result.offset + result.rows.size) + " of " + source.count)
     if (matches.isEmpty()) Text("No matches on this page")
-    matches.drop(index).take(8).forEach { item ->
+    val visible = remember(matches, index) { matches.subList(index, minOf(index + 8, matches.size)) }
+    if (source.provider == "kraken" && visible.isNotEmpty()) {
+        // Public Kraken catalog entries have no prices or actions. Lay out the visible
+        // group as a single styled paragraph instead of measuring 16 separate nodes.
+        val primary = MaterialTheme.colorScheme.primary
+        val group = remember(visible, primary) {
+            buildAnnotatedString {
+                visible.forEachIndexed { i, item ->
+                    if (i > 0) append('\n')
+                    withStyle(SpanStyle(color = primary)) { append(item.native + " · " + item.product) }
+                    append('\n')
+                    append(item.reason)
+                }
+            }
+        }
+        Text(group, lineHeight = 28.sp)
+    } else visible.forEach { item ->
         val q = item.quote
         Text(item.native + " · " + item.product, color = MaterialTheme.colorScheme.primary)
         when {
