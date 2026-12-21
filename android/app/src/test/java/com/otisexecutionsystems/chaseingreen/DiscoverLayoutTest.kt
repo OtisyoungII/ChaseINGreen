@@ -42,6 +42,7 @@ class DiscoverLayoutTest {
         val row = DiscoverInstrument("FIRST", "spot", IndicativeQuote(1.0,2.0,995.0,997.0,1010.0), "")
         val first = InstrumentPage(source, 0, 997.0,
             listOf(row) + List(99) { DiscoverInstrument("N$it", "spot", null, "Catalog only") })
+        var opened: DiscoverInstrument? = null
         compose.setContent {
             Column {
                 CatalogPages("fixture", source, { clock.value }, "", { offset, previous ->
@@ -49,10 +50,12 @@ class DiscoverLayoutTest {
                         check(previous === first && offset == 100)
                         next.await()
                     }
-                }) { throw it }
+                }, { opened = it }) { throw it }
             }
         }
         compose.onNodeWithText("101 instruments", substring = true).performClick()
+        compose.onNodeWithText("FIRST", substring = true).performClick()
+        compose.runOnIdle { check(opened === row) }
         val button = compose.onNodeWithText("Next page")
         val position = button.fetchSemanticsNode().boundsInRoot
         button.performClick()
@@ -83,9 +86,11 @@ class DiscoverLayoutTest {
         val model = ChaseModel(ApplicationProvider.getApplicationContext<Application>())
         val user = Customer("fixture",null,"gold",gold,banned,internal,false)
         val now = Instant.now()
-        val row = ScanRow("BTC/USD", 10.0, now.minusSeconds(1), now.plusSeconds(120), true, "informational",
-            null,null,null,null,null,null,provider="kraken",session="24h",asset="CRYPTO")
-        val batch = DiscoverBatch(listOf(row),listOf(VenueSummary("crypto_com", 10, now.seconds(),
+        val row = ScanRow("TEST/USD", 10.0, now.minusSeconds(1), now.plusSeconds(120), true, "informational",
+            null,null,null,null,null,1.25,provider="kraken",session="24h",asset="CRYPTO",product="spot")
+        val batch = DiscoverBatch(listOf(row,
+            row.copy(symbol="FLAT",identity="flat",momentum=0.0,provider="yahoo",asset="STOCK",product=null),
+            row.copy(symbol="DOWN",identity="down",momentum=-0.004,provider="yahoo",asset="STOCK",product=null)),listOf(VenueSummary("crypto_com", 10, now.seconds(),
             now.seconds()+300, 3)), now.plusSeconds(120))
         seed(model,"customer",user)
         seed(model,"discoveryBatch",batch)
@@ -97,7 +102,7 @@ class DiscoverLayoutTest {
 
     private fun verifyGold(size: String) {
         render(true)
-        compose.onNodeWithText("Market movers").assertIsDisplayed()
+        compose.onNodeWithText("↑  Bullish").assertIsDisplayed()
         compose.onNodeWithText("Ranked setups").assertDoesNotExist()
         compose.onNodeWithText("Recent opportunities").assertDoesNotExist()
         val output = File("build/reports/discover/$size.png")
@@ -108,11 +113,13 @@ class DiscoverLayoutTest {
             }
         }
         output.outputStream().use { check(image.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)) }
-        compose.onNodeWithText("Broker · All", substring = true).performClick()
+        compose.onNodeWithText("→  Neutral").assertIsDisplayed()
+        compose.onNodeWithText("↓  Bearish").assertIsDisplayed()
+        compose.onNodeWithText("Long").assertDoesNotExist()
+        compose.onNodeWithText("Exchange · All", substring = true).performClick()
         compose.onNodeWithText("Kraken").performClick()
-        compose.onNodeWithText("Refresh markets").performScrollTo().assertIsDisplayed()
-        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("BTC/USD", substring = true))
-        compose.onNodeWithText("BTC/USD",substring = true).assertIsDisplayed()
+        compose.onNodeWithText("DOWN").assertDoesNotExist()
+        compose.onNodeWithText("TEST/USD",substring = true).assertIsDisplayed()
     }
 
     @Test @Config(qualifiers = "w360dp-h740dp-mdpi")
@@ -124,11 +131,18 @@ class DiscoverLayoutTest {
     @Test fun expiredPlanCannotShowPreviousEvidence() {
         render(false)
         compose.onNodeWithText("Discover requires verified Gold access.").assertIsDisplayed()
-        compose.onNodeWithText("Market movers").assertDoesNotExist()
+        compose.onNodeWithText("↑  Bullish").assertDoesNotExist()
+    }
+
+    @Test fun adminResearchIsSeparateFromMarketAndLiveChart() {
+        render(false, internal = true)
+        compose.onNodeWithText("↑  Bullish").assertIsDisplayed()
+        compose.onNodeWithText("Ranked setups").assertDoesNotExist()
+        compose.onNodeWithText("Live Market").assertDoesNotExist()
     }
 
     @Test fun bannedAdminCannotOpenMarket() {
         render(true, internal = true, banned = true)
-        compose.onNodeWithText("Market movers").assertDoesNotExist()
+        compose.onNodeWithText("↑  Bullish").assertDoesNotExist()
     }
 }

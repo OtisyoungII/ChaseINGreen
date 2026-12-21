@@ -81,7 +81,7 @@ internal fun decodeVenues(batch: JSONObject, broad: List<ScanRow>, now: Instant,
                 (v.opt("change_pct") as? Number)?.toDouble()?.takeIf { it.isFinite() },
                 venue = "kraken", evaluated = evaluated ?: Instant.parse(epochLabel(received)), batchExpiry = Instant.parse(epochLabel(end)),
                 provider = "kraken", session = "24h", identity = id, product = "spot", asset = "CRYPTO",
-                direction = v.word("direction"), received = Instant.parse(epochLabel(received)))
+                direction = (v.opt("direction") as? String), received = Instant.parse(epochLabel(received)))
         }.getOrNull()
     }
     val rows = (broad + observations).groupBy { it.identity }.values.mapNotNull { it.singleOrNull() }

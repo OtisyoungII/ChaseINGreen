@@ -554,7 +554,7 @@ internal class ChaseApi {
                 require(row.get("execution_authority") == false && i.text("currency") == "USD" &&
                     symbol.isNotBlank() && price.isFinite() && price > 0 && when (provider) {
                         "yahoo" -> identity == "yahoo:$symbol"
-                        "kraken", "ibkr", "robinhood" -> !native.isNullOrBlank() && !product.isNullOrBlank() &&
+                        "kraken", "ibkr", "robinhood", "crypto_com", "coinbase" -> !native.isNullOrBlank() && !product.isNullOrBlank() &&
                             identity.startsWith("$provider:") && identity.length > provider.length + 1
                         else -> false
                     })

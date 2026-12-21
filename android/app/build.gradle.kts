@@ -29,6 +29,7 @@ android {
     compileSdk = 36
     defaultConfig {
         applicationId = "com.otisexecutionsystems.chaseingreen"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         minSdk = 26
         targetSdk = 36
         versionCode = 19
@@ -85,6 +86,10 @@ dependencies {
     implementation("com.auth0.android:auth0:4.3.1")
     implementation("com.google.crypto.tink:tink-android:1.24.0")
     implementation("com.android.billingclient:billing-ktx:8.3.0")
+    androidTestImplementation(platform("androidx.compose:compose-bom:2025.05.01"))
+    androidTestImplementation("androidx.compose.ui:ui-test-junit4")
+    androidTestImplementation("androidx.test:runner:1.7.0")
+    androidTestImplementation("androidx.test.ext:junit:1.3.0")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
     testImplementation("org.robolectric:robolectric:4.14.1")
