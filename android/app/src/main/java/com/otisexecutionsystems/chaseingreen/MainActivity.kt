@@ -912,6 +912,14 @@ internal class ChaseModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
+    suspend fun checkRobinhood(binding: DiscoverBinding, refresh: Boolean) {
+        val epoch = selectionEpoch
+        val token = discoveryToken(binding.owner)
+        require(BuildConfig.DISCOVER_ACCEPTANCE && ChaseAccessPolicy.discoveryResearch(customer) &&
+            epoch == selectionEpoch && discoverBinding(brokers.orEmpty(), selectedBroker, customer?.userId) == binding)
+        api.inspectRobinhood(token, binding, refresh)
+    }
+
     suspend fun readSelected(binding: DiscoverBinding): AccountEvidence {
         val epoch = selectionEpoch
         fun matches() = epoch == selectionEpoch && ChaseAccessPolicy.discovery(customer) &&

@@ -435,7 +435,10 @@ internal class ChaseApi {
     }
 
     suspend fun scan(token: String): DiscoverBatch = withContext(Dispatchers.Default) {
-        val raw = JSONObject(get("$DISCOVER_MARKET?venues=true", token))
+        val start = android.os.SystemClock.elapsedRealtime()
+        val body = get("$DISCOVER_MARKET?venues=true", token)
+        val duration = android.os.SystemClock.elapsedRealtime() - start
+        val raw = JSONObject(body)
         val arrived = java.time.Instant.now()
         val checked = raw.optJSONObject("venue_cache")?.opt("checked_at") as? Number
         val leadMs = checked?.let { kotlin.math.ceil((it.toDouble() - arrived.seconds()) * 1000).toLong() }
@@ -448,6 +451,14 @@ internal class ChaseApi {
             val cache = raw.optJSONObject("venue_cache")
             val source = cache?.optString("source")?.takeIf { it in setOf("cache","request","unavailable","cached","retained","memory","snapshot") } ?: "other"
             val count = cache?.opt("count") as? Number
+            val evaluated = (cache?.opt("evaluated_at") as? Number)?.toDouble()
+            val delta = if (checked != null && evaluated != null) ((checked.toDouble() - evaluated) * 1000).toLong() else null
+            val venues = raw.optJSONArray("venue_observations")
+            val ages = (0 until minOf(16, venues?.length() ?: 0)).mapNotNull { i ->
+                (venues?.optJSONObject(i)?.opt("observed") as? Number)?.let { ((now.seconds() - it.toDouble()) * 1000).toLong() }
+            }
+            val age = runCatching { java.time.Duration.between(java.time.Instant.parse(raw.getString("evaluated_at")), now).toMillis() }.getOrNull()
+            android.util.Log.i("CigDiscoverQA", "requestMs=$duration checkedMinusEvaluationMs=$delta ageMs=$age tradeMinMs=${ages.minOrNull()} tradeMaxMs=${ages.maxOrNull()}")
             android.util.Log.i("CigDiscoverQA", "$now source=$source count=$count checkLeadMs=$leadMs expires=${batch.expires} accepted=${batch.rows.size} current=${batch.rows.count { it.current(now) }} kraken=${batch.rows.count { it.provider == "kraken" }}")
         }
         batch
@@ -459,6 +470,36 @@ internal class ChaseApi {
             decodePage(JSONObject(get(catalog.path(offset), token)), catalog, offset, previous, java.time.Instant.now().seconds())
         }
 
+    suspend fun inspectRobinhood(token: String, binding: DiscoverBinding, refresh: Boolean) = withContext(Dispatchers.IO) {
+        require(BuildConfig.DISCOVER_ACCEPTANCE && ownerToken(token, binding.owner) &&
+            binding.key.broker == "robinhood" && validId(binding.key.connection))
+        val path = "/crypto-brokers/robinhood/connections/" + binding.key.connection
+        val data = JSONObject(if (refresh) request("$path/refresh", token, "POST", "{}") else get("$path/truth", token))
+        require(data.getJSONObject("connection").get("id") == binding.key.connection)
+        val accounts = data.getJSONArray("accounts")
+        val row = (0 until accounts.length()).map { accounts.getJSONObject(it) }.single {
+            val identity = it.getJSONObject("snapshot").getJSONObject("account").getJSONObject("identity")
+            identity.opt("owner") == binding.owner && identity.opt("broker") == "robinhood" &&
+                identity.opt("connection_id") == binding.key.connection && identity.opt("canonical_account_id") == binding.key.id
+        }
+        val snapshot = row.getJSONObject("snapshot")
+        val account = snapshot.getJSONObject("account")
+        val age = java.time.Duration.between(java.time.Instant.parse(account.getString("received_at")), java.time.Instant.now()).toMillis()
+        val stage = data.optJSONObject("diagnostics")?.optString("stage")?.takeIf {
+            it in setOf("CREDENTIAL_LOAD","PROVIDER_READ","NORMALIZATION","PERSISTENCE","COMPLETE")
+        } ?: "unknown"
+        val health = row.optJSONObject("endpoint_health")
+        val codes = listOf("authentication","accounts","products","quotes","holdings","orders").joinToString(" ") { field ->
+            val status = health?.opt(field)
+            val values = if (status is JSONObject) status.keys().asSequence().map { status.opt(it) }.toSet() else setOf(status)
+            field + "=" + values.map { if (it in setOf("HEALTHY","NOT_CHECKED","RATE_LIMITED","NORMALIZATION_FAILURE","UNAVAILABLE","AUTHENTICATION_FAILED","PERMISSION_DENIED")) it else "unknown" }.distinct().joinToString(",")
+        }
+        val positions = snapshot.opt("positions_complete") as? Boolean
+        val orders = snapshot.opt("orders_complete") as? Boolean
+        val fresh = account.opt("freshness") == "FRESH"
+        android.util.Log.i("CigDiscoverQA", "${java.time.Instant.now()} sync=$refresh ageMs=$age fresh=$fresh positionsComplete=$positions ordersComplete=$orders stage=$stage $codes")
+    }
+
     suspend fun discoverAccount(token: String, binding: DiscoverBinding) = withContext(Dispatchers.Default) {
         require(ownerToken(token, binding.owner))
         val raw = JSONObject(get(binding.path, token))
@@ -467,7 +508,12 @@ internal class ChaseApi {
                 raw.opt("provider") == binding.key.broker
             val available = raw.opt("available") as? Boolean
             val reason = if (raw.opt("reason") == "stale_or_incomplete") "stale_or_incomplete" else "unspecified"
-            android.util.Log.i("CigDiscoverQA", "${java.time.Instant.now()} matched=$matched available=$available reason=$reason")
+            val now = java.time.Instant.now()
+            val receiptAge = (raw.opt("received_at") as? Number)?.let { ((now.seconds() - it.toDouble()) * 1000).toLong() }
+            // Active 14 IBKR derives its account deadline from snapshot_observed_at + 60 s.
+            val observedAge = if (matched && binding.key.broker == "ibkr")
+                (raw.opt("expires") as? Number)?.let { ((now.seconds() - it.toDouble() + 60) * 1000).toLong() } else null
+            android.util.Log.i("CigDiscoverQA", "$now matched=$matched available=$available reason=$reason receiptAgeMs=$receiptAge ibkrObservedAgeMs=$observedAge")
         }
         decodeAccount(raw, binding, java.time.Instant.now().seconds())
     }

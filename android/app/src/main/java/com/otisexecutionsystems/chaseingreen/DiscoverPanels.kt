@@ -25,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 
 internal fun discoverFailure(error: Exception) = when (error) {
     is Unauthorized -> "Session expired. Sign in again."
@@ -98,6 +99,30 @@ internal fun SelectedDiscoverAccount(model: ChaseModel, binding: DiscoverBinding
         if (binding.key.broker == "ibkr") Text("Contracts with current evidence · " + read.contracts.count { now < it.value })
     }
     TextButton(onClick = { value = null; error = null; attempt++ }) { Text("Refresh selected account") }
+    if (BuildConfig.DISCOVER_ACCEPTANCE && binding.key.broker == "robinhood" && ChaseAccessPolicy.discoveryResearch(model.customer)) {
+        val scope = rememberCoroutineScope()
+        var busy by remember(binding) { mutableStateOf(false) }
+        var status by remember(binding) { mutableStateOf("") }
+        fun inspect(refresh: Boolean) {
+            if (busy) return
+            busy = true
+            status = "Checking snapshot…"
+            scope.launch {
+                try {
+                    model.checkRobinhood(binding, refresh)
+                    status = "Snapshot checked"
+                    if (refresh) { value = null; error = null; attempt++ }
+                } catch (cancel: CancellationException) { throw cancel }
+                catch (e: Exception) {
+                    status = accountCoverageFailure(e)
+                    model.discoveryDenied(binding.owner, e)
+                } finally { busy = false }
+            }
+        }
+        TextButton(enabled = !busy, onClick = { inspect(false) }) { Text("Check retained Robinhood snapshot") }
+        TextButton(enabled = !busy, onClick = { inspect(true) }) { Text("Sync Robinhood read-only") }
+        if (status.isNotEmpty()) Text(status)
+    }
 }
 
 @Composable
