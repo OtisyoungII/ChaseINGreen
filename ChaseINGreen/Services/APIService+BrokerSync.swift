@@ -1399,10 +1399,15 @@ extension APIService {
                 let independent: Bool
                 let permissions: Rights?
                 let live_balance: Funds?
+                struct PairFees: Decodable {
+                    let pair, maker_pct, taker_pct, observed_at: String
+                }
+                let fee_status: String?
+                let pair_fees: PairFees?
             }
             let connections: [Link]
         }
-        let data = try await sendRequest(path: "/crypto-brokers/kraken/connections/recheck",
+        let data = try await sendRequest(path: "/crypto-brokers/kraken/connections/recheck?pair=XXBTZUSD",
             method: "POST", accessToken: token, label: "Check saved Kraken connections",
             allowsAuthRefresh: false, expectedAuthGeneration: generation)
         let links = try JSONDecoder().decode(Result.self, from: data).connections
@@ -1422,6 +1427,16 @@ extension APIService {
             }
             if row.independent, row.same_key.isEmpty, row.same_account.isEmpty, let live = row.live_balance {
                 lines.append("Distinct account · Kraken read \(live.observed_at)")
+                if row.fee_status == "OBSERVED", let fees = row.pair_fees,
+                   fees.pair == "XXBTZUSD", !fees.observed_at.isEmpty,
+                   [fees.maker_pct, fees.taker_pct].allSatisfy({ value in
+                       guard let rate = Double(value) else { return false }
+                       return rate.isFinite && rate >= 0 && rate < 100
+                   }) {
+                    lines.append("BTC/USD reference · maker \(fees.maker_pct)% · taker \(fees.taker_pct)% · \(fees.observed_at)")
+                } else {
+                    lines.append("BTC/USD reference fees unavailable")
+                }
                 for asset in live.assets {
                     lines.append("\(asset.asset) · available \(asset.available) · reserved \(asset.reserved)")
                 }
