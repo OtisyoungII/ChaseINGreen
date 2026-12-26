@@ -21,6 +21,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
@@ -30,6 +31,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.sp
@@ -84,7 +86,7 @@ class MainActivity : ComponentActivity() {
 
 internal fun elapsed() = SystemClock.elapsedRealtime()
 internal fun metric(label: String, start: Long) {
-    if (BuildConfig.DEBUG) android.util.Log.d("CigPerf", "$label " + (elapsed() - start) + "ms")
+    if (BuildConfig.DEBUG || (BuildConfig.DISCOVER_ACCEPTANCE && label.startsWith("discover_"))) android.util.Log.d("CigPerf", "$label " + (elapsed() - start) + "ms")
 }
 
 private val Gold = Color(0xFFDBA640)
@@ -216,6 +218,7 @@ internal class ChaseModel(application: Application) : AndroidViewModel(applicati
     var dashboardLoading by mutableStateOf(false)
         private set
     private var nextNavigation = 0L
+    var discoverOpened = 0L
     fun beginNavigation() { nextNavigation = elapsed(); message = null }
     fun navigationFrame() {
         if (nextNavigation > 0) metric("navigation_frame", nextNavigation)
@@ -876,7 +879,109 @@ internal class ChaseModel(application: Application) : AndroidViewModel(applicati
     var discoveryError by mutableStateOf<String?>(null)
         private set
 
+    val movementCache = mutableStateMapOf<String, List<ScanRow>>()
+    val movementLoading = mutableStateMapOf<String, Boolean>()
+    val movementRetry = mutableMapOf<String, Long>()
+    private var movementScope = Job()
+    val unpricedCache = mutableStateMapOf<String, Pair<Instant, List<MovementInstrument>>>()
+    var movementTicket by mutableStateOf<MovementInstrument?>(null)
+
+    var visibleBroker: String? = null
+        set(value) {
+            if (field != value) foregroundRead = false
+            field = value
+        }
+    private var foregroundRead = false
+
+    fun loadMovements(only: String? = null, force: Boolean = false) {
+        val owner = customer?.userId ?: return
+        if (!ChaseAccessPolicy.discovery(customer)) return
+        val due = movementProviders.filter {
+            (only == null || only == it) && movementLoading[it] != true &&
+                (force || (it == visibleBroker && !foregroundRead) ||
+                    elapsed() >= (movementRetry[it] ?: 0L))
+        }
+        if (due.isEmpty()) return
+        val session = movementScope
+        due.forEach { movementLoading[it] = true }
+        viewModelScope.launch {
+            val task = coroutineContext[Job]!!
+            val registration = session.invokeOnCompletion { task.cancel() }
+            try {
+                val token = discoveryToken(owner)
+                coroutineScope {
+                    // Share one legacy Gold read only if this server lacks the new route.
+                    val legacy by lazy {
+                        async {
+                            try { api.scan(token).rows.groupBy { it.provider } }
+                            catch (cancel: CancellationException) { throw cancel }
+                            catch (error: Unauthorized) { throw error }
+                            catch (error: AccessDenied) { throw error }
+                            catch (_: Exception) { emptyMap() }
+                        }
+                    }
+                    due.forEach { source -> launch providerRead@{
+                        val start = elapsed()
+                        try {
+                            val catalog = try {
+                                val foreground = source == visibleBroker
+                                if (foreground) foregroundRead = true
+                                api.movements(token, source, foreground)
+                            } catch (error: ApiStatus) {
+                                if (BuildConfig.DISCOVER_ACCEPTANCE) android.util.Log.i("CigDiscoverQA",
+                                    "provider=$source http=${error.code} requestMs=${elapsed()-start}")
+                                if (error.code != 404) throw error
+                                MovementCatalog(legacy.await()[source]?.takeIf { it.isNotEmpty() } ?: throw error)
+                            }
+                            if (session !== movementScope || customer?.userId != owner ||
+                                !ChaseAccessPolicy.discovery(customer)) return@providerRead
+                            val now = Instant.now()
+                            val rows = catalog.prices
+                            unpricedCache[source] = now.plusSeconds(30) to catalog.unpriced
+                            movementCache[source] = rows
+                            movementRetry[source] = elapsed() + if (rows.isEmpty()) 15000L else 10000L
+                            if (BuildConfig.DISCOVER_ACCEPTANCE) android.util.Log.i("CigDiscoverQA",
+                                "provider=$source catalog=${rows.size + catalog.unpriced.size} current=${rows.size} " +
+                                "changes=${rows.count { it.movement() != null }} requestMs=${elapsed()-start} " +
+                                "receiptOnly=${rows.count { it.receiptOnly }} " +
+                                "oldestObservationMs=${rows.filterNot { it.receiptOnly }.maxOfOrNull { now.toEpochMilli()-it.observed.toEpochMilli() }}")
+                        } catch (cancel: CancellationException) { throw cancel }
+                        catch (error: Unauthorized) { throw error }
+                        catch (error: Exception) {
+                            if (session === movementScope) {
+                                if (error is AccessDenied) {
+                                    movementCache.remove(source)
+                                    unpricedCache.remove(source)
+                                }
+                                val status = error as? ApiStatus
+                                movementRetry[source] = elapsed() + maxOf(status?.retryMs ?: 0L,
+                                    if (status?.code in listOf(404,422)) 120000L else 30000L)
+                            }
+                        } finally {
+                            if (session === movementScope) movementLoading.remove(source)
+                        }
+                    } }
+                }
+            } catch (cancel: CancellationException) { throw cancel }
+            catch (error: Exception) {
+                if (session === movementScope) {
+                    due.forEach { movementLoading.remove(it) }
+                    discoveryDenied(owner, error)
+                }
+            } finally { registration.dispose() }
+        }
+    }
+
     private fun clearDiscovery() {
+        foregroundRead = false
+        movementScope.cancel()
+        movementScope = Job()
+        movementTicket = null
+        unpricedCache.clear()
+        movementCache.clear()
+        movementRetry.clear()
+        movementLoading.clear()
+        if (marketObservation != null || marketListing != null) closeMarket()
         discoveryJob?.cancel()
         discoveryJob = null
         discovering = false
@@ -964,15 +1069,13 @@ internal class ChaseModel(application: Application) : AndroidViewModel(applicati
         return api.discoverAccount(token, binding).also { require(matches()) }
     }
 
-    fun loadScreener() {
+    fun loadScreener(researchOnly: Boolean = false) {
         val owner = customer?.userId ?: return
         if (!ChaseAccessPolicy.discovery(customer) || discovering) return
         val internal = ChaseAccessPolicy.discoveryResearch(customer)
         discoveryError = null
         discovering = true
-        discoveryBatch = null
         screener = null
-        marketScan = null
         discoveryJob = viewModelScope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
             val job = coroutineContext[Job]
             fun active() = job == discoveryJob && customer?.userId == owner && ChaseAccessPolicy.discovery(customer)
@@ -980,7 +1083,7 @@ internal class ChaseModel(application: Application) : AndroidViewModel(applicati
                 val token = discoveryToken(owner)
                 val started = elapsed()
                 coroutineScope {
-                    if (internal) launch {
+                    if (internal && researchOnly) launch {
                         val ranked = optionalRead { api.discoverOpportunities(token) }
                         if (active() && ChaseAccessPolicy.discoveryResearch(customer)) screener = ranked
                     }
@@ -1116,7 +1219,38 @@ internal class ChaseModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
+    var marketListing by mutableStateOf<Pair<VenueSummary, DiscoverInstrument>?>(null)
+        private set
+
+    fun openListing(owner: String, source: VenueSummary, listing: DiscoverInstrument) {
+        if (customer?.userId != owner || !ChaseAccessPolicy.discovery(customer) ||
+            !source.current(Instant.now().seconds()) || source !in discoveryBatch?.catalogs.orEmpty()) return
+        closeMarket()
+        beginNavigation()
+        marketListing = source to listing
+        marketSymbol = listing.native
+    }
+
+    var marketObservation by mutableStateOf<ScanRow?>(null)
+        private set
+
+    fun openObservation(row: ScanRow) {
+        if (!ChaseAccessPolicy.discovery(customer) || !row.current(Instant.now()) || row !in marketScan.orEmpty()) return
+        // A provider-native instrument must never be passed through a generic commodity or coin alias.
+        if (row.provider == "yahoo" && row.identity == "yahoo:" + row.symbol &&
+            resolveMarketSymbol(row.symbol) == row.symbol && row.symbol.matches(Regex("[A-Za-z0-9^._=-]{1,24}"))) {
+            openMarket(row.symbol)
+            return
+        }
+        closeMarket()
+        beginNavigation()
+        marketObservation = row
+        marketSymbol = row.symbol
+    }
+
     fun openMarket(symbol: String) {
+        marketListing = null
+        marketObservation = null
         val resolved = resolveMarketSymbol(symbol)
         if (!resolved.matches(Regex("[A-Za-z0-9^._=-]{1,24}"))) return
         if (chartLoading && marketSymbol == resolved) return
@@ -1152,7 +1286,7 @@ internal class ChaseModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
-    fun closeMarket() { chartJob?.cancel(); chartLoading = false; marketSymbol = null; marketQuote = null; marketCandles = null; marketContext = null; marketGap = null }
+    fun closeMarket() { marketListing = null; marketObservation = null; chartJob?.cancel(); chartLoading = false; marketSymbol = null; marketQuote = null; marketCandles = null; marketContext = null; marketGap = null }
     fun selectHomeSymbol(symbol: String) {
         val resolved = resolveMarketSymbol(symbol)
         if (resolved == selectedHomeSymbol && (dashboardLoading || busy) && homeQuote == null && homeQuoteError == null) return
@@ -1199,6 +1333,7 @@ internal class ChaseModel(application: Application) : AndroidViewModel(applicati
         if (customer?.userId != synced.userId || !ChaseAccessPolicy.discovery(synced) ||
             ChaseAccessPolicy.discoveryResearch(customer) != ChaseAccessPolicy.discoveryResearch(synced)) clearDiscovery()
         customer = synced
+        if (ChaseAccessPolicy.discovery(synced)) loadMovements()
         if (!ChaseAccessPolicy.basicAI(synced)) {
             preTradeContext = null
             tradeOpportunity = null
@@ -1349,6 +1484,7 @@ internal class ChaseModel(application: Application) : AndroidViewModel(applicati
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ChaseScreen(context: Context, model: ChaseModel = viewModel()) {
+    val discoverState = key(model.customer?.userId) { androidx.compose.runtime.saveable.rememberSaveableStateHolder() }
     var destination by androidx.compose.runtime.saveable.rememberSaveable(model.customer?.userId) { mutableStateOf(ChaseDestination.HOME) }
     var fromEntrance by androidx.compose.runtime.saveable.rememberSaveable(model.customer?.userId) { mutableStateOf(false) }
     var fromSettings by androidx.compose.runtime.saveable.rememberSaveable(model.customer?.userId) { mutableStateOf(false) }
@@ -1359,6 +1495,10 @@ private fun ChaseScreen(context: Context, model: ChaseModel = viewModel()) {
         if (to == ChaseDestination.NEW_TRADE) { tradeSheet = true; return }
         calendarFromRoom = destination == ChaseDestination.BATCAVE && to == ChaseDestination.CALENDAR
         fromSettings = destination == ChaseDestination.ACCOUNT && to == ChaseDestination.GOLD
+        if (destination != to && to == ChaseDestination.DISCOVER) {
+            model.discoverOpened = elapsed()
+            model.loadMovements()
+        }
         if (destination != to) model.beginNavigation()
         destination = to
         model.closeMarket()
@@ -1422,7 +1562,7 @@ private fun ChaseScreen(context: Context, model: ChaseModel = viewModel()) {
     }
     BackHandler(enabled = model.runtimeEntered) { back() }
     if (tradeSheet && model.hasSession && model.runtimeEntered) {
-        ModalBottomSheet(onDismissRequest = { tradeSheet = false }, containerColor = Black) {
+        ModalBottomSheet(onDismissRequest = { tradeSheet = false; model.movementTicket = null }, containerColor = Black) {
             Box(Modifier.padding(horizontal = 16.dp)) { NewTradeEntry(model) }
         }
     }
@@ -1509,7 +1649,7 @@ private fun ChaseScreen(context: Context, model: ChaseModel = viewModel()) {
                     ChaseDestination.ADMIN -> AdminPanel(model, ::navigate)
                     ChaseDestination.AUTOMATION -> AutoTraderMonitor(model)
                     ChaseDestination.RECENT -> RecentObservations(model)
-                    ChaseDestination.DISCOVER -> DiscoverOpportunities(model, ::navigate)
+                    ChaseDestination.DISCOVER -> discoverState.SaveableStateProvider("movements") { DiscoverOpportunities(model, ::navigate) }
                     ChaseDestination.NEW_TRADE -> NewTradeEntry(model)
                     ChaseDestination.TRADER_OS -> TraderOS(model, ::navigate)
                     ChaseDestination.ABOUT -> AboutChase()
@@ -2211,14 +2351,181 @@ internal fun DiscoverOpportunities(model: ChaseModel, navigate: (ChaseDestinatio
         return
     }
     val owner = model.customer?.userId ?: return
+    val lifecycle = (androidx.compose.ui.platform.LocalContext.current as ComponentActivity).lifecycle
+    var now by remember(owner) { mutableStateOf(Instant.now()) }
+    var provider by androidx.compose.runtime.saveable.rememberSaveable(owner) { mutableStateOf("All") }
+    LaunchedEffect(lifecycle, owner, provider) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            model.visibleBroker = foregroundProviders.singleOrNull { marketSource(it) == provider }
+            try {
+                while (true) {
+                    now = Instant.now()
+                    model.loadMovements()
+                    delay(1000)
+                }
+            } finally { model.visibleBroker = null }
+        }
+    }
+    var side by androidx.compose.runtime.saveable.rememberSaveable(owner) { mutableStateOf("Both") }
+    val providers = remember { listOf("All") + movementProviders.map(::marketSource) }
+    val sources = remember(provider) { movementProviders.filter { provider == "All" || marketSource(it) == provider } }
+    val loading = sources.any { model.movementLoading[it] == true }
+    val live by remember(owner, sources) { derivedStateOf {
+        movementRows(sources.flatMap { model.movementCache[it].orEmpty() }, now)
+    } }
+    val unpriced by remember(owner, sources, side) { derivedStateOf {
+        if (side != "Both") emptyList() else sources.flatMap {
+            val catalog = model.unpricedCache[it]?.takeIf { cached -> now < cached.first }
+            if (catalog == null) emptyList() else catalog.second +
+                model.movementCache[it].orEmpty().filter { row -> row.expires <= now }.map { row -> row.instrument() }
+        }
+    } }
+    val groups = remember(live, side) { live.filter { it.matchesSide(side) }.groupBy { it.movement() } }
+    fun trade(row: ScanRow) {
+        if (row.current(Instant.now()) && row in model.movementCache[row.provider].orEmpty() &&
+            ChaseAccessPolicy.discovery(model.customer)) {
+            model.movementTicket = row.instrument()
+            navigate(ChaseDestination.NEW_TRADE)
+        }
+    }
+    var opened by remember(owner) { mutableStateOf(model.discoverOpened.takeIf { it > 0L } ?: elapsed()) }
+    var event by remember(owner) { mutableStateOf("discover_first_movement") }
+    var measured by remember(owner, provider, side) { mutableStateOf(false) }
+    val record = remember(owner, provider, side) { {
+        if (!measured) {
+            measured = true
+            metric(event, opened)
+            model.discoverOpened = 0L
+        }
+    } }
+    LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        item {
+            if (BuildConfig.DISCOVER_ACCEPTANCE) {
+                val view = androidx.compose.ui.platform.LocalView.current
+                val start = remember { model.discoverOpened }
+                var reported by remember { mutableStateOf(false) }
+                if (!reported && start > 0L) Spacer(Modifier.size(1.dp).drawWithContent {
+                    drawContent()
+                    view.post {
+                        if (!reported) metric("discover_controls", start)
+                        reported = true
+                    }
+                })
+            }
+            DiscoverPicker("Exchange", provider, providers) {
+                opened = elapsed()
+                event = "discover_exchange"
+                provider = it
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("Long", "Short", "Both").forEach { value ->
+                    FilterChip(selected = side == value, onClick = {
+                        opened = elapsed()
+                        event = "discover_direction"
+                        side = value
+                    }, label = { Text(value) })
+                }
+            }
+            if (loading && live.isEmpty()) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (!loading && live.isEmpty()) Text("No current prices available.", color = Color.LightGray)
+        }
+        Movement.entries.forEach { group ->
+            if (side == "Long" && group != Movement.UP || side == "Short" && group != Movement.DOWN) return@forEach
+            val rows = groups[group].orEmpty()
+            val tint = when (group) {
+                Movement.UP -> Success
+                Movement.FLAT -> Color.LightGray
+                Movement.DOWN -> Color(0xFFFF8585)
+            }
+            item(key = group.name) {
+                Text(group.arrow + "  " + group.title, color = tint, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                if (rows.isEmpty()) Text(if (loading) "…" else "No movements", color = Color.LightGray,
+                    modifier = Modifier.padding(vertical = 8.dp))
+                else key(provider) {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(vertical = 4.dp)) {
+                        items(rows, key = { it.identity }) { row ->
+                            MovementTile(row, tint, { trade(row) }, if (measured) null else record)
+                        }
+                    }
+                }
+            }
+        }
+        if (!groups[null].isNullOrEmpty()) item {
+            Text("Price only", color = SoftGold)
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(groups[null].orEmpty(), key = { it.identity }) { row ->
+                    MovementTile(row, SoftGold, { trade(row) }, if (measured) null else record)
+                }
+            }
+        }
+        if (unpriced.isNotEmpty()) item {
+            Text("Price unavailable", color = Color.LightGray)
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(unpriced, key = { it.identity }) { listing ->
+                    TextButton(onClick = {
+                        val cached = model.unpricedCache[listing.provider]
+                        val expired = model.movementCache[listing.provider].orEmpty().any {
+                            it.expires <= Instant.now() && it.instrument() == listing
+                        }
+                        if (cached != null && Instant.now() < cached.first && (listing in cached.second || expired) &&
+                            ChaseAccessPolicy.discovery(model.customer)) {
+                            model.movementTicket = listing
+                            navigate(ChaseDestination.NEW_TRADE)
+                        }
+                    }) { Text("${listing.symbol} · ${marketSource(listing.provider)} · ${listing.product}") }
+                }
+            }
+        }
+        if (!loading && live.isEmpty()) item {
+            TextButton(onClick = { model.loadMovements(sources.singleOrNull(), force = true) }) { Text("Refresh") }
+        }
+    }
+}
+
+@Composable
+private fun MovementTile(row: ScanRow, tint: Color, open: () -> Unit, firstDraw: (() -> Unit)?) {
+    val view = androidx.compose.ui.platform.LocalView.current
+    val price = remember(row.price, row.currency) { row.priceLabel() }
+    val percent = remember(row.momentum) { row.percentLabel() }
+    val time = remember(row.observed) { java.time.format.DateTimeFormatter.ofPattern("HH:mm")
+        .withZone(java.time.ZoneId.systemDefault()).format(row.observed) }
+    val timing = if (row.receiptOnly) "Trade time unknown" else when (row.delivery) {
+        "delayed" -> "Delayed · $time"
+        "informational" -> "Ref · $time"
+        else -> "As of $time"
+    }
+    val measure = if (firstDraw == null || !(BuildConfig.DEBUG || BuildConfig.DISCOVER_ACCEPTANCE)) Modifier else Modifier.drawWithContent {
+        drawContent()
+        view.post { firstDraw() }
+    }
+    Column(Modifier.then(measure).widthIn(min = 140.dp).clip(RoundedCornerShape(12.dp))
+        .background(Surface).clickable(onClick = open).padding(horizontal = 12.dp, vertical = 8.dp)) {
+        Text(row.symbol, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(if (row.midpoint) "Mid $price" else price, color = SoftGold)
+            if (row.movement() != null) Text(percent, color = tint, fontWeight = FontWeight.Bold)
+        }
+        Text(listOfNotNull(marketSource(row.provider), row.product, timing).joinToString(" · "), color = Color.LightGray, fontSize = 12.sp)
+        if (row.movement() != null) Text(row.reference(), color = Color.LightGray, fontSize = 12.sp)
+    }
+}
+
+
+@Composable
+private fun ResearchObservations(model: ChaseModel, navigate: (ChaseDestination) -> Unit) {
+    if (!ChaseAccessPolicy.discovery(model.customer)) {
+        Text("Discover requires verified Gold access.")
+        return
+    }
+    val owner = model.customer?.userId ?: return
     val research = ChaseAccessPolicy.discoveryResearch(model.customer)
     val lifecycle = (androidx.compose.ui.platform.LocalContext.current as ComponentActivity).lifecycle
     LaunchedEffect(lifecycle, owner, research) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            if (model.discoveryBatch?.expires?.isAfter(Instant.now()) != true) model.loadScreener()
+            if (model.discoveryBatch?.expires?.isAfter(Instant.now()) != true) model.loadScreener(researchOnly = true)
             while (true) {
                 delay(15_000)
-                if (model.discoveryBatch?.expires?.isAfter(Instant.now()) == false) model.loadScreener()
+                if (model.discoveryBatch?.expires?.isAfter(Instant.now()) == false) model.loadScreener(researchOnly = true)
             }
         }
     }
@@ -2285,7 +2592,7 @@ internal fun DiscoverOpportunities(model: ChaseModel, navigate: (ChaseDestinatio
             if (research) HomeLink("Recent opportunities", "discover") { navigate(ChaseDestination.RECENT) }
             OutlinedTextField(query, { query = it.take(24) }, label = { Text("Filter symbols") }, singleLine = true, modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth())
             Row(Modifier.horizontalScroll(rememberScrollState())) {
-                TextButton(onClick = { model.loadScreener() }, enabled = !model.discovering) { Text("Refresh markets") }
+                TextButton(onClick = { model.loadScreener(researchOnly = true) }, enabled = !model.discovering) { Text("Refresh markets") }
                 if (research) TextButton(onClick = { rankedView = !rankedView }) { Text(if (rankedView) "Market movers" else "Ranked setups") }
             }
         }
@@ -2337,7 +2644,7 @@ internal fun DiscoverOpportunities(model: ChaseModel, navigate: (ChaseDestinatio
                     if (expired) Text("Previous evidence expired. Refresh to check again.", color = Warning)
                 }
             }
-            TextButton(onClick = { model.loadScreener() }, enabled = !model.discovering) { Text("Refresh discovery") }
+            TextButton(onClick = { model.loadScreener(researchOnly = true) }, enabled = !model.discovering) { Text("Refresh discovery") }
         }
         items(ranked) { candidate ->
             ChaseCard {
@@ -2376,8 +2683,9 @@ internal fun DiscoverOpportunities(model: ChaseModel, navigate: (ChaseDestinatio
 }
 
 @Composable
-private fun NewTradeEntry(model: ChaseModel) {
-    var symbol by remember { mutableStateOf(model.selectedHomeSymbol) }
+internal fun NewTradeEntry(model: ChaseModel) {
+    val ticket = model.movementTicket
+    var symbol by remember(ticket) { mutableStateOf(ticket?.native ?: model.selectedHomeSymbol) }
     var direction by remember { mutableStateOf("long") }
     var entry by remember { mutableStateOf("") }
     var quantity by remember { mutableStateOf("") }
@@ -2386,11 +2694,20 @@ private fun NewTradeEntry(model: ChaseModel) {
     var multiplier by remember { mutableStateOf("1") }
     var notes by remember { mutableStateOf("") }
     var confirm by remember { mutableStateOf(false) }
-    var journalKey by remember { mutableStateOf(model.selectedBroker) }
+    var journalKey by remember(ticket) { mutableStateOf(model.selectedBroker.takeIf { ticket == null }) }
     val selectedAccountId = journalKey?.id
     var accountMenu by remember { mutableStateOf(false) }
     var officialDraft by remember { mutableStateOf(false) }
-    val availableAccounts = accountPages(model.brokers.orEmpty(), false)
+    val availableAccounts = accountPages(model.brokers.orEmpty(), false).filter { account ->
+        if (ticket?.movementAccount != null && (ticket.movementAccount != account.id ||
+                ticket.movementConnection != account.connectionId)) return@filter false
+        when (ticket?.provider) {
+            null -> true
+            "match_trader" -> RoomBroker.AQUA.matches(account.broker)
+            "ibkr" -> RoomBroker.IBKR.matches(account.broker)
+            else -> account.broker.equals(ticket.provider, true)
+        }
+    }
     val selectedAccount = resolveSelection(availableAccounts, journalKey)
     val officialAccount = selectedAccount?.takeIf { model.customer?.isAdmin == true && model.customer?.isBanned == false &&
         RoomBroker.AQUA.matches(it.broker) &&
@@ -2427,10 +2744,12 @@ private fun NewTradeEntry(model: ChaseModel) {
                 }
             }
         }
-        if (officialAccount != null) TextButton(onClick = { officialDraft = true }) {
+        if (ticket == null && officialAccount != null) TextButton(onClick = { officialDraft = true }) {
             Text("Open Aqua order draft · review only")
         }
-        OutlinedTextField(symbol, { symbol = it.take(20).uppercase() }, label = { Text("Symbol") }, singleLine = true,
+        if (ticket != null) Text(listOfNotNull(marketSource(ticket.provider), ticket.symbol, ticket.product,
+            ticket.currency).joinToString(" · "), color = SoftGold)
+        OutlinedTextField(symbol, { symbol = it.take(20).uppercase() }, readOnly = ticket != null, label = { Text("Symbol") }, singleLine = true,
             modifier = Modifier.fillMaxWidth())
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf("long", "short").forEach { value ->
@@ -2572,7 +2891,40 @@ private fun observationFresh(quote: MarketQuote): Boolean {
 }
 
 @Composable
-private fun MarketDetail(model: ChaseModel) {
+internal fun MarketDetail(model: ChaseModel) {
+    val listing = model.marketListing
+    if (listing != null) {
+        if (!ChaseAccessPolicy.discovery(model.customer)) return
+        val (source, instrument) = listing
+        var now by remember { mutableStateOf(Instant.now().seconds()) }
+        LaunchedEffect(listing) { while (true) { delay(1000); now = Instant.now().seconds() } }
+        ChaseCard {
+            Text(instrument.native, color = SoftGold, fontSize = 25.sp, fontWeight = FontWeight.Bold)
+            Text(marketSource(source.provider) + " · " + instrument.product)
+            val q = instrument.quote
+            if (q != null && source.current(now) && q.current(now)) {
+                Text("Reference bid / ask · " + q.bid + " / " + q.ask)
+                Text("Observed " + epochLabel(q.at), fontSize = 12.sp)
+            } else Text("No current price")
+        }
+        return
+    }
+    val exact = model.marketObservation
+    if (exact != null) {
+        if (!ChaseAccessPolicy.discovery(model.customer)) return
+        var now by remember { mutableStateOf(Instant.now()) }
+        LaunchedEffect(exact) { while (true) { delay(1000); now = Instant.now() } }
+        ChaseCard {
+            Text(exact.symbol, color = SoftGold, fontSize = 25.sp, fontWeight = FontWeight.Bold)
+            Text(listOfNotNull(marketSource(exact.provider), exact.product, exact.category()).joinToString(" · "))
+            if (exact.current(now)) {
+                Text(exact.usdLabel(), fontSize = 28.sp)
+                if (exact.movement() != null) Text(exact.percentLabel() + " · " + exact.reference())
+            } else Text("Price expired")
+            Text("Observed " + exact.observed.toString(), color = SoftGold)
+        }
+        return
+    }
     val quote = model.marketQuote
     val candles = model.marketCandles
     var selectedCandle by remember(model.marketSymbol, model.marketTimeframe) { mutableIntStateOf(-1) }

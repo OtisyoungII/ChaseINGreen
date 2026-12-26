@@ -11,9 +11,6 @@ import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -52,7 +49,7 @@ internal fun DiscoverPicker(label: String, value: String, options: List<String>,
     var open by remember { mutableStateOf(false) }
     Box {
         FilterChip(selected = value != options.first(), onClick = { open = true },
-            label = { Text(label + " · " + (if (value in listOf("IBKR", "FX", "ETF")) value else value.lowercase().replaceFirstChar(Char::uppercase)) + " ▾") })
+            label = { Text(label + " · " + value + " ▾") })
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             options.forEach { option ->
                 DropdownMenuItem(text = { Text(option) }, onClick = { open = false; select(option) })
@@ -104,7 +101,7 @@ internal fun SelectedDiscoverAccount(model: ChaseModel, binding: DiscoverBinding
 internal fun DiscoverCatalog(model: ChaseModel, owner: String, source: VenueSummary, now: () -> Double, query: String) {
     CatalogPages(owner, source, now, query, { offset, previous ->
         model.discoverPage(owner, source, offset, previous)
-    }) { model.discoveryDenied(owner, it) }
+    }, { model.openListing(owner, source, it) }) { model.discoveryDenied(owner, it) }
 }
 
 @Composable
@@ -127,7 +124,7 @@ private fun CatalogControl(label: String, enabled: Boolean, click: () -> Unit) {
 
 @Composable
 internal fun CatalogPages(owner: String, source: VenueSummary, now: () -> Double, query: String,
-    read: suspend (Int, InstrumentPage?) -> InstrumentPage, onFailure: (Exception) -> Unit) {
+    read: suspend (Int, InstrumentPage?) -> InstrumentPage, open: (DiscoverInstrument) -> Unit, onFailure: (Exception) -> Unit) {
     val name = marketSource(source.provider)
     val current by remember(source, now) { derivedStateOf { source.current(now()) } }
     if (!current) {
@@ -220,24 +217,12 @@ internal fun CatalogPages(owner: String, source: VenueSummary, now: () -> Double
                 "Instruments " + (result.offset + 1) + "–" + (result.offset + result.rows.size) + " of " + source.count)
             if (matches.isEmpty()) Text("No matches on this page")
             val visible = remember(matches, index) { matches.subList(index, minOf(index + 8, matches.size)) }
-            if (source.provider == "kraken" && visible.isNotEmpty()) {
-                // Public Kraken catalog entries have no prices or actions. Lay out the visible
-                // group as a single styled paragraph instead of measuring 16 separate nodes.
-                val primary = MaterialTheme.colorScheme.primary
-                val group = remember(visible, primary) {
-                    buildAnnotatedString {
-                        visible.forEachIndexed { i, item ->
-                            if (i > 0) append('\n')
-                            withStyle(SpanStyle(color = primary)) { append(item.native + " · " + item.product) }
-                            append('\n')
-                            append(item.reason)
-                        }
-                    }
-                }
-                Text(group, lineHeight = 28.sp)
-            } else visible.forEach { item ->
+            visible.forEach { item ->
                 val q = item.quote
-                Text(item.native + " · " + item.product, color = MaterialTheme.colorScheme.primary)
+                Text(item.native + " · " + item.product, color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.fillMaxWidth().clickable(enabled = !pending, role = Role.Button) { open(item) }
+                        .heightIn(min = 48.dp).padding(vertical = 12.dp))
+                if (source.provider != "kraken")
                 when {
                     q == null -> Text(item.reason)
                     !q.current(now()) -> Text("Quote expired")
