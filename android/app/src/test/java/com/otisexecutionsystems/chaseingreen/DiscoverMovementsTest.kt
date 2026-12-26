@@ -57,4 +57,25 @@ class DiscoverMovementsTest {
         assertFalse(row.copy(momentum=0.0).matchesSide("Short"))
         assertEquals(7,movementProviders.map(::marketSource).distinct().size)
     }
+
+    @Test fun expiredIbkrKeepsOnlyTheExactContractAndBinding() {
+        val raw = org.json.JSONObject("""{"provider":"ibkr","execution_authority":false,"instruments":[
+            {"provider":"ibkr","native":"123","symbol":"TEST","product":"OPT","currency":"USD",
+             "account_id":"one","connection_id":"two","observed":1000,"expires":1015,
+             "price":5,"change_pct":1.2,"execution_authority":false}]}""")
+        val catalog = decodeMovements(raw,"ibkr",Instant.ofEpochSecond(1015))
+        assertTrue(catalog.prices.isEmpty())
+        assertEquals(MovementInstrument("ibkr","123","TEST","OPT","USD","one","two"), catalog.unpriced.single())
+        raw.getJSONArray("instruments").getJSONObject(0).remove("connection_id")
+        assertTrue(decodeMovements(raw,"ibkr",Instant.ofEpochSecond(1015)).unpriced.isEmpty())
+    }
+
+    @Test fun missingPriceCannotBecomeANeutralQuote() {
+        val body = org.json.JSONObject("""{"provider":"robinhood","execution_authority":false,"instruments":[
+            {"provider":"robinhood","native":"TEST-USD","symbol":"TEST-USD","product":"spot","currency":"USD",
+             "price":null,"observed":null,"expires":null,"change_pct":0,"execution_authority":false}]}""")
+        val catalog = decodeMovements(body,"robinhood",now)
+        assertEquals("TEST-USD",catalog.unpriced.single().native)
+        assertTrue(catalog.prices.isEmpty())
+    }
 }

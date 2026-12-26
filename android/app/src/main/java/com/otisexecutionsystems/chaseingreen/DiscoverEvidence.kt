@@ -191,6 +191,8 @@ internal fun decodeAccount(data: JSONObject, binding: DiscoverBinding, now: Doub
 internal val movementProviders = listOf("ibkr", "robinhood", "crypto_com", "match_trader",
     "aqua_perps", "kraken", "coinbase")
 
+internal val foregroundProviders = setOf("match_trader", "robinhood")
+
 internal fun ScanRow.priceLabel() = if (currency == "USD") usdLabel()
     else java.math.BigDecimal.valueOf(price).stripTrailingZeros().toPlainString() + " " + currency
 
@@ -251,10 +253,15 @@ internal fun decodeMovements(body: org.json.JSONObject, provider: String, now: I
                 "kraken", "coinbase" -> 30
                 else -> 15
             }
+            if (end <= now.seconds() && at <= received && received < end && end <= at + ttl) {
+                unpriced.add(listing)
+                return@runCatching
+            }
             require(validWindow(at, received, end, now.seconds(), ttl))
             val change = (item.opt("change_pct") as? Number)?.toDouble()?.takeIf { it.isFinite() }
             prices += ScanRow(listing.symbol, item.price("price"), Instant.parse(epochLabel(at)), Instant.parse(epochLabel(end)),
-                true, "informational", null, null, null, null, null, change,
+                true, if (item.opt("delivery") == "delayed") "delayed" else "informational",
+                null, null, null, null, null, change,
                 provider = provider, native = native, product = product, currency = currency,
                 movementAccount = account, movementConnection = connection,
                 basis = item.opt("basis") as? String,

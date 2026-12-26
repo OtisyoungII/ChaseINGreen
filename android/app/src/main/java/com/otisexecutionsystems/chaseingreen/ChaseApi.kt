@@ -437,7 +437,7 @@ internal class ChaseApi {
 
     suspend fun movements(token: String, provider: String, selected: Boolean) = withContext(Dispatchers.Default) {
         require(provider in movementProviders)
-        val foreground = if (provider == "match_trader" && selected) "&selected=true" else ""
+        val foreground = if (provider in foregroundProviders && selected) "&selected=true" else ""
         val raw = get("$DISCOVER_MARKET/movements?provider=$provider$foreground", token)
         decodeMovements(JSONObject(raw), provider, java.time.Instant.now())
     }

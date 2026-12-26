@@ -29,7 +29,7 @@ class DiscoverJourneyTest {
         val first = ScanRow("TEST/USD", 12.5, now, now.plusSeconds(180), true,"informational",
             null,null,null,null,null,1.2,provider="kraken",identity="kraken:TESTUSD:spot",product="spot",asset="CRYPTO")
         seed(model,"customer",Customer("fixture",null,"gold",true,false,false,false))
-        model.movementLoading["match_trader"] = true
+        foregroundProviders.forEach { model.movementLoading[it] = true }
         val products = listOf("equity","spot","PERPETUAL","CFD","perpetual","spot","spot")
         movementProviders.forEachIndexed { index, source ->
             val row = first.copy(provider=source, symbol="TEST$index", native="NATIVE$index",

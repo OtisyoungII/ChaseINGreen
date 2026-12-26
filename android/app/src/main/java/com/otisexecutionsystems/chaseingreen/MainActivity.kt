@@ -886,19 +886,19 @@ internal class ChaseModel(application: Application) : AndroidViewModel(applicati
     val unpricedCache = mutableStateMapOf<String, Pair<Instant, List<MovementInstrument>>>()
     var movementTicket by mutableStateOf<MovementInstrument?>(null)
 
-    var matchVisible = false
+    var visibleBroker: String? = null
         set(value) {
+            if (field != value) foregroundRead = false
             field = value
-            if (!value) matchForegroundRead = false
         }
-    private var matchForegroundRead = false
+    private var foregroundRead = false
 
     fun loadMovements(only: String? = null, force: Boolean = false) {
         val owner = customer?.userId ?: return
         if (!ChaseAccessPolicy.discovery(customer)) return
         val due = movementProviders.filter {
             (only == null || only == it) && movementLoading[it] != true &&
-                (force || (it == "match_trader" && matchVisible && !matchForegroundRead) ||
+                (force || (it == visibleBroker && !foregroundRead) ||
                     elapsed() >= (movementRetry[it] ?: 0L))
         }
         if (due.isEmpty()) return
@@ -924,8 +924,8 @@ internal class ChaseModel(application: Application) : AndroidViewModel(applicati
                         val start = elapsed()
                         try {
                             val catalog = try {
-                                val foreground = source == "match_trader" && matchVisible
-                                if (foreground) matchForegroundRead = true
+                                val foreground = source == visibleBroker
+                                if (foreground) foregroundRead = true
                                 api.movements(token, source, foreground)
                             } catch (error: ApiStatus) {
                                 if (BuildConfig.DISCOVER_ACCEPTANCE) android.util.Log.i("CigDiscoverQA",
@@ -941,7 +941,10 @@ internal class ChaseModel(application: Application) : AndroidViewModel(applicati
                             movementCache[source] = rows
                             movementRetry[source] = elapsed() + if (rows.isEmpty()) 15000L else 10000L
                             if (BuildConfig.DISCOVER_ACCEPTANCE) android.util.Log.i("CigDiscoverQA",
-                                "provider=$source catalog=${rows.size + catalog.unpriced.size} current=${rows.size} changes=${rows.count { it.movement() != null }} requestMs=${elapsed()-start} oldestMs=${rows.maxOfOrNull { now.toEpochMilli()-it.observed.toEpochMilli() }}")
+                                "provider=$source catalog=${rows.size + catalog.unpriced.size} current=${rows.size} " +
+                                "changes=${rows.count { it.movement() != null }} requestMs=${elapsed()-start} " +
+                                "receiptOnly=${rows.count { it.receiptOnly }} " +
+                                "oldestObservationMs=${rows.filterNot { it.receiptOnly }.maxOfOrNull { now.toEpochMilli()-it.observed.toEpochMilli() }}")
                         } catch (cancel: CancellationException) { throw cancel }
                         catch (error: Unauthorized) { throw error }
                         catch (error: Exception) {
@@ -970,7 +973,7 @@ internal class ChaseModel(application: Application) : AndroidViewModel(applicati
     }
 
     private fun clearDiscovery() {
-        matchForegroundRead = false
+        foregroundRead = false
         movementScope.cancel()
         movementScope = Job()
         movementTicket = null
@@ -2353,14 +2356,14 @@ internal fun DiscoverOpportunities(model: ChaseModel, navigate: (ChaseDestinatio
     var provider by androidx.compose.runtime.saveable.rememberSaveable(owner) { mutableStateOf("All") }
     LaunchedEffect(lifecycle, owner, provider) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            model.matchVisible = provider == marketSource("match_trader")
+            model.visibleBroker = foregroundProviders.singleOrNull { marketSource(it) == provider }
             try {
                 while (true) {
                     now = Instant.now()
                     model.loadMovements()
                     delay(1000)
                 }
-            } finally { model.matchVisible = false }
+            } finally { model.visibleBroker = null }
         }
     }
     var side by androidx.compose.runtime.saveable.rememberSaveable(owner) { mutableStateOf("Both") }
@@ -2372,7 +2375,9 @@ internal fun DiscoverOpportunities(model: ChaseModel, navigate: (ChaseDestinatio
     } }
     val unpriced by remember(owner, sources, side) { derivedStateOf {
         if (side != "Both") emptyList() else sources.flatMap {
-            model.unpricedCache[it]?.takeIf { cached -> now < cached.first }?.second.orEmpty()
+            val catalog = model.unpricedCache[it]?.takeIf { cached -> now < cached.first }
+            if (catalog == null) emptyList() else catalog.second +
+                model.movementCache[it].orEmpty().filter { row -> row.expires <= now }.map { row -> row.instrument() }
         }
     } }
     val groups = remember(live, side) { live.filter { it.matchesSide(side) }.groupBy { it.movement() } }
@@ -2459,7 +2464,10 @@ internal fun DiscoverOpportunities(model: ChaseModel, navigate: (ChaseDestinatio
                 items(unpriced, key = { it.identity }) { listing ->
                     TextButton(onClick = {
                         val cached = model.unpricedCache[listing.provider]
-                        if (cached != null && Instant.now() < cached.first && listing in cached.second &&
+                        val expired = model.movementCache[listing.provider].orEmpty().any {
+                            it.expires <= Instant.now() && it.instrument() == listing
+                        }
+                        if (cached != null && Instant.now() < cached.first && (listing in cached.second || expired) &&
                             ChaseAccessPolicy.discovery(model.customer)) {
                             model.movementTicket = listing
                             navigate(ChaseDestination.NEW_TRADE)
