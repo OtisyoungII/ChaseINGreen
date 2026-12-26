@@ -100,6 +100,8 @@ internal fun marketSource(provider: String?) = when (provider?.lowercase()) {
     "kraken" -> "Kraken"
     "crypto_com" -> "Crypto.com"
     "coinbase" -> "Coinbase"
+    "aqua_perps" -> "Aqua Perps"
+    "match_trader" -> "Match-Trader"
     "robinhood" -> "Robinhood"
     "yahoo" -> "Yahoo"
     else -> "Other"

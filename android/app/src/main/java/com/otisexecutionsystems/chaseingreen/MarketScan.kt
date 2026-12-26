@@ -10,7 +10,10 @@ internal data class ScanRow(
     val volume: Double? = null, val sessionVolume: Double? = null, val source: String? = null,
     val premarket: Boolean = false, val provider: String? = null, val session: String? = null,
     val identity: String = symbol, val product: String? = null,
-    val asset: String? = null, val direction: String? = null, val received: Instant? = null
+    val asset: String? = null, val direction: String? = null, val received: Instant? = null,
+    val native: String = symbol, val currency: String = "USD", val receiptOnly: Boolean = false,
+    val movementAccount: String? = null, val movementConnection: String? = null,
+    val basis: String? = null, val midpoint: Boolean = false
 ) {
     fun current(now: Instant) = fresh && delivery != "historical" && observed <= now &&
         (received == null || observed <= received && received <= now) && now < batchExpiry && now < expires && now < observed.plusSeconds(300)

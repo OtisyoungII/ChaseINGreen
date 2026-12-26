@@ -4,7 +4,7 @@ import java.time.Instant
 import java.util.Locale
 
 internal enum class Movement(val title: String, val arrow: String) {
-    UP("Bullish", "↑"), FLAT("Neutral", "→"), DOWN("Bearish", "↓")
+    UP("Going Up", "↑"), FLAT("Neutral", "→"), DOWN("Going Down", "↓")
 }
 
 // Only signed change fields from the market response. Never use a trade bias or a rank.
@@ -18,7 +18,9 @@ internal fun ScanRow.movement(): Movement? {
 }
 
 internal fun ScanRow.reference() = when {
+    basis == "previous_observation" -> "From previous observation"
     provider == "kraken" && product == "spot" -> "From UTC open"
+    basis == "24h" -> "24h"
     provider == "yahoo" && asset == "STOCK" -> "From last close"
     else -> "Provider change"
 }

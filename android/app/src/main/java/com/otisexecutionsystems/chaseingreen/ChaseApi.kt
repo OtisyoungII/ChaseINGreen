@@ -75,6 +75,7 @@ internal class ChaseApi {
             connection.connectTimeout = 10_000
             connection.readTimeout = when {
                 path.startsWith("/match-trader/readonly/intakes/") -> 90_000
+                path.startsWith("$DISCOVER_MARKET/movements?") -> 10_000
                 path.startsWith("/opportunity-screener") -> 45_000
                 else -> 25_000
             }
@@ -434,6 +435,13 @@ internal class ChaseApi {
             json.text("risk_status"), json.text("recovery"))
     }
 
+    suspend fun movements(token: String, provider: String, selected: Boolean) = withContext(Dispatchers.Default) {
+        require(provider in movementProviders)
+        val foreground = if (provider == "match_trader" && selected) "&selected=true" else ""
+        val raw = get("$DISCOVER_MARKET/movements?provider=$provider$foreground", token)
+        decodeMovements(JSONObject(raw), provider, java.time.Instant.now())
+    }
+
     suspend fun scan(token: String): DiscoverBatch = withContext(Dispatchers.Default) {
         val start = android.os.SystemClock.elapsedRealtime()
         val body = get("$DISCOVER_MARKET?venues=true", token)
@@ -566,7 +574,7 @@ internal class ChaseApi {
                     i.text("venue"), java.time.Instant.parse(batch.getString("evaluated_at")), expiry,
                     m.optDoubleOrNull("volume"), m.optDoubleOrNull("session_volume"), m.text("source"),
                     o.text("session") == "PRE", provider, o.text("session"), identity, product, i.text("asset_class"), bias,
-                    o.text("retrieved_at")?.let(java.time.Instant::parse))
+                    o.text("retrieved_at")?.let(java.time.Instant::parse), native = native ?: symbol)
             }.getOrNull()
         }
         return decodeVenues(batch, broad, now, arrived)

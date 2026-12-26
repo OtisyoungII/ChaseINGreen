@@ -28,32 +28,43 @@ class DiscoverJourneyTest {
         val now = Instant.now()
         val first = ScanRow("TEST/USD", 12.5, now, now.plusSeconds(180), true,"informational",
             null,null,null,null,null,1.2,provider="kraken",identity="kraken:TESTUSD:spot",product="spot",asset="CRYPTO")
-        val rows = listOf(first,
-            first.copy(symbol="EVEN",identity="yahoo:EVEN",provider="yahoo",product=null,asset="STOCK",momentum=0.0),
-            first.copy(symbol="FALL",identity="yahoo:FALL",provider="yahoo",product=null,asset="STOCK",momentum=-1.25))
         seed(model,"customer",Customer("fixture",null,"gold",true,false,false,false))
-        seed(model,"discoveryBatch",DiscoverBatch(rows,emptyList(),now.plusSeconds(180)))
-        seed(model,"marketScan",rows)
+        model.movementLoading["match_trader"] = true
+        val products = listOf("equity","spot","PERPETUAL","CFD","perpetual","spot","spot")
+        movementProviders.forEachIndexed { index, source ->
+            val row = first.copy(provider=source, symbol="TEST$index", native="NATIVE$index",
+                product=products[index], identity="$source:$index")
+            model.movementCache[source] = listOf(row, row.copy(symbol="EVEN$index",identity="even$index",momentum=0.0),
+                row.copy(symbol="FALL$index",identity="fall$index",momentum=-1.25))
+            model.movementRetry[source] = Long.MAX_VALUE
+        }
         compose.setContent {
             ChaseTheme {
-                var open by remember { mutableStateOf(false) }
                 Surface(Modifier.fillMaxSize().systemBarsPadding().padding(12.dp)) {
-                    if (!open) Button(onClick = { model.discoverOpened = elapsed(); open = true }) { Text("Discover") }
-                    else if (model.marketSymbol != null) MarketDetail(model)
-                    else DiscoverOpportunities(model) {}
+                    if (model.movementTicket == null) DiscoverOpportunities(model) {
+                        check(it == ChaseDestination.NEW_TRADE)
+                    } else NewTradeEntry(model)
                 }
             }
         }
-        compose.onNodeWithText("Discover").performClick()
-        compose.onNodeWithText("TEST/USD").assertIsDisplayed()
-        compose.onNodeWithText("EVEN").assertIsDisplayed()
-        compose.onNodeWithText("FALL").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("Long").assertDoesNotExist()
-        compose.onNodeWithText("Exchange · All",substring=true).performClick()
-        compose.onNodeWithText("Kraken").performClick()
-        compose.onNodeWithText("EVEN").assertDoesNotExist()
-        compose.onNodeWithText("TEST/USD").performClick()
-        compose.onNodeWithText("Kraken · spot · Crypto").assertIsDisplayed()
-        compose.runOnIdle { check(model.marketObservation === first) }
+        compose.onNodeWithText("Long").performClick()
+        compose.onNodeWithText("EVEN0").assertDoesNotExist()
+        compose.onNodeWithText("TEST0").assertIsDisplayed()
+        compose.onNodeWithText("Short").performClick()
+        compose.onNodeWithText("FALL0").assertIsDisplayed()
+        compose.onNodeWithText("TEST0").assertDoesNotExist()
+        compose.onNodeWithText("Both").performClick()
+        compose.onNodeWithText("EVEN0").assertIsDisplayed()
+        movementProviders.forEachIndexed { index, source ->
+            compose.onNodeWithText("Exchange ·",substring=true).performClick()
+            compose.onNodeWithText(marketSource(source)).performScrollTo().performClick()
+            compose.onNodeWithText("TEST$index").performClick()
+            compose.onNodeWithText("Quick Trade Entry").assertIsDisplayed()
+            compose.onNodeWithText("NATIVE$index").performScrollTo().assertIsDisplayed()
+            compose.runOnIdle {
+                check(model.movementTicket == model.movementCache[source]!!.first().instrument())
+                model.movementTicket = null
+            }
+        }
     }
 }

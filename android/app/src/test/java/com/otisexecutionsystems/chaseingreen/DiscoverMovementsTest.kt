@@ -22,4 +22,39 @@ class DiscoverMovementsTest {
         assertEquals(listOf(row,second),movementRows(listOf(row,expired,second,row.copy(observed=now.plusSeconds(1))),now))
         assertTrue(movementRows(listOf(row), now.plusSeconds(15)).isEmpty())
     }
+
+    @Test fun exactIdentityExpiryAndMissingChange() {
+        val raw = org.json.JSONObject("""{"provider":"kraken","execution_authority":false,"instruments":[
+            {"provider":"kraken","native":"XXBTZUSD","symbol":"BTC/USD","product":"spot","currency":"USD",
+             "received":1000,"expires":1030,"price":20,"change_pct":null,"execution_authority":false}]}""")
+        fun decode(at: Long = 1001) = decodeMovements(raw,"kraken",Instant.ofEpochSecond(at)).prices
+        val row = decode().single()
+        assertTrue(row.receiptOnly)
+        assertEquals("XXBTZUSD",row.native)
+        assertNull(row.movement())
+        assertTrue(decode(999).isEmpty())
+        assertTrue(decode(1030).isEmpty())
+        val item = raw.getJSONArray("instruments").getJSONObject(0)
+        item.put("provider","yahoo")
+        assertTrue(decode().isEmpty())
+        item.put("provider","kraken").put("product","perpetual")
+        assertTrue(decode().isEmpty())
+        item.put("product","spot")
+        raw.getJSONArray("instruments").put(item)
+        assertTrue(decode().isEmpty())
+    }
+
+    @Test fun exchangePercentIsAlreadySignedAndCurrencyIsNative() {
+        val raw = org.json.JSONObject("""{"provider":"crypto_com","execution_authority":false,"instruments":[
+            {"provider":"crypto_com","native":"BTC_USDT","symbol":"BTC_USDT","product":"CCY_PAIR","currency":"USDT",
+             "observed":1000,"expires":1015,"price":20,"change_pct":-0.23,"execution_authority":false}]}""")
+        val row = decodeMovements(raw,"crypto_com",Instant.ofEpochSecond(1001)).prices.single()
+        assertEquals("20 USDT",row.priceLabel())
+        assertEquals("−0.23%",row.percentLabel())
+        assertTrue(row.matchesSide("Short"))
+        assertFalse(row.matchesSide("Long"))
+        assertTrue(row.copy(momentum=0.0).matchesSide("Both"))
+        assertFalse(row.copy(momentum=0.0).matchesSide("Short"))
+        assertEquals(7,movementProviders.map(::marketSource).distinct().size)
+    }
 }

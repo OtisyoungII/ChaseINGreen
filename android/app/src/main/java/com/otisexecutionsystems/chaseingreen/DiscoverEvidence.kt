@@ -81,7 +81,7 @@ internal fun decodeVenues(batch: JSONObject, broad: List<ScanRow>, now: Instant,
                 (v.opt("change_pct") as? Number)?.toDouble()?.takeIf { it.isFinite() },
                 venue = "kraken", evaluated = evaluated ?: Instant.parse(epochLabel(received)), batchExpiry = Instant.parse(epochLabel(end)),
                 provider = "kraken", session = "24h", identity = id, product = "spot", asset = "CRYPTO",
-                direction = (v.opt("direction") as? String), received = Instant.parse(epochLabel(received)))
+                native = native, direction = (v.opt("direction") as? String), received = Instant.parse(epochLabel(received)))
         }.getOrNull()
     }
     val rows = (broad + observations).groupBy { it.identity }.values.mapNotNull { it.singleOrNull() }
@@ -185,4 +185,83 @@ internal fun decodeAccount(data: JSONObject, binding: DiscoverBinding, now: Doub
         }
     }
     return AccountEvidence(binding, received, expires, data.count("holdings_count"), count, quotes, contracts)
+}
+
+// Market access is independent of enrollment. RoomBroker.AQUA is Match-Trader only.
+internal val movementProviders = listOf("ibkr", "robinhood", "crypto_com", "match_trader",
+    "aqua_perps", "kraken", "coinbase")
+
+internal fun ScanRow.priceLabel() = if (currency == "USD") usdLabel()
+    else java.math.BigDecimal.valueOf(price).stripTrailingZeros().toPlainString() + " " + currency
+
+internal fun ScanRow.matchesSide(side: String) = when (side) {
+    "Long" -> movement() == Movement.UP
+    "Short" -> movement() == Movement.DOWN
+    else -> true
+}
+
+internal data class MovementInstrument(
+    val provider: String, val native: String, val symbol: String, val product: String,
+    val currency: String, val movementAccount: String?, val movementConnection: String?
+) {
+    val identity = listOf(provider, native, product, currency).joinToString("\u001f")
+}
+
+internal fun ScanRow.instrument() = MovementInstrument(requireNotNull(provider), native, symbol,
+    requireNotNull(product), currency, movementAccount, movementConnection)
+
+internal data class MovementCatalog(val prices: List<ScanRow>, val unpriced: List<MovementInstrument> = emptyList())
+
+internal fun decodeMovements(body: org.json.JSONObject, provider: String, now: Instant): MovementCatalog {
+    require(provider in movementProviders && body.get("provider") == provider &&
+        body.get("execution_authority") == false)
+    val rows = body.getJSONArray("instruments")
+    require(rows.length() <= 8192)
+    val prices = mutableListOf<ScanRow>()
+    val unpriced = mutableListOf<MovementInstrument>()
+    val seen = mutableSetOf<String>()
+    val duplicates = mutableSetOf<String>()
+    repeat(rows.length()) { index ->
+        runCatching {
+            val item = rows.getJSONObject(index)
+            require(item.get("provider") == provider && item.get("execution_authority") == false)
+            fun field(key: String) = (item.get(key) as String).also {
+                require(it.isNotBlank() && it.length <= 128 && it.none(Char::isISOControl))
+            }
+            val native = field("native")
+            val product = field("product")
+            val currency = field("currency")
+            require(provider != "aqua_perps" || product.equals("perpetual", true))
+            val receiptOnly = item.isNull("observed")
+            val account = if (item.isNull("account_id")) null else field("account_id")
+            val connection = if (item.isNull("connection_id")) null else field("connection_id")
+            require((account == null) == (connection == null))
+            if (provider == "coinbase") require(product == "spot")
+            if (provider == "kraken") require(product == "spot" && currency == "USD")
+            val listing = MovementInstrument(provider, native, field("symbol"), product, currency, account, connection)
+            if (!seen.add(listing.identity)) duplicates.add(listing.identity)
+            if (item.isNull("price")) {
+                unpriced.add(listing)
+                return@runCatching
+            }
+            val at = item.time(if (receiptOnly) "received" else "observed")
+            val end = item.time("expires")
+            val received = if (item.isNull("received")) at else item.time("received")
+            val ttl = when (provider) {
+                "kraken", "coinbase" -> 30
+                else -> 15
+            }
+            require(validWindow(at, received, end, now.seconds(), ttl))
+            val change = (item.opt("change_pct") as? Number)?.toDouble()?.takeIf { it.isFinite() }
+            prices += ScanRow(listing.symbol, item.price("price"), Instant.parse(epochLabel(at)), Instant.parse(epochLabel(end)),
+                true, "informational", null, null, null, null, null, change,
+                provider = provider, native = native, product = product, currency = currency,
+                movementAccount = account, movementConnection = connection,
+                basis = item.opt("basis") as? String,
+                midpoint = item.opt("delivery") == "midpoint",
+                identity = listing.identity,
+                receiptOnly = receiptOnly, received = Instant.parse(epochLabel(received)))
+        }
+    }
+    return MovementCatalog(prices.filterNot { it.identity in duplicates }, unpriced.filterNot { it.identity in duplicates })
 }
