@@ -282,3 +282,26 @@ extension OpportunityScreenerTests {
         XCTAssertFalse(read.matches(account: account, connection: UUID(), broker: "robinhood", now: receipt))
     }
 }
+
+extension OpportunityScreenerTests {
+    func testUnqualifiedMovementsAndExactIdentity() throws {
+        func quote(_ name: String, _ change: Double?) -> MovementSnapshot.Quote {
+            .init(native: name, symbol: name, currency: "USD", product: "spot", provider: "kraken",
+                  price: 1, changePct: change, observed: nil, expires: 150, executionAuthority: false)
+        }
+        let quotes = [quote("C", 2), quote("B", -0.0001), quote("Z", 0), quote("U", nil), quote("A", 1)]
+        let payload = MovementSnapshot.Payload(provider: "kraken", candidates: [], instruments: quotes, executionAuthority: false)
+        let scan = try MovementSnapshot(payload, source: .kraken)
+        XCTAssertEqual(scan.up.map { $0.quote.native }, ["C", "A"])
+        XCTAssertEqual(scan.down.map { $0.quote.native }, ["B"])
+        XCTAssertEqual(scan.flat.map { $0.quote.native }, ["Z"])
+        XCTAssertEqual(scan.unknown.map { $0.quote.native }, ["U"])
+        XCTAssertEqual(scan.up.first?.freshness(Date(timeIntervalSince1970: 149)), "Time unknown")
+        XCTAssertEqual(scan.up.first?.freshness(Date(timeIntervalSince1970: 150)), "Stale")
+        XCTAssertThrowsError(try MovementSnapshot(payload, source: .crypto_com))
+        XCTAssertThrowsError(try MovementSnapshot(.init(provider: "kraken", candidates: [],
+            instruments: quotes + quotes, executionAuthority: false), source: .kraken))
+        XCTAssertThrowsError(try MovementSnapshot(.init(provider: "kraken", candidates: [],
+            instruments: quotes, executionAuthority: true), source: .kraken))
+    }
+}

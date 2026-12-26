@@ -484,14 +484,26 @@ struct DashboardView: View {
     }
 
     @ObservedObject private var discoverySession = AuthSessionCoordinator.shared
+    // Only the scanner observes market changes. Keep Trade Home out of the redraw path.
+    @State private var movements = DiscoverFeed()
+    @Environment(\.scenePhase) private var discoverPhase
     @State private var showingDiscover = false
     var body: some View {
         if discoverySession.capabilityProfile?.canUseMarketDiscovery == true {
-            TabView(selection: $showingDiscover) {
+            TabView(selection: Binding(get: { showingDiscover }, set: { value in
+                if value { movements.measure(movements.snapshots[movements.source] == nil ? "cold-open" : "cached-open") }
+                showingDiscover = value
+            })) {
                 Tab("Trade Home", systemImage: "chart.line.uptrend.xyaxis", value: false) { tradeHome }
                 Tab("Discover", systemImage: "binoculars", value: true) {
                     discoveryTab
                 }
+            }
+            .onChange(of: discoverySession.capabilityProfile?.canUseMarketDiscovery) { _, granted in
+                if granted != true { movements.clear() }
+            }
+            .task(id: "\(discoverySession.sessionGeneration)-\(discoverPhase)") {
+                await movements.run(token: accessToken, generation: discoverySession.sessionGeneration, active: discoverPhase == .active)
             }
             .navigationTitle(showingDiscover ? "Discover" : "Trade Home")
         } else { tradeHome }
@@ -500,9 +512,8 @@ struct DashboardView: View {
     private var discoveryTab: some View {
         MarketDiscoveryView(
             accessToken: accessToken,
-            watchSymbols: selectedDashboardWatchlist?.symbols ?? [],
             accounts: brokerAccounts,
-            initialAccount: selectedDashboardAccountID
+            initialAccount: selectedDashboardAccountID, feed: movements
         )
         .id(discoverySession.sessionGeneration)
     }

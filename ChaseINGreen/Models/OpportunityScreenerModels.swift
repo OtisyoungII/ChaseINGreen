@@ -629,3 +629,72 @@ struct DiscoverAccountRead: Decodable {
         return (holdingsCount ?? 0) >= 0 && (instrumentCount ?? 0) >= 0
     }
 }
+
+enum DiscoverSource: String, CaseIterable, Sendable {
+    case yahoo, kraken, crypto_com
+    var title: String {
+        switch self {
+        case .yahoo: "Yahoo Finance"
+        case .kraken: "Kraken"
+        case .crypto_com: "Crypto.com Exchange"
+        }
+    }
+}
+
+struct MovementSnapshot: Sendable {
+    struct Quote: Decodable, Sendable {
+        let native, symbol, currency, product, provider: String
+        let price, changePct, observed, expires: Double?
+        let executionAuthority: Bool
+    }
+    struct Payload: Decodable {
+        let provider: String
+        let candidates: [MarketScan.Row]
+        let instruments: [Quote]
+        let executionAuthority: Bool
+    }
+    struct Item: Identifiable, Sendable {
+        let quote: Quote
+        let stock: MarketScan.Row?
+        var id: String { quote.provider + ":" + quote.product + ":" + quote.native }
+        func freshness(_ now: Date) -> String? {
+            guard quote.price != nil else { return nil }
+            if let stock {
+                let label = stock.delivery(at: now, expired: false)
+                return label == "Live observation" ? nil : label
+            }
+            guard let end = quote.expires, end > now.timeIntervalSince1970 else { return "Stale" }
+            guard let time = quote.observed else { return "Time unknown" }
+            return time <= now.timeIntervalSince1970 ? nil : "Time unknown"
+        }
+    }
+    var up = [Item](), flat = [Item](), down = [Item](), unknown = [Item]()
+    init(_ data: Payload, source: DiscoverSource) throws {
+        guard !data.executionAuthority, data.provider == source.rawValue,
+              data.candidates.count + data.instruments.count <= 8192,
+              source == .yahoo ? data.instruments.isEmpty : data.candidates.isEmpty else {
+            throw URLError(.cannotParseResponse)
+        }
+        var seen = Set<String>()
+        for r in data.candidates where !r.executionAuthority && r.instrument.provider == "yahoo"
+            && r.instrument.currency == "USD" && r.id == "yahoo:" + r.instrument.symbol {
+            let i = r.instrument
+            let q = Quote(native: i.symbol, symbol: i.symbol, currency: i.currency, product: i.assetClass,
+                provider: i.provider, price: r.observation.price, changePct: r.market.momentumPct,
+                observed: nil, expires: nil, executionAuthority: false)
+            try append(Item(quote: q, stock: r), source, &seen)
+        }
+        for q in data.instruments { try append(Item(quote: q, stock: nil), source, &seen) }
+    }
+    private mutating func append(_ item: Item, _ source: DiscoverSource, _ seen: inout Set<String>) throws {
+        let q = item.quote
+        guard q.provider == source.rawValue, !q.executionAuthority, !q.native.isEmpty, !q.symbol.isEmpty,
+              !q.product.isEmpty, !q.currency.isEmpty, seen.insert(item.id).inserted,
+              q.price.map({ $0.isFinite && $0 > 0 }) ?? true,
+              source != .kraken || (q.currency == "USD" && q.product == "spot") else {
+            throw URLError(.cannotParseResponse)
+        }
+        guard q.price != nil, let pct = q.changePct, pct.isFinite else { unknown.append(item); return }
+        if pct > 0 { up.append(item) } else if pct < 0 { down.append(item) } else { flat.append(item) }
+    }
+}
