@@ -9,6 +9,16 @@ import OSLog
 
 final class APIService {
     static let shared = APIService()
+
+    // Share the authentication and retry path below, without queuing market
+    // snapshots behind account requests or persisting private catalog data.
+    private static let movementSession: URLSession = {
+        let config = URLSessionConfiguration.ephemeral
+        config.urlCache = nil
+        config.httpCookieStorage = nil
+        config.httpMaximumConnectionsPerHost = 4
+        return URLSession(configuration: config)
+    }()
     
     func runTraderOS(
         symbol: String,
@@ -1360,7 +1370,9 @@ final class APIService {
 
         do {
             try checkExpectedSession()
-            var (data, response) = try await URLSession.shared.data(for: request)
+            let transport = label == "discoverMovements" ? Self.movementSession : URLSession.shared
+            if label == "discoverMovements" { request.networkServiceType = .responsiveData }
+            var (data, response) = try await transport.data(for: request)
             span?.received(response)
             if !mutation, allowsAuthRefresh, let httpResponse = response as? HTTPURLResponse,
                AuthRequestRecoveryPolicy.shouldRetry(
@@ -1380,7 +1392,7 @@ final class APIService {
                     "Bearer \(refreshedToken)",
                     forHTTPHeaderField: "Authorization"
                 )
-                (data, response) = try await URLSession.shared.data(for: request)
+                (data, response) = try await transport.data(for: request)
             }
             try validateHTTPResponse(response, data: data)
             print(
