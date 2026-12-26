@@ -1,34 +1,21 @@
 import SwiftUI
 
 @MainActor final class DiscoverFeed: ObservableObject {
-    @Published private(set) var snapshots = [DiscoverSource: MovementSnapshot]()
+    private(set) var snapshots = [DiscoverSource: MovementSnapshot]()
     @Published private(set) var failed = Set<DiscoverSource>()
-    @Published private(set) var source = DiscoverSource.yahoo
+    @Published private(set) var source = DiscoverSource.kraken
     @Published private(set) var direction = "Both"
-    private var legacy = false
-    private var retained = [String: MovementSnapshot.Quote]()
-    private func merged(_ batch: MovementSnapshot) -> MovementSnapshot {
-        let now = Date().timeIntervalSince1970
-        retained = retained.filter { ($0.value.expires ?? 0) > now }
-        for item in batch.up + batch.flat + batch.down + batch.unknown {
-            if (item.quote.observed ?? 0) >= (retained[item.id]?.observed ?? 0) { retained[item.id] = item.quote }
-        }
-        let quotes = retained.values.sorted { $0.symbol < $1.symbol }
-        return (try? MovementSnapshot(.init(provider: "kraken", candidates: [], instruments: quotes,
-            executionAuthority: false), source: .kraken)) ?? batch
-    }
+    var visible = false
     private(set) var owner: UInt64?
     private var denied = false
     func clear() {
         snapshots.removeAll()
-        retained.removeAll()
         failed.removeAll()
         selectedByUser = false
-        source = .yahoo
+        source = .kraken
         direction = "Both"
         denied = false
         owner = nil
-        legacy = false
     }
     #if DEBUG && os(macOS)
     var requestStart: Double?
@@ -58,8 +45,12 @@ import SwiftUI
         if snapshots.isEmpty { requestStart = ProcessInfo.processInfo.systemUptime }
         #endif
         await withTaskGroup(of: Void.self) { group in
-            for provider in DiscoverSource.allCases {
-                group.addTask { await self.poll(provider, token, generation) }
+            for provider in DiscoverSource.providers {
+                group.addTask {
+                    // Give each public request a transport slot before private catalog reads.
+                    if !provider.isPublicMarket { try? await Task.sleep(for: .milliseconds(550)) }
+                    await self.poll(provider, token, generation)
+                }
             }
             await group.waitForAll()
         }
@@ -68,77 +59,71 @@ import SwiftUI
     private func poll(_ provider: DiscoverSource, _ token: String, _ generation: UInt64) async {
         let auth = AuthSessionCoordinator.shared
         while !denied && !Task.isCancelled && auth.isCurrentSession(generation) && auth.capabilityProfile?.canUseMarketDiscovery == true {
-            // Another provider can report a 404 while this request is in flight.
-            // Decide fallback from the route actually requested.
-            let requestedLegacy = legacy
-            if requestedLegacy && provider != .yahoo { return }
+            let foreground = visible && source == provider
+            #if DEBUG && os(macOS)
+            let began = ProcessInfo.processInfo.systemUptime
+            #endif
             do {
-                let updates = try await Self.load(provider, token, generation, requestedLegacy)
+                let value = try await Self.load(provider, auth.currentAccessToken ?? token, generation, foreground)
                 try Task.checkCancellation()
-                guard !denied, auth.isCurrentSession(generation), auth.capabilityProfile?.canUseMarketDiscovery == true else { return }
-                for key in [DiscoverSource.kraken, .yahoo, .crypto_com] {
-                    guard let input = updates[key] else { continue }
-                    let value = requestedLegacy && key == .kraken ? merged(input) : input
-                    #if DEBUG && os(macOS)
-                    if let requestStart, !(value.up.isEmpty && value.down.isEmpty && value.flat.isEmpty) {
-                        let elapsed = (ProcessInfo.processInfo.systemUptime - requestStart) * 1000
-                        print("[Navigation] count=0 elapsedMs=\(elapsed)")
-                        fflush(nil)
-                        self.requestStart = nil
-                    }
-                    #endif
-                    if snapshots[key] != nil && value.up.isEmpty && value.flat.isEmpty && value.down.isEmpty && value.unknown.isEmpty {
-                        continue
-                    }
-                    snapshots[key] = value
-                    failed.remove(key)
-                    if !selectedByUser && (snapshots[source].map { $0.up.isEmpty && $0.down.isEmpty && $0.flat.isEmpty } ?? true)
-                        && !(value.up.isEmpty && value.down.isEmpty && value.flat.isEmpty) {
-                        source = key
-                    }
+                guard !denied, auth.isCurrentSession(generation),
+                      auth.capabilityProfile?.canUseMarketDiscovery == true else { return }
+                let changed = value.up.count + value.flat.count + value.down.count
+                #if DEBUG && os(macOS)
+                let tick = ProcessInfo.processInfo.systemUptime
+                let rows = value.up + value.flat + value.down + value.unknown
+                let priced = rows.filter { $0.quote.price != nil }.count
+                let now = Date().timeIntervalSince1970
+                let current = rows.filter { ($0.quote.observed ?? .infinity) <= now && ($0.quote.expires ?? 0) > now }.count
+                let code = 10 + (DiscoverSource.providers.firstIndex(of: provider) ?? 7)
+                print("[Navigation] count=\(code) included=\(rows.count) priced=\(priced) excluded=\(current) unpriced=\(rows.count-changed) elapsedMs=\((tick-began)*1000)")
+                if let requestStart, changed > 0 {
+                    print("[Navigation] count=0 elapsedMs=\((tick-requestStart)*1000)")
+                    self.requestStart = nil
+                }
+                fflush(nil)
+                #endif
+                if provider == source { objectWillChange.send() }
+                snapshots[provider] = value
+                if failed.contains(provider) { failed.remove(provider) }
+                if !selectedByUser && changed > 0 &&
+                    (snapshots[source].map { $0.up.isEmpty && $0.down.isEmpty && $0.flat.isEmpty } ?? true) {
+                    source = provider
                 }
             } catch {
                 guard !Task.isCancelled, auth.isCurrentSession(generation) else { return }
                 let e = error as NSError
-                if e.domain == "APIService" && [401,403].contains(e.code) {
-                    retained.removeAll()
+                if e.domain == "APIService" && e.code == 401 {
                     denied = true
                     snapshots.removeAll()
-                    failed = Set(DiscoverSource.allCases)
+                    failed = Set(DiscoverSource.providers)
                     return
                 }
-                if e.domain == "APIService" && e.code == 404 && !requestedLegacy {
-                    legacy = true
-                    continue
+                if provider == source { objectWillChange.send() }
+                if !provider.isPublicMarket || (e.domain == "APIService" && [403,404].contains(e.code)) {
+                    snapshots.removeValue(forKey: provider)
                 }
                 failed.insert(provider)
             }
-            let delay = failed.contains(provider) && snapshots.isEmpty ? 5 : (legacy ? 30 : provider == .yahoo ? 20 : 8)
-            try? await Task.sleep(for: .seconds(delay))
+            // Wake promptly when a user selects a broker with foreground-only reads.
+            let seconds = provider == .aqua_perps ? 120 : provider.isPublicMarket ? 8 : foreground ? 10 : 60
+            for _ in 0..<seconds {
+                do { try await Task.sleep(for: .seconds(1)) } catch { return }
+                if !foreground && visible && source == provider && !provider.isPublicMarket { break }
+            }
         }
     }
 
     nonisolated private static func load(_ source: DiscoverSource, _ token: String, _ generation: UInt64,
-                                         _ legacy: Bool) async throws -> [DiscoverSource: MovementSnapshot] {
-        if legacy {
-            let batch = try await APIService.shared.marketDiscovery(token: token, session: generation)
-            let quotes = (batch.venueObservations ?? []).map {
-                MovementSnapshot.Quote(native: $0.native, symbol: $0.symbol, currency: $0.currency, product: $0.product,
-                    provider: $0.broker, price: $0.price, changePct: $0.changePct,
-                    observed: $0.observed, expires: $0.expires, executionAuthority: false)
-            }
-            return try [.yahoo: MovementSnapshot(.init(provider: "yahoo", candidates: batch.candidates,
-                instruments: [], executionAuthority: false), source: .yahoo),
-                .kraken: MovementSnapshot(.init(provider: "kraken", candidates: [], instruments: quotes,
-                    executionAuthority: false), source: .kraken)]
-        }
+                                         _ foreground: Bool) async throws -> MovementSnapshot {
+        let query = source.rawValue + (foreground && (source == .match_trader || source == .robinhood) ? "&selected=true" : "")
         let bytes = try await APIService.shared.sendRequest(
-            path: "/opportunity-screener/market/movements?provider=" + source.rawValue,
-            method: "GET", accessToken: token, label: "discoverMovements", timeoutInterval: 10,
+            path: "/opportunity-screener/market/movements?provider=" + query,
+            method: "GET", accessToken: token, label: "discoverMovements", timeoutInterval: 12,
             expectedAuthGeneration: generation)
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
-        return [source: try MovementSnapshot(decoder.decode(MovementSnapshot.Payload.self, from: bytes), source: source)]
+        return try MovementSnapshot(decoder.decode(MovementSnapshot.Payload.self, from: bytes), source: source)
     }
 }
 
@@ -152,8 +137,8 @@ struct MarketDiscoveryView: View {
         if session.capabilityProfile?.canUseMarketDiscovery == true {
             VStack(spacing: 12) {
                 VStack(spacing: 10) {
-                    Picker("Exchange", selection: Binding(get: { feed.source }, set: { feed.select($0) })) {
-                        ForEach(DiscoverSource.allCases.filter { $0 == feed.source || feed.snapshots[$0] != nil }, id: \.self) { Text($0.title).tag($0) }
+                    Picker("Provider", selection: Binding(get: { feed.source }, set: { feed.select($0) })) {
+                        ForEach(DiscoverSource.providers, id: \.self) { Text($0.title).tag($0) }
                     }
                     #if os(macOS)
                     .pickerStyle(.segmented)
@@ -184,12 +169,14 @@ struct MarketDiscoveryView: View {
             }
             .transaction { $0.animation = nil }
             .padding(.top, 12)
+            .onAppear { feed.visible = true }
+            .onDisappear { feed.visible = false }
             #if os(macOS)
-            .frame(maxWidth: 900)
+            .frame(maxWidth: 1040)
             #endif
             #if DEBUG && os(macOS)
             .background(DiscoverDraw(feed: feed, key: feed.source.rawValue + feed.direction,
-                loaded: feed.snapshots[feed.source].map { !$0.up.isEmpty || !$0.flat.isEmpty || !$0.down.isEmpty } ?? false))
+                loaded: feed.snapshots[feed.source] != nil))
             #endif
         }
     }
@@ -201,7 +188,7 @@ struct MarketDiscoveryView: View {
                 NavigationLink { destination(item) } label: { MovementLabel(item: item) }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("discover-" + item.id)
-                Divider()
+
             }
         } header: {
             if !title.isEmpty {
@@ -220,9 +207,12 @@ struct MarketDiscoveryView: View {
                 accountKey: stockAccount?.id.uuidString, instrumentID: q.native,
                 discoveryRow: row, discoveryAccount: stockAccount)
         } else {
-            let exact = account?.broker.lowercased() == q.provider ? account : nil
+            let exact = accounts.first { a in
+                a.isActive && a.id == q.accountId && a.brokerConnectionId?.lowercased() == q.connectionId?.uuidString.lowercased()
+                    && (a.broker.lowercased() == q.provider || (q.provider == "match_trader" && ProviderRefreshPolicy.identity(a.broker) == "aqua"))
+            }
             TradingWorkspaceView(accessToken: accessToken, symbol: q.symbol, broker: q.provider,
-                accountKey: exact?.brokerConnectionId,
+                accountKey: exact?.id.uuidString,
                 instrumentContext: BrokerInstrumentContext(provider: q.provider, connectionID: exact?.brokerConnectionId,
                     providerPair: q.native, canonicalSymbol: q.symbol, canonicalAsset: nil, displayName: q.native,
                     accountID: exact?.id.uuidString), followsTradeAlerts: false)
@@ -252,6 +242,7 @@ private struct MovementLabel: View {
             } else { Text("—").frame(minWidth: 65, alignment: .trailing) }
         }.monospacedDigit()
         .frame(minHeight: 44)
+        .overlay(alignment: .bottom) { Divider() }
         .contentShape(Rectangle())
     }
 }

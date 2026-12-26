@@ -167,7 +167,9 @@ struct TradingWorkspaceView: View {
         _selectedAccountContextID = State(initialValue: roomRoute.map { BrokerRoomContextPolicy.provider($0.provider) == "kraken" ? $0.connectionID : $0.accountID.uuidString } ?? accountKey)
         _selectedFocusedPositionID = State(initialValue: focusedPositionID)
         _workspaceSymbol = State(
-            initialValue: Self.resolveSymbol(symbol)
+            initialValue: instrumentContext == nil ? Self.resolveSymbol(symbol) :
+                WatchSymbol(requestSymbol: symbol, displayName: symbol, tradeSymbol: symbol,
+                            systemImage: "chart.line.uptrend.xyaxis", isCustom: true)
         )
     }
     
@@ -2162,9 +2164,8 @@ struct TradingWorkspaceView: View {
     private func reconcileKrakenInstrumentToMarket() {
         let key = WatchSymbol.comparisonKey(selectedSymbol)
         selectedKrakenInstrument = krakenInstruments.first {
-            (brokerInstrumentContext?.providerPair != nil
-                && $0.providerSymbol == brokerInstrumentContext?.providerPair)
-                || WatchSymbol.comparisonKey($0.canonicalSymbol) == key
+            if let pair = brokerInstrumentContext?.providerPair { return $0.providerSymbol == pair }
+            return WatchSymbol.comparisonKey($0.canonicalSymbol) == key
                 || WatchSymbol.comparisonKey($0.displaySymbol) == key
         }
         clearKrakenPreview()

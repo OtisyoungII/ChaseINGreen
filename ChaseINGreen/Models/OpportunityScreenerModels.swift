@@ -631,12 +631,19 @@ struct DiscoverAccountRead: Decodable {
 }
 
 enum DiscoverSource: String, CaseIterable, Sendable {
-    case yahoo, kraken, crypto_com
+    case kraken, coinbase, crypto_com, ibkr, robinhood, match_trader, aqua_perps, yahoo
+    static let providers: [Self] = [.ibkr, .robinhood, .crypto_com, .match_trader, .aqua_perps, .kraken, .coinbase]
+    var isPublicMarket: Bool { self == .kraken || self == .coinbase || self == .crypto_com }
     var title: String {
         switch self {
+        case .ibkr: "IBKR"
+        case .robinhood: "Robinhood"
+        case .match_trader: "Match-Trader"
+        case .aqua_perps: "Aqua Perps"
+        case .coinbase: "Coinbase"
         case .yahoo: "Yahoo Finance"
         case .kraken: "Kraken"
-        case .crypto_com: "Crypto.com Exchange"
+        case .crypto_com: "Crypto.com"
         }
     }
 }
@@ -646,6 +653,8 @@ struct MovementSnapshot: Sendable {
         let native, symbol, currency, product, provider: String
         let price, changePct, observed, expires: Double?
         let executionAuthority: Bool
+        var accountId, connectionId: UUID?
+        var delivery, basis: String?
     }
     struct Payload: Decodable {
         let provider: String
@@ -665,7 +674,13 @@ struct MovementSnapshot: Sendable {
             }
             guard let end = quote.expires, end > now.timeIntervalSince1970 else { return "Stale" }
             guard let time = quote.observed else { return "Time unknown" }
-            return time <= now.timeIntervalSince1970 ? nil : "Time unknown"
+            guard time <= now.timeIntervalSince1970 else { return "Time unknown" }
+            switch quote.delivery {
+            case "midpoint": return "Mid"
+            case "delayed": return "Delayed"
+            case "snapshot": return "Snapshot"
+            default: return nil
+            }
         }
     }
     var up = [Item](), flat = [Item](), down = [Item](), unknown = [Item]()
@@ -691,6 +706,10 @@ struct MovementSnapshot: Sendable {
         guard q.provider == source.rawValue, !q.executionAuthority, !q.native.isEmpty, !q.symbol.isEmpty,
               !q.product.isEmpty, !q.currency.isEmpty, seen.insert(item.id).inserted,
               q.price.map({ $0.isFinite && $0 > 0 }) ?? true,
+              (q.accountId == nil) == (q.connectionId == nil),
+              !source.isPublicMarket || q.accountId == nil,
+              ![DiscoverSource.coinbase, .robinhood].contains(source) || q.product == "spot",
+              source != .ibkr || (q.native.allSatisfy({ $0.isASCII && $0.isNumber }) && q.native.count <= 20),
               source != .kraken || (q.currency == "USD" && q.product == "spot") else {
             throw URLError(.cannotParseResponse)
         }
